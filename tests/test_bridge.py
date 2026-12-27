@@ -49,7 +49,7 @@ class Stage:
         with patch.object(stagerig_bridge, "Take", lambda *args: setattr(self, "part", make(*args)) or self.part):
             stagerig_bridge.attach(self.live.manager)
 
-    def again(self):
+    def anew(self):
         """Live starts the script anew, also when another set is opened."""
         if self.live.manager.osc_server.open:
             self.live.manager.disconnect()
@@ -59,7 +59,7 @@ class Stage:
 
     def restart(self, seconds=1):
         """As Live does it when a MIDI device comes or goes. Third Hand notices it and asks for everything again."""
-        self.again()
+        self.anew()
         for what in ("stat*", "t*kes"):
             self.live.ask("/stagerig/" + what)
         self.run(seconds)
@@ -210,14 +210,14 @@ class TogetherTests(StageCase):
         self.assertEqual(self.opened, [])  # One that runs has not had the time to say something.
         stage.run(2)
         self.assertEqual(self.opened, ["thirdhand:open"])
-        stage.again()  # Another set. Perhaps the player has quit Third Hand by now.
+        stage.anew()  # Another set. Perhaps the player has quit Third Hand by now.
         stage.run(20)
         self.assertEqual(len(self.opened), 1)
 
     def test_one_that_runs_already_stays_the_only_one(self):
         stage = self.stage()
         stage.run(20)
-        stage.again()
+        stage.anew()
         stage.live.run(20)  # The player has quit it, and opens another set.
         self.assertEqual(self.opened, [])
 
