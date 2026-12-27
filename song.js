@@ -247,7 +247,7 @@ var Song = (function() {
       land(next.offsetParent ? next : root.querySelector('#lists button'));
     }
     giveBack();
-    if (!band && view === 'chart' && chart && !bare() && !app.met.part) { met('part'); notify('Tap a part to go there. Hold it to repeat it.'); }
+    if (!band && view === 'chart' && chart && !bare()) hint('part', 'Tap a part to go there. Hold it to repeat it.');
   }
   // The bottom row and the take bar belong to the page. They follow what the Songs tab shows.
   function dock() { nextLine(); if (!band) updateTake(); }
@@ -361,6 +361,7 @@ var Song = (function() {
   // A held part repeats, and the parts that the finger reaches come along.
   function holdPart(el) {
     if (!canLoop()) return notify(takePhase() === 'idle' ? 'Tap Stop first. Then hold a part to repeat it.' : 'Stop recording first.');
+    met('part');
     reach = {from:Number(el.dataset.value), to:Number(el.dataset.value), x:0, timer:setInterval(reachPart, 30)};
     markLoop();
   }
@@ -1013,10 +1014,15 @@ var Song = (function() {
     if (next.source === 'setlist') return play(next.item);
     post({do:'activate', id:next.id, agree:next.code});
   }
-  // A tap on a bar or on the name of a part goes there. In a song that is only read, Play starts there later.
-  function tapBar(beat, cell) {
-    var take = takePhase();
+  // A tap on a bar or on the name of a part goes there. In a song that is only read, Play starts there later. Two quick ones play
+  // from there. The first may have scrolled the song, so the second counts by the place of the finger, whatever is below it now.
+  var there = Promise.resolve(false), tapAt = {};
+  function tapBar(beat, cell, e) {
+    var take = takePhase(), twice = performance.now() - tapAt.at < 400 && Math.abs(e.clientX - tapAt.x) < 24 && Math.abs(e.clientY - tapAt.y) < 24;
+    tapAt = twice ? {} : {at:performance.now(), x:e.clientX, y:e.clientY};
+    twice = twice && take === 'idle' && !plays();
     if (viewing) {
+      if (twice) return Song.play();
       spot = {of:chart.rendition, beat:beat};
       if (part) choosePart();
       setFollow(true);
@@ -1024,6 +1030,7 @@ var Song = (function() {
     }
     if (!linked || !now.active || shown() !== now.active) return;
     if (take === 'recording' || take === 'countIn') return notify('Stop recording first.');
+    if (twice) return there.then(function(done) { if (done && !plays()) takeCommand('play'); });
     if (plays() && asked === beat && Date.now() - askedAt < 400) return;  // A double tap is no answer.
     if (plays() && asked !== beat) {
       ask();
@@ -1037,7 +1044,7 @@ var Song = (function() {
     ask();
     if (part && !plays()) choosePart();  // He goes on from there, so nothing repeats.
     setFollow(true);
-    post({do:'jump', rendition:chart.rendition, beat:beat});
+    there = post({do:'jump', rendition:chart.rendition, beat:beat});
   }
   function words(cell) { return cell.lastElementChild || cell; }
   // Takes the question "Jump?" back.
@@ -1062,12 +1069,13 @@ var Song = (function() {
   // from its start.
   function begin(key, go, stops) {
     var count = taps('song' + key);
-    if (count === 1) began = '';
+    hammered(count);
+    if (count === 1) { began = ''; app.stopping = !!stops; }
     if (count > 2 || (count === 2 ? began === key : justTurned())) return;
     if (count === 1 && stops) return takeCommand('stop');
     if (count === 1 && !agreed(key)) return;
     began = key; sure = '';
-    if (count === 1) go(); else app.asked.then(go);
+    if (count === 1) go(); else if (app.stopping) fromStart(); else app.asked.then(go);
   }
   // A line behind More opens, and the same tap closes it again.
   function fold(name, back) { return function() { open(panel === name || name === 'correct' && panel === 'key' ? back : name); }; }
@@ -1094,7 +1102,7 @@ var Song = (function() {
       if (again) again.focus({preventScroll:true});
     },
     editing: function() { editing = !editing; panel = ''; build(); land(editing ? id('map').querySelector('.bar') : id('songMore')); },
-    section: function(v, b) { tapBar(chart.sections[v][0], b); },
+    section: function(v, b, e) { tapBar(chart.sections[v][0], b, e); },
     instrument: function(v) { mine.instrument = Number(v); save(); },
     match: function() { mine.match = !mine.match; save(); },
     capo: function(v, b) {
@@ -1189,7 +1197,7 @@ var Song = (function() {
     wrong: function() { if (others) { others = null; return drawPanel(); } find(rowOf(chart.rendition).id); },
     choice: function(v) { grab({item:opened || rowOf(chart.rendition).id, choice:v}); },
     play: function(v) { begin(v, function() { play(v); }); },
-    stop: function(v) { begin(v, function() { play(v); }, true); },
+    stop: function(v) { begin(v, null, true); },
     out: function(v) {
       var at = library.set.songs.indexOf(songOf(v));
       opened = '';
@@ -1539,7 +1547,7 @@ var Song = (function() {
     if (hits) html += results(); else if (library) html += songs();
     put('lists', html);
     paintWork();
-    if (!hits && library && library.set.total > 1 && !app.met.song) { met('song'); notify('Hold a song to move or delete it.'); }
+    if (!hits && library && library.set.total > 1) hint('song', 'Hold a song to move or delete it.');
   }
   // Only the place where a new song would come from says that the PC has no internet. What is saved needs none.
   function noNet() {
@@ -1672,11 +1680,11 @@ var Song = (function() {
       var b = e.target.closest('button'), act = b && b.dataset.act;
       // The second tap of a double tap must not hit something on the page that just appeared.
       if (performance.now() - turned < 400 && e.target.closest('#lists .row, #sectionStrip, #map')) return;
-      if (act && ACTS[act]) return ACTS[act](b.dataset.value, b);
+      if (act && ACTS[act]) return ACTS[act](b.dataset.value, b, e);
       var cell = e.target.closest('.bar');
       if (!cell || band || (e.detail && performance.now() - pressed > 500)) return;  // A long press never jumps.
       if (editing) return pickBar(Number(cell.dataset.beat));
-      tapBar(Number(cell.dataset.beat), cell);
+      tapBar(Number(cell.dataset.beat), cell, e);
     };
     // Following stops only when the player himself scrolls.
     var map = id('map');
@@ -1704,7 +1712,7 @@ var Song = (function() {
     map.onscroll = id('songChart').onscroll = function() { if (performance.now() - touched < 1000 && Math.abs(this.scrollTop - want) > 2) setFollow(false); };
     if (!band) {
       if (sorter) sorter.destroy();
-      sorter = inHand(id('lists'), {item:'.item', handle:'.pick', open:function(el) { openSong(el.dataset.song); }, moved:function(el, to) { moveSong(el.dataset.song, to); }, free:list});
+      sorter = inHand(id('lists'), {item:'.item', handle:'.pick', hint:'song', open:function(el) { openSong(el.dataset.song); }, moved:function(el, to) { moveSong(el.dataset.song, to); }, free:list});
       onHold(id('passage'), '[data-act=section]', holdPart, reachPart, leavePart);
       // A held bar opens its chord, but never while the song goes on.
       onHold(map, '.bar', function(cell) { if (!plays() && takePhase() === 'idle' && !chart.draft) pickBar(Number(cell.dataset.beat)); });

@@ -973,7 +973,7 @@ class Covers:
         for file, days in files:
             with suppress(OSError):
                 about = file.stat()
-                if time.time() - about.st_mtime >= days * DAY:
+                if not days or time.time() - about.st_mtime >= days * DAY:  # Windows can say that a new file is from later than now.
                     file.unlink()
                     gone, size = gone + 1, size + about.st_size
         if gone:

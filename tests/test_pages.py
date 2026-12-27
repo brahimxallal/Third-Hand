@@ -546,7 +546,9 @@ class WindowTests(PageCase):
             for name in ("wifiOffer", "wifiMore", "wifiOff", "stageOn"):
                 self.assertNotIn(name, seen)
         seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON}, firewall_ok=False)
-        self.assertEqual(seen["hint"], "If Windows asks, click Yes.")
+        self.assertEqual(seen["hint"], "First allow phone connections, then scan.")  # Somebody has clicked No.
+        seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON, "ask": True}, firewall_ok=False)
+        self.assertEqual((seen["hint"], seen["route"]), ("Windows asks now. Click Yes.", "Windows asks now"))
         seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON}, later={"endpoints": [self.OWN], "link": "ready", "wifi": self.ON})
         self.assertEqual((seen["title"], self.code, self.calls), ("Scan code 1 of 2", self.FIRST, []))
 
@@ -753,6 +755,8 @@ class WindowTests(PageCase):
         self.assertNotIn("netRow", lights)
         seen, _ = self.window({"ask": True}, clicks=["rescan"], replies={"detect": {"ok": True}}, **self.BLOCKED)
         self.assertEqual((len(self.calls), seen["route"]), (2, "Windows asks now"))  # Another answer is not the one of Windows.
+        seen, _ = self.window({"ask": True}, demo=False)  # An older Third Hand has let the phones in, but not yet the camera.
+        self.assertEqual((self.calls, seen["route"]), ([["/api/local/firewall", '{"once":true}']], "Windows asks now"))
 
     def test_the_code_says_what_comes_before_it(self):
         """It stays there, because the rules could be read wrongly, and then a phone gets in all the same."""
@@ -786,8 +790,8 @@ class WindowTests(PageCase):
         self.assertEqual((seen["route"], seen["netStatus"], "allow" in seen, "netRow" in lights),
                          ("Phones can’t connect", "Quit Third Hand and open it again.", False, False))
 
-    def test_a_question_for_the_camera_is_announced(self):
-        self.assertEqual(self.window({"camera": {"on": False}}, clicks=["camOn"])[0]["feedback"], "Turning on the camera. If Windows asks, click Yes.")
+    def test_turning_the_camera_on_announces_no_question(self):
+        self.assertEqual(self.window({"camera": {"on": False}}, clicks=["camOn"])[0]["feedback"], "Turning on the camera.")
 
     def test_one_button_brings_the_question_for_the_phones_and_the_camera(self):
         closed = {"on": True, "firewall_ok": False, "ready": False, "here": False, "text": "", "folder": "", "addresses": []}

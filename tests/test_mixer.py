@@ -193,6 +193,7 @@ class IdentityTests(MixerCase):
                 with self.subTest(intent=intent, identity=identity):
                     self.refused("waiting_for_live", 503, live.rig.perform, dict(intent, track=1, identity=identity))
         self.refused("waiting_for_live", 503, live.do, "recallSnapshot", armedNames=["Piano"])
+        self.refused("waiting_for_live", 503, live.do, "resetMix")
         self.refused("waiting_for_live", 503, live.do, "transpose", step=1)
         self.assertEqual((self.changes(live), live.rig.get_snapshot()["transpose"]), ([], 1))
         live.do("panic")
@@ -1116,6 +1117,16 @@ class DemoTests(MixerCase):
         self.rig.perform(dict(type="undoLive", id=0))
         self.assertEqual([self.channels(self)[name]["volume"] for name in ("Suitcase", "Dirty Clav")], before)
 
+    def test_reset_is_one_step(self):
+        def mix():
+            return {name: [row.get(key) for key in ResetTests.NEW] for name, row in self.channels(self).items()}
+        before = mix()
+        self.assertNotEqual(set(map(str, before.values())), {str(list(ResetTests.NEW.values()))})
+        self.rig.perform(dict(type="resetMix"))
+        self.assertEqual({str(row) for row in mix().values()}, {str(list(ResetTests.NEW.values()))})
+        self.rig.perform(dict(type="undoLive", id=0))
+        self.assertEqual(mix(), before)
+
     def test_a_new_move_ends_redo(self):
         self.rig.perform(dict(type="setParam", track=2, param="volume", value=.5))
         self.rig.perform(dict(type="undoLive", id=0))
@@ -1498,6 +1509,68 @@ class TogetherTests(MixerCase):
         for levels in (None, {}, [], "all", [None], [dict(piano, value=None)], [dict(piano, value=float("nan"))], [piano] * 1000):
             self.refused("bad_request", 400, live.do, "setLevels", levels=levels)
         self.refused("bad_request", 400, live.do, "setLevels", levels=[piano], touch="down")
+        self.assertEqual(self.changes(live), [])
+
+
+class ResetTests(MixerCase):
+    """Back to what a new track has in Live: 0 dB, the middle, no effects, neither Solo nor Mute."""
+    NEW = dict(volume=.85, pan=0.0, send_a=0.0, send_b=0.0, mute=False, solo=False)
+
+    def mixed(self):
+        """A set in the middle of a mix: every channel has something of its own."""
+        live = self.set("Piano", "Bass")
+        live.song.tracks.append(live.track("Vocals", midi=False))
+        for number, track in enumerate(live.song.tracks + live.song.return_tracks + [live.song.master_track]):
+            track.mixer_device.volume.value, track.mixer_device.panning.value = .3 + number / 20, -.5
+        piano, bass, vocals = live.song.tracks
+        piano.mixer_device.sends[1].value, bass.mute, vocals.solo, piano.arm = .4, True, True, True
+        piano.devices[0].parameters[1].value = .7
+        live.run(2)
+        live.sent.clear()
+        return live
+
+    def mix(self, live, *names):
+        rows = self.channels(live)
+        return [{key: rows[name][key] for key in self.NEW if key in rows[name]} for name in names or rows]
+
+    def puts(self, live):
+        return [len(json.loads(row[2])["v"]) for row in live.sent if row[0] == "/stagerig/put"]
+
+    def test_every_channel_but_main_is_new_again(self):
+        live = self.mixed()
+        before = dict(zip(self.channels(live), self.mix(live)))
+        live.do("resetMix")
+        live.run(.5)
+        for name, was in before.items():
+            wanted = was if name == "Main" else {key: value for key, value in self.NEW.items() if key in was}
+            self.assertEqual(self.mix(live, name), [wanted], name)
+        self.assertEqual(len(before), 6)
+        piano = self.pads(live)["Piano"]
+        self.assertEqual((piano["arm"], piano["macros"][0]["value"]), (True, .7))  # What sounds and how stays.
+        # All of it goes in one piece, and only what wasn't new: five faders, five times the middle, a send, Mute and Solo.
+        self.assertEqual(self.puts(live), [13])
+        live.run(2)
+        live.do("undoLive", id=0)
+        live.run(.5)
+        self.assertEqual(self.mix(live, "Piano", "A-Reverb"), [before["Piano"], before["A-Reverb"]])
+        self.assertEqual((live.rig.performance.error, live.live.errors), ("", []))
+
+    def test_one_channel_alone(self):
+        live = self.mixed()
+        rows = self.channels(live)
+        others = self.mix(live, *(name for name in rows if name not in ("Piano", "Main")))
+        for name in ("Piano", "Main"):
+            live.do("resetMix", track=rows[name]["index"], identity=rows[name]["identity"])
+            live.run(.5)
+            now, = self.mix(live, name)
+            self.assertEqual(now, {key: self.NEW[key] for key in now})
+        self.assertEqual(self.mix(live, *(name for name in rows if name not in ("Piano", "Main"))), others)
+        self.refused("stale", 409, live.do, "resetMix", track=rows["Bass"]["index"], identity=rows["Piano"]["identity"])
+
+    def test_a_mix_that_is_new_already_asks_live_for_nothing(self):
+        live = self.set("Piano", "Bass")
+        live.do("resetMix")
+        live.run(.5)
         self.assertEqual(self.changes(live), [])
 
 

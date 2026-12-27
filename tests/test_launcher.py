@@ -192,14 +192,16 @@ class LauncherTests(unittest.TestCase):
 
 
     def test_what_setup_asks_of_a_new_version_starts_no_server_and_shows_nothing(self):
-        for option, work in (("--self-test", "page_key"), ("--install-bridge", "ensure_ableton_osc_installed")):
+        for option, work in (("--self-test", "page_key"), ("--install-bridge", "ensure_ableton_osc_installed"), ("--let-phones-in", "ensure_firewall")):
             with (
                 patch("sys.argv", ["ThirdHand.exe", option]),
                 patch.object(app, "look", side_effect=AssertionError("It looked for a server.")),
                 patch.object(app.server, work) as done,
+                patch.object(app.server.obs, "flush") as written,
             ):
                 app.main()
                 done.assert_called_once_with()
+                self.assertEqual(written.called, option == "--let-phones-in")  # The log says what the user answered.
                 done.side_effect = OSError("damaged")
                 with self.assertRaises(SystemExit) as end:
                     app.main()

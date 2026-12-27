@@ -424,6 +424,7 @@ class FirewallTests(unittest.TestCase):
 
 MEDIA = r"C:\Users\Someone\AppData\Local\StageRig\tools\mediamtx.exe"
 DOORS = (8765, 6, ""), (8767, 6, ""), (8767, 17, MEDIA)  # The Stage, the camera's page, and its video.
+LATER = (18765, 6, ""), (18767, 6, ""), (18767, 17, MEDIA)  # The same, where another program has the usual places.
 SAID_NO = 1223
 
 
@@ -450,7 +451,7 @@ class Wall:
 
     def add(self, name, dir, action, protocol, localport, remoteip, profile, program=""):
         assert (dir, action, remoteip, profile) == ("in", "allow", "localsubnet", "any"), "Every network of this place, and nobody beyond."
-        self.rules.append(rule(LPort=localport, Protocol={"TCP": "6", "UDP": "17"}[protocol], RA4="LocalSubnet", RA6="LocalSubnet",
+        self.rules.append(rule(LPort=localport.split(","), Protocol={"TCP": "6", "UDP": "17"}[protocol], RA4="LocalSubnet", RA6="LocalSubnet",
                                Name=name, **({"App": program} if program else {})))
 
     def delete(self, name, dir="in", program="", protocol=""):
@@ -481,6 +482,28 @@ class QuestionTests(unittest.TestCase):
         self.assertTrue(firewall.ask(DOORS, by_hand=True))
         self.assertEqual(len(wall.asked), 1)
         self.log.assert_called_once_with("firewall-asked", reason="yes", doors=[8765, 8767, 8767])
+
+    def test_doors_for_later_open_with_the_same_question_and_are_never_the_reason_for_one(self):
+        wall = Wall()
+        firewall = self.firewall(wall)
+        self.assertTrue(firewall.ask(DOORS, by_hand=False, along=LATER))
+        self.assertEqual([firewall.state(*door) for door in DOORS + LATER], ["open"] * 6)
+        self.assertEqual(len(wall.asked), 1)
+        wall = Wall(*(rule(LPort=str(port), Protocol=str(protocol)) for port, protocol, _ in DOORS))
+        self.assertTrue(self.firewall(wall).ask(DOORS, by_hand=True, along=LATER))
+        self.assertEqual(wall.asked, [])
+
+    def test_a_yes_is_remembered_like_a_no(self):
+        """Somebody may take the rules away later. Even then nobody sees a question that he didn't click for."""
+        wall = Wall()
+        self.assertTrue(self.firewall(wall).ask(DOORS, by_hand=False))
+        wall.rules.clear()
+        later = self.firewall(wall)
+        self.assertEqual((later.asked(), later.refused()), ("yes", ""))
+        self.assertFalse(later.ask(DOORS, by_hand=False))
+        self.assertEqual(len(wall.asked), 1)
+        self.assertTrue(later.ask(DOORS, by_hand=True))
+        self.assertEqual(len(wall.asked), 2)
 
     def test_nobody_is_asked_when_phones_get_in_or_nobody_knows(self):
         ours = [rule(LPort=str(port), Protocol=str(protocol)) for port, protocol, _ in DOORS]
@@ -590,6 +613,35 @@ class QuestionTests(unittest.TestCase):
         netsh = r'"D:\Windows\system32\netsh.exe"'
         self.assertEqual(seen[0], ("runas", r"D:\Windows\system32\cmd.exe", f'/d /s /c "{netsh} first & {netsh} second"', 0, 0x140))
         self.assertEqual((ole.CoUninitialize.call_count, kernel.WaitForSingleObject.call_count), (2, 1))
+
+    def test_everything_fits_into_what_windows_hands_on(self):
+        """Windows hands on about 2000 characters to what it starts as administrator. A long name of the user, the rules of an older Third Hand
+        and two closed questions of Windows itself take the most."""
+        home = "C:\\Users\\" + "a" * 20 + "\\AppData\\Local"
+        ours, media = home + r"\Programs\Third Hand\ThirdHand.exe", home + r"\StageRig\runtime\mediamtx\mediamtx.exe"
+        doors = [door for port in (8765, 18765, 28765) for door in ((port, 6, ""), (port + 2, 6, ""), (port + 2, 17, media))]
+        old = [rule(LPort="1", Protocol=kind, Name=f"StageRig-{'HTTP' if kind == '6' else 'UDP'}-{port}") for port, kind in
+               ((8765, "6"), (8767, "6"), (8767, "17"))]
+        closed = [rule("Block", App=path, Protocol=kind) for path in (ours, media) for kind in ("6", "17")]
+        wall, said = Wall(*old, *closed), []
+        firewall = Firewall(self.log, wall.read, ours, lambda commands: said.append(commands) or wall.run(commands), self.note)
+        self.assertTrue(firewall.ask(doors[:3], by_hand=False, along=doors[3:]))
+        self.assertEqual([firewall.state(*door) for door in doors], ["open"] * 9)
+        shell = Mock(ShellExecuteExW=Mock(side_effect=lambda asked: said.append(asked._obj.arguments) or 1))
+        kernel = Mock(GetSystemDirectoryW=lambda room, size: setattr(room, "value", r"C:\WINDOWS\system32"))
+        parts = {"kernel32": kernel, "shell32": shell, "ole32": Mock(CoInitializeEx=Mock(return_value=0)),
+                 "user32": Mock(GetForegroundWindow=Mock(return_value=5))}
+        with patch.object(ctypes, "WinDLL", lambda name, **_: parts[name], create=True):
+            connectivity._netsh_as_admin(said[0])
+        self.assertLess(len(said[1]), 2000, said[1])
+
+    def test_a_rule_for_several_ways_stays_when_one_of_them_is_closed_by_somebody_else(self):
+        wall = Wall()
+        firewall = self.firewall(wall)
+        self.assertTrue(firewall.ask(DOORS, by_hand=False, along=LATER))
+        wall.rules.append(rule("Block", LPort="8765"))
+        self.assertFalse(firewall.ask(DOORS, by_hand=True, along=LATER))
+        self.assertEqual([firewall.state(*door) for door in DOORS + LATER], ["closed"] + ["open"] * 5)
 
     def test_a_folder_that_takes_no_note_spoils_nothing(self):
         firewall = Firewall(self.log, Wall().read, OURS, Wall(says=SAID_NO).run, self.note / "missing" / "note")
@@ -878,13 +930,31 @@ class ServerTests(test_pages.PageCase):
                 net = self.answer("GET", "/api/network", who="pc")[1]
                 self.assertEqual((net["ask"], net["link"]), (not plays, "blocked"))
 
-    def test_the_window_lets_windows_ask_for_the_camera_too(self):
-        """Who comes from an older Third Hand has the rule for the phones, but none for the camera's video."""
+    def test_who_comes_from_an_older_third_hand_is_asked_before_the_camera_and_never_again(self):
+        """Until version 2.1 there was a rule for the phones only. The question came later then, in the middle of connecting the camera."""
         wall = Wall(rule(LPort="8765"))
-        with self.pc(wall):
-            for on in (False, True):
-                with patch.object(server, "camera_window", return_value={"on": on, "firewall_ok": False}):
-                    self.assertIs(self.answer("GET", "/api/network", who="pc")[1]["ask"], on)
+        with self.pc(wall) as net:
+            self.assertEqual((self.answer("GET", "/api/network", who="pc")[1]["ask"], net.link(server.HTTP_PORT)), (True, "ready"))
+            self.answer("POST", "/api/local/firewall", {"once": True}, who="pc")
+            here, later = server.doors()
+            self.assertEqual({net.firewall.state(*door) for door in here + later}, {"open"})
+            wall.rules.clear()
+            net.firewall.look()
+            self.assertIs(self.answer("GET", "/api/network", who="pc")[1]["ask"], False)
+        self.assertEqual(len(wall.asked), 1)
+
+    def test_nothing_on_the_way_to_the_camera_or_the_wifi_brings_the_question(self):
+        wall, wifi_here = Wall(), Mock()
+        wifi_here.open.return_value = ""
+        with self.pc(wall), patch.object(server, "camera_on", return_value={"ok": True}), patch.object(server, "own_wifi", wifi_here):
+            self.assertEqual(self.answer("POST", "/api/local/camera-on", {}, who="pc"), (200, {"ok": True}))
+            self.assertEqual(self.answer("POST", "/api/camera", {"do": "on"}), (200, {"ok": True}))
+            self.assertEqual(self.answer("POST", "/api/local/wifi-on", {}, who="pc"), (200, {"ok": True}))
+            self.assertFalse(server.lets_video_in(MEDIA))
+            wall.rules.append(rule(LPort="8767", Protocol="17"))  # MediaMTX starts as soon as there is a rule.
+            self.assertTrue(server.lets_video_in(MEDIA))
+        time.sleep(.05)
+        self.assertEqual(wall.asked, [])
 
     def test_a_pc_that_does_not_allow_it_is_a_refusal_with_a_way_out(self):
         for wall, reason in ((Wall(says=1260), "error 1260"), (Wall(rule("Block", LPort="8765")), "still closed")):
@@ -896,8 +966,14 @@ class ServerTests(test_pages.PageCase):
     def test_one_question_is_for_the_stage_the_camera_and_its_video(self):
         wall = Wall()
         with self.pc(wall) as net:
-            self.assertTrue(server.ensure_firewall(MEDIA))
-            self.assertEqual([net.firewall.state(*door) for door in DOORS], ["open"] * 3)
+            self.assertTrue(server.ensure_firewall())
+            media = str(Path(server.RUNTIME_DIR, "mediamtx", "mediamtx.exe"))
+            for port in 8765, 18765, 28765:  # Another program may have the usual place one day.
+                with self.subTest(port), patch.object(server, "HTTP_PORT", port):
+                    here, _ = server.doors()
+                    self.assertEqual(here, [(port, 6, ""), (port + 2, 6, ""), (port + 2, 17, media)])
+                    self.assertEqual([net.firewall.state(*door) for door in here], ["open"] * 3)
+        self.assertEqual(len(wall.asked), 1)
         with self.pc(wall := Wall()), patch.object(server, "DEMO", True):
             self.assertTrue(server.ensure_firewall())
         self.assertEqual(wall.asked, [])
@@ -907,27 +983,10 @@ class ServerTests(test_pages.PageCase):
         for busy in ({"is_playing": True}, {"is_recording": lambda: True}):
             with self.subTest(list(busy)), self.pc(wall := Wall()):
                 with patch.multiple(server.rig, **busy):
-                    self.assertFalse(server.ensure_firewall(MEDIA))
+                    self.assertFalse(server.ensure_firewall())
                     self.assertEqual(wall.asked, [])
-                    self.assertTrue(server.ensure_firewall(MEDIA, by_hand=True))  # He sits there and wants it.
+                    self.assertTrue(server.ensure_firewall(by_hand=True))  # He sits there and wants it.
                 self.assertEqual(len(wall.asked), 1)
-
-    def test_the_camera_waits_for_the_answer_in_the_window_and_comes_on_after_a_no_too(self):
-        for says in (0, SAID_NO):
-            wall, on = Wall(says=says), Mock(return_value={"ok": True})
-            with self.subTest(says), self.pc(wall), patch.object(server, "camera_on", lambda: on(len(wall.asked))):
-                self.assertEqual(self.answer("POST", "/api/local/camera-on", {}, who="pc"), (200, {"ok": True}))
-                on.assert_called_once_with(1)
-
-    def test_a_phone_that_turns_the_camera_on_does_not_wait_for_the_question(self):
-        wall, on = Wall(), Mock(return_value={"ok": True})
-        wall.answered.clear()
-        self.addCleanup(wall.answered.set)
-        with self.pc(wall) as net, patch.object(server, "camera_on", on):
-            self.assertEqual(self.answer("POST", "/api/camera", {"do": "on"}), (200, {"ok": True}))
-            until(lambda: wall.asked)
-            wall.answered.set()
-            until(lambda: net.firewall.state(8767) == "open")
 
     def test_songs_are_asked_whether_the_internet_may_be_used(self):
         library = Mock(opened=False)

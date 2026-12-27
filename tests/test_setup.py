@@ -383,6 +383,16 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(sorted(removed), [r"{app}\files-*", r"{app}\runtime", r"{localappdata}\StageRig\cache", r"{localappdata}\StageRig\runtime"])
 
 
+class InstallTests(unittest.TestCase):
+    def test_windows_asks_for_admin_rights_in_the_first_install_and_in_no_update(self):
+        """An update is silent. The question comes before Third Hand opens, so the first code already works."""
+        script = (Path(__file__).resolve().parents[1] / "scripts" / "ThirdHand.iss").read_text(encoding="utf-8")
+        asks, opens = (line for line in script.split("[Run]")[1].split("\n[")[0].splitlines() if line.startswith("Filename"))
+        self.assertIn('Filename: "{app}\\ThirdHand.exe"; Parameters: "--let-phones-in"; StatusMsg: "', asks)
+        self.assertTrue(asks.endswith("Flags: skipifsilent"), asks)  # Without nowait, Setup waits for the answer.
+        self.assertEqual(opens, 'Filename: "{app}\\ThirdHand.exe"; Flags: nowait skipifsilent')
+
+
 @unittest.skipUnless(sys.platform == "win32", "lists Windows processes")
 class ProcessTests(unittest.TestCase):
     def test_finds_live_by_its_program_name(self):

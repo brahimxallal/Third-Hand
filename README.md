@@ -27,7 +27,7 @@ The phone you play with also switches your sounds, mixes, and shows the chords w
 
 You need a Windows PC with Ableton Live 11 or newer.
 
-1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases/latest/download/ThirdHand-Setup.exe) and open it.** It asks nothing, needs no administrator rights and starts Third Hand when it is done.
+1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases/latest/download/ThirdHand-Setup.exe) and open it.** Windows asks once whether phones may connect. Click **Yes**, and Third Hand starts. It never asks for administrator rights again.
 2. **Tell Live about it, once.** In Live, open **Settings > Tempo & MIDI** and choose **AbletonOSC** in an empty row under Control Surface.
 3. **Scan the code** in Third Hand's window with your phone. Your pads appear.
 

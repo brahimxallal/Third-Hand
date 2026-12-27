@@ -1094,12 +1094,12 @@ class SecureTests(PageCase):
         self.addCleanup(no_demo.stop)
         self.assertEqual(self.answer("GET", "/api/camera"), (200, {"on": False}))
         self.assertEqual(self.request("GET", "/api/camera/code.svg").status, 404)
-        asked = threading.Event()  # Only somebody at the PC can let the phone through its firewall.
+        asked = threading.Event()  # The camera never brings Windows' question. Setup has asked it, and else the window on the PC has a button.
         with patch.object(server, "ensure_firewall", lambda *a, **k: asked.set()), \
                 patch.object(server, "check_firewall_ok", lambda port: False):
             self.assertEqual(self.answer("POST", "/api/camera", {"do": "on"}), (200, {"ok": True}))
-            self.assertTrue(asked.wait(5))
             status, seen = self.answer("GET", "/api/camera")
+            self.assertFalse(asked.wait(.5))
         self.assertEqual((status, seen["on"], seen["firewall_ok"], seen["text"]), (200, True, False, "Scan the code with the phone that will film."))
         self.assertNotIn(str(self.data), json.dumps(seen))  # Folders of the PC are nobody's business.
         with patch.object(server, "qr_svg", side_effect=lambda text: "<svg/>") as drawn:

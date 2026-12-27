@@ -269,13 +269,28 @@ def check_firewall_ok(port: int) -> bool:
     return network.lets_in(port)
 
 
-def ensure_firewall(program="", by_hand=False) -> bool:
-    """Let phones in: to the Stage, to the camera's page, and to its video, which MediaMTX takes over UDP. program is the path of
-    mediamtx.exe, and it may not start before this. Windows asks the user once for all of it, see Firewall.ask()."""
-    ok = DEMO or network.firewall.ask(((HTTP_PORT, 6, ""), (camera_port(), 6, ""), (HTTP_PORT + 2, 17, program)), by_hand,
-                                      rig.is_playing or rig.is_recording())
+def doors() -> tuple:
+    """The ways in for phones: those of today, and the same ones for the day when another program has one of these places. To the Stage and
+    to the camera's page over TCP, which is 6, and for its video to MediaMTX over UDP, which is 17."""
+    media = os.path.join(RUNTIME_DIR, "mediamtx", "mediamtx.exe")
+    here = [(HTTP_PORT, 6, ""), (camera_port(), 6, ""), (HTTP_PORT + 2, 17, media)]
+    every = [door for port in places(HTTP_PORT) for door in ((port, 6, ""), (port + 2, 6, ""), (port + 2, 17, media))]
+    return here, [door for door in every if door not in here]
+
+
+def ensure_firewall(by_hand=False) -> bool:
+    """Let phones in. Windows wants admin rights for that and asks the user, once for all of it: Setup lets it ask in a first install, and
+    otherwise the window does as soon as it opens. Nothing else brings that question, also not the camera. See Firewall.ask()."""
+    here, later = doors()
+    ok = DEMO or network.firewall.ask(here, by_hand, bool(rig) and (rig.is_playing or rig.is_recording()), later)
     open_to_phones()
     return ok
+
+
+def lets_video_in(program) -> bool:
+    """Whether Windows lets the camera's video in to MediaMTX. It may not start before that, because Windows would ask by itself then."""
+    network.firewall.look()
+    return not network.firewall.closed([(HTTP_PORT + 2, 17, program)])
 
 
 def places(port: int) -> list:
@@ -446,6 +461,7 @@ def validate_config(intent):
                 validate_snapshot(section)
 
 
+NORMAL = {"volume": .85, "pan": 0.0, "mute": False, "solo": False}  # Of a new track in Live. 0.85 is 0 dB.
 STUCK = 20  # Seconds without a heartbeat. The longest thing it does is to copy the script for Live.
 # Versions start at 0 again after a restart, so a phone only compares them within one run.
 RUN_ID = secrets.token_hex(4)
@@ -1677,7 +1693,7 @@ class RigController:
             return self.get_snapshot()
         if not self.connected and kind not in ("configure", "sync", "panic"):
             raise Refused("Waiting for Ableton Live. Open it on the PC, then try again.", "waiting_for_live", 503, retry=2)
-        if kind in ("selectPatch", "setParam", "setDeviceParam", "setLevels", "recallSnapshot") and not self.picture and not DEMO:
+        if kind in ("selectPatch", "setParam", "setDeviceParam", "setLevels", "resetMix", "recallSnapshot") and not self.picture and not DEMO:
             # Then there are only places, and those may belong to other tracks by now.
             raise Refused("Third Hand can't change your tracks right now. If this stays, close Ableton Live and open it again.",
                           "waiting_for_live", 503, retry=2)
@@ -1723,6 +1739,18 @@ class RigController:
                     move = self._move(intent, row["index"], "volume", value)
             self._let_go(move)
             self._schedule_broadcast(immediate=False)
+            return {"ok": True}
+
+        if kind == "resetMix":  # One channel, or all but Main. What is armed and the knobs of an instrument stay.
+            with self.lock:
+                rows = self._mix_tracks()
+                rows = [self._meant(rows, intent)] if "track" in intent else [row for row in rows if row["role"] != "main"]
+                changes = [(row["index"], key, normal) for row in rows for key, value in row.items()
+                           for normal in [0.0 if key.startswith("send_") else NORMAL.get(key)]
+                           if normal is not None and abs(value - normal) > .0005]
+                if changes:
+                    self._change(changes)
+            self._schedule_broadcast(immediate=True)
             return {"ok": True}
 
         if kind in ("setParam", "setDeviceParam"):
@@ -2170,6 +2198,8 @@ class PinError(Refused):
 
 
 class PlainServer(http.server.ThreadingHTTPServer):
+    for_phones = True  # Whether other devices can come in, as far as it is up to Third Hand.
+    door = None  # The PhoneDoor beside this one.
     daemon_threads = True
     allow_reuse_address = os.name != "nt"  # On Windows it lets a second program take over the port, and nobody needs it there.
     request_queue_size = 64  # Several phones can reconnect at the same moment.
@@ -2187,34 +2217,38 @@ class PlainServer(http.server.ThreadingHTTPServer):
 
 
 class PhoneDoor(PlainServer):
-    """Listens for other devices beside the server that began for this PC alone, and hands it whoever comes in."""
+    """Listens for other devices beside a server that began for this PC alone, and hands it whoever comes in."""
 
-    def process_request(self, request, client_address):
-        http_srv.process_request(request, client_address)
+    def __init__(self, server):
+        self.verify_request, self.process_request = server.verify_request, server.process_request
+        super().__init__((HOST, server.server_port), None)
 
 
 opening = threading.Lock()
 
 
+def listens_at(port: int) -> str:
+    """For this PC alone while Windows would ask a question of its own as soon as somebody listens for other devices, see Firewall.silent()."""
+    return "127.0.0.1" if not DEMO and network.firewall.silent(port) else HOST
+
+
 def open_to_phones() -> None:
-    """Third Hand listens for this PC alone while Windows would ask a question of its own, see run_server() and Firewall.silent().
-    Once there is a rule, it listens for phones too."""
+    """Once there is a rule, the Stage and the camera's page listen for phones too."""
     with opening:
-        if not http_srv or http_srv.for_phones or network.firewall.silent(HTTP_PORT):
-            return
-        try:
-            door = PhoneDoor((HOST, http_srv.server_port), None)
-        except OSError as e:  # The window says so, and network_changed() tries again.
-            obs.record_error("http-bind", e, port=HTTP_PORT)
-            return
-        threading.Thread(target=door.serve_forever, name="phones", daemon=True).start()
-        http_srv.for_phones = True
-        obs.log("open-to-phones", reason="Windows has a rule about it")
+        for web, port in (http_srv, HTTP_PORT), (camera_srv, camera_port()):
+            if not web or web.for_phones or network.firewall.silent(port):
+                continue
+            try:
+                web.door = PhoneDoor(web)
+            except OSError as e:  # The window says so, and network_changed() tries again.
+                obs.record_error("http-bind", e, port=port)
+                continue
+            threading.Thread(target=web.door.serve_forever, name="phones", daemon=True).start()
+            web.for_phones = True
+            obs.log("open-to-phones", port=port, reason="Windows has a rule about it")
 
 
 class StageHTTPServer(PlainServer):
-    for_phones = True  # Whether other devices can come in, as far as it is up to Third Hand.
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.pairing_path = Path(RUNTIME_DIR, "pairing.json")
@@ -3060,9 +3094,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             wifi = None if DEMO else own_wifi.page()
             if wifi:
                 wifi["waits"] = wifi["phones"] > plays_in_own_wifi()
-            # The Wi-Fi of this PC is on its way: Windows asks now, because its question darkens the screen and then come the codes.
-            shut = (link == "blocked" or bool(film and film["on"] and not film["firewall_ok"])
-                    or bool(wifi and (wifi["soon"] or wifi["starting"]) and link == "no_network" and not check_firewall_ok(HTTP_PORT)))
             self._send_json({
                 "hostname": socket.gethostname(),
                 "mdns_url": f"http://{socket.gethostname().lower()}.local:{HTTP_PORT}",
@@ -3071,8 +3102,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "endpoints": eps,
                 "code": next_code(eps, wifi),
                 "link": link,
-                # Whether the window lets Windows ask by itself. That darkens the screen, so not while Live plays.
-                "ask": shut and not rig.is_playing and not network.firewall.refused(),
+                # Whether the window lets Windows ask by itself, once and for everything. That darkens the screen, so not while Live plays.
+                "ask": not DEMO and not rig.is_playing and not network.firewall.asked() and bool(network.firewall.closed(doors()[0])),
                 "pins": self.server.show_pins(),
                 "versions": rig.versions and rig.versions.page(),
                 "camera": film,
@@ -3231,10 +3262,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif DEMO and do in ("test", "stop"):  # demo
                 self._refuse("The demo can't do this.", 409)
             elif do == "on":
-                answer = camera_on()
-                if answer["ok"]:  # Windows may ask on the PC, and the phone doesn't wait for that.
-                    threading.Thread(target=ensure_firewall, kwargs={"by_hand": True}, name="firewall", daemon=True).start()
-                self._done(answer, 500)
+                self._done(camera_on(), 500)
             elif do == "off":
                 state = rig.camera.view() if rig.camera else None  # What isn't on the PC yet would be lost.
                 if state and state["state"] in ("asked", "filming", "sending"):
@@ -3291,7 +3319,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._done(turn_with_live(action == "with-live-on"))
                 return
             if action == "wifi-on":
-                ensure_firewall(by_hand=True)  # First, because the question of Windows darkens the screen, and then come the codes.
                 why = own_wifi.open()
                 if why:
                     raise Refused(WIFI_WHY[why], status=409, reason=why)
@@ -3302,7 +3329,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"ok": True})
                 return
             if action == "camera-on":
-                ensure_firewall(by_hand=True)  # First, because Windows asks by itself when somebody listens without a rule.
                 self._done(camera_on(), 500)
                 return
             if action == "camera-off":
@@ -3633,7 +3659,7 @@ def _camera_on() -> dict:
     # The tracker of a video, and who fetches the package for its sound.
     camera.covers.jobs, camera.covers.tools = jobs, getattr(rig.songs, "studio", None)
     camera.whip = Whip(camera, Path(RUNTIME_DIR, "mediamtx"), lambda: camera.covers.tools, camera_addresses,
-                       lambda program: ensure_firewall(program=program), HTTP_PORT + 2)
+                       lets_video_in, HTTP_PORT + 2)
     camera.stage = lambda: {"countIn": "count_in", "recording": "recording"}.get(
         "countIn" if rig.performance._film_wait else rig.performance.take, "")
     try:
@@ -3643,7 +3669,10 @@ def _camera_on() -> dict:
         certificates, ports = Certificates(camera.folder, obs.log), [camera_port() + further for further in FURTHER]
         while not camera_srv:
             try:
-                camera_srv = CameraServer((HOST, ports.pop(0)), camera, certificates)
+                here = listens_at(ports[0])
+                web = CameraServer((here, ports.pop(0)), camera, certificates)
+                web.for_phones = here == HOST
+                camera_srv = web
             except OSError as e:
                 if not ports or not _taken(e):
                     raise
@@ -3662,6 +3691,7 @@ def _camera_on() -> dict:
     threading.Thread(target=camera_srv.serve_forever, name="camera", daemon=True).start()
     threading.Thread(target=camera_srv.keep_certificates, name="camera-certificates", daemon=True).start()
     rig.camera = camera
+    open_to_phones()  # A rule may have come while it started.
     rig._schedule_broadcast()
     obs.log("camera-on", port=camera_port())
     return {"ok": True}
@@ -3672,9 +3702,12 @@ def camera_off() -> None:
     with camera_lock:
         if camera_srv:
             rig.camera.close()
-            camera_srv.shutdown()
-            camera_srv.server_close()
-            camera_srv = rig.camera = None
+            with opening:  # Nobody opens it for phones any more.
+                web, camera_srv = camera_srv, None
+            for listens in filter(None, (web.door, web)):
+                listens.shutdown()
+                listens.server_close()
+            rig.camera = None
             rig._schedule_broadcast()
 
 
@@ -3726,7 +3759,7 @@ def run_server(port: int = HTTP_PORT) -> None:
         obs.flush()
         raise SystemExit("Another program is using AbletonOSC. Close it, then open Third Hand again.") from e
     network.firewall.look()  # Reads the rules out of the registry, which takes about 10 ms.
-    here = "127.0.0.1" if not DEMO and network.firewall.silent(HTTP_PORT) else HOST
+    here = listens_at(HTTP_PORT)
     try:
         web = StageHTTPServer((here, HTTP_PORT), Handler)
         web.for_phones = here == HOST

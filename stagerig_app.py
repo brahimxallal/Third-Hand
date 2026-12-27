@@ -172,14 +172,18 @@ def main():
     # For Setup, when it brings Third Hand up to date.
     p.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--install-bridge", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--let-phones-in", action="store_true", help=argparse.SUPPRESS)  # In a first install, so that it is the only question.
     args = p.parse_args()
-    if args.self_test or args.install_bridge:
+    if args.self_test or args.install_bridge or args.let_phones_in:
         try:
             if args.self_test:
                 preload()
                 server.page_key()
-            else:
+            elif args.install_bridge:
                 server.ensure_ableton_osc_installed()
+            else:
+                server.ensure_firewall()
+                server.obs.flush()
         except Exception as exc:  # Without a message on the screen, because nobody started this.
             raise SystemExit(1) from exc
         return

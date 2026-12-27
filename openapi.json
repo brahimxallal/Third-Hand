@@ -164,6 +164,12 @@
         "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
+    "/sortable.js": {
+      "get": {
+        "summary": "Lets a finger drag what it holds to another place",
+        "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
     "/away.js": {
       "get": {
         "summary": "Stays in the browser of this PC, and shows a page of Third Hand at its address while it isn't running",

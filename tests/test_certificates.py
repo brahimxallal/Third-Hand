@@ -600,7 +600,7 @@ class CameraCase(PageCase):
         self.ways, self.camera_port = ["127.0.0.1", HERE], server.camera_port
         for target in (patch.object(server, "RUNTIME_DIR", self.folder), patch.object(server, "HOST", "127.0.0.1"),
                        patch.object(server, "camera_port", lambda: self.port),
-                       patch.object(server, "cached_endpoints", lambda _: [{"kind": "wifi", "ip": ip} for ip in self.ways]),
+                       patch.object(server, "cached_endpoints", lambda _: [{"kind": "wifi", "ip": ip, "url": f"http://{ip}:8765", "priority": 20} for ip in self.ways]),
                        patch.object(socket, "gethostname", return_value="Studio-PC"),
                        patch.object(certificates, "tailscale", return_value=None),
                        patch.object(Path, "home", return_value=Path(self.folder, "home"))):
@@ -757,6 +757,32 @@ class ServerTests(CameraCase):
         with self.assertRaises(OSError):
             socket.create_connection(("127.0.0.1", self.port), 1).close()
         server.network_changed()
+
+    def test_it_listens_for_this_pc_alone_until_there_is_a_rule(self):
+        """Else Windows asks by itself, right when somebody turns the camera on. 127.0.0.2 stands for the address that a phone uses."""
+        def hears(address):
+            with contextlib.suppress(OSError), socket.create_connection((address, self.port), 5):
+                return True
+            return False
+
+        with contextlib.closing(socket.socket()) as probe:
+            try:
+                probe.bind(("127.0.0.2", 0))
+            except OSError:
+                self.skipTest("macOS has only 127.0.0.1")
+        with patch.object(server, "HOST", "127.0.0.2"), patch.object(server, "DEMO", False), \
+                patch.object(server.network.firewall, "silent", return_value=True) as silent:
+            self.turn_on()
+            self.assertEqual((hears("127.0.0.1"), hears("127.0.0.2")), (True, False))
+            silent.return_value = False
+            for _ in range(2):  # The second time there is nothing left to open.
+                server.network_changed()
+                self.assertEqual((hears("127.0.0.1"), hears("127.0.0.2")), (True, True))
+            server.camera_off()
+            self.assertEqual((hears("127.0.0.1"), hears("127.0.0.2")), (False, False))
+            self.assertEqual(server.camera_on(), {"ok": True})  # With a rule it takes one door for all.
+            self.assertEqual((hears("127.0.0.1"), hears("127.0.0.2")), (False, True))
+        server.obs.record_error.assert_not_called()
 
     def test_where_another_program_is_the_camera_goes_one_further(self):
         self.addCleanup(server.camera_off)

@@ -1632,7 +1632,9 @@ class CoversTests(Desk):
         self.python = None
         self.add()
         self.add("k2")
-        (self.folder / "0123456789abcdef.preview.mp4").write_text("old")
+        old = self.folder / "0123456789abcdef.preview.mp4"
+        old.write_text("old")
+        os.utime(old, (time.time() + 60,) * 2)  # Windows can say that a file is from a moment later than now.
         self.stop(self.covers)
         self.python = [sys.executable]
         self.restart()

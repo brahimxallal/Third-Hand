@@ -285,7 +285,7 @@ function showFirst() {
   $('title').hidden = $('code').hidden = $('manual').hidden = !join;
   $('network').hidden = !join || network.length < 2;
   say('hint', join ? 'Tap Join on the phone, and the next code comes by itself.' :
-    own === 'wait' ? (allowed ? '' : 'If Windows asks, click Yes.') : off ? '' : wifi.why || '');
+    own === 'wait' ? (asking ? 'Windows asks now. Click Yes.' : allowed ? '' : FIRST_ALLOW) : off ? '' : wifi.why || '');
   if (!join) return;
   say('title', wifi.phones ? 'Another phone: code 1 of 2' : 'Scan code 1 of 2');
   picture('Code that joins the Wi-Fi', 'wifi&text=' + encodeURIComponent(wifi.name));
@@ -360,7 +360,7 @@ function updateNetwork(net) {
   showVersions(net.versions);
   showTogether(net.with_live);
 }
-// Windows has to let phones in. once: this window asks by itself, and after a no only a click brings the question back.
+// Windows has to let phones in, and asks for admin rights. once: this window asks by itself, if Setup hasn't. After that only a click does.
 function letIn(once) {
   asked = asking = true;
   action('firewall', once ? {once: true} : {});
@@ -439,11 +439,11 @@ function display(h) {
   var partly = h.phone_link.firewall === 'partly', down = h.phone_link.status === 'down';
   var any = network.some(function(way) { return wifi.none || likely(way); });
   $('netRow').classList.toggle('ok', any && h.firewall_ok && !down);
-  var asks = asking && !h.firewall_ok, coming = own === 'wait';
-  $('route').textContent = asks ? 'Windows asks now' : coming ? 'Phone link almost ready' : !network.length ? 'No network yet' :
+  var coming = own === 'wait';
+  $('route').textContent = asking ? 'Windows asks now' : coming ? 'Phone link almost ready' : !network.length ? 'No network yet' :
       !any ? 'No network for phones yet' : down ? 'Phones can’t connect' : h.firewall_ok ? 'Phone link ready' :
       partly ? 'Phones can’t connect everywhere' : 'Phones can’t connect yet';
-  $('netStatus').textContent = asks ? 'Click Yes, so phones can connect.' : coming || !any ? '' : down ? 'Quit Third Hand and open it again.' :
+  $('netStatus').textContent = asking ? 'Click Yes, so phones can connect.' : coming || !any ? '' : down ? 'Quit Third Hand and open it again.' :
       h.firewall_ok ? ways() : (partly ? 'Windows lets them in only in some networks.' : 'Windows keeps them out.') + ' Click the button, then Yes.';
   $('allow').hidden = h.firewall_ok || asking;
   // Songs come from the internet, and only these can be put right on the PC. A stage without internet is no trouble.
@@ -476,7 +476,7 @@ function refresh() {
   });
 }
 function action(name, more) {
-  $('feedback').textContent = name === 'camera-on' ? 'Turning on the camera. If Windows asks, click Yes.' : name === 'firewall' || name === 'wifi-on' ? '' : 'Checking…';
+  $('feedback').textContent = name === 'camera-on' ? 'Turning on the camera.' : name === 'firewall' || name === 'wifi-on' ? '' : 'Checking…';
   fetch('/api/local/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(more || {})})
     .then(function(r) { return r.json(); }).then(function(result) {
       if (name === 'firewall') asking = false;

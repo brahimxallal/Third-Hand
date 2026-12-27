@@ -129,8 +129,7 @@ TOP = ["#keyDown", "#keyValue", "#keyUp", "#fsBtn", "#cfgBtn", "#panicBtn"]
 
 def direct(page):
     """What a player changes while playing is on the screen itself and works where it is tapped. Nothing leads to another place."""
-    page.locator(".pad").nth(0).click()
-    page.wait_for_function("app.met.stage")
+    page.evaluate("met('stage')")  # The hint is read.
     page.reload()
     page.wait_for_selector(".pad")
     drawn(page)
@@ -761,7 +760,7 @@ def mixer(page):
     }"""), "Mixed faders have different scales or Main is unprotected."
     strip = page.locator(".ch-strip").nth(1)
     says = strip.locator("button").all_inner_texts()
-    assert says == ["Grand Piano\nOn / Upper", "Solo", "Mute", "Pan and FX"], says
+    assert says == ["Grand Piano\nOn / Upper", "Solo", "Mute", "Pan / FX"], says
     for state in ("", "-open"):
         if state:
             page.set_viewport_size({"width": 390, "height": 844})  # On the smallest screen the click would scroll to the button.
@@ -798,7 +797,7 @@ def mixer(page):
     page.click("#tabMix")
     assert strip.locator(".ch-list").count() == 1, "The open channel closed by itself."
     strip.locator(".ch-open").click()
-    assert not page.locator(".ch-list").count() and strip.locator(".ch-open").inner_text() == "Pan and FX"
+    assert not page.locator(".ch-list").count() and strip.locator(".ch-open").inner_text() == "Pan / FX"
 
 
 # Targets a finger can miss, and words that are cut off.
@@ -981,7 +980,7 @@ def cancelled(page):
 
 
 def parts_stay(page):
-    """A part stays under the finger that taps it, also one that the edge of the screen cuts off."""
+    """A part stays under the finger that taps it, also one that the edge of the screen cuts off. Two taps play from there."""
     for width, height in ((320, 568), (390, 844)):
         page.set_viewport_size({"width": width, "height": height})
         drawn(page)
@@ -993,8 +992,10 @@ def parts_stay(page):
             strip.scrollLeft = box.left + box.width / 2 - end;  // The edge goes through its middle.
             return [cut.textContent, end - 8, box.top + box.height / 2]; }""")
         page.mouse.dblclick(x, y)
-        page.wait_for_function("name => $('sectionStrip').querySelector('[aria-current]').textContent === name", arg=name)
+        page.wait_for_function("name => $('sectionStrip').querySelector('[aria-current]').textContent === name && Clock.playing()", arg=name)
         assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).textContent", [x, y]) == name, f"{width}x{height}: {name} left the finger."
+        tap(page, "#play")
+        page.wait_for_function("!app.state.is_playing")
     page.set_viewport_size({"width": 390, "height": 844})
 
 
@@ -2103,6 +2104,11 @@ def from_start(browser, base):
         until(lambda: rig.is_playing and at <= rig.performance.song_time < at + 4)
         assert rig.is_playing and at <= rig.performance.song_time < at + 4, f"{what}: {rig.is_playing} at {rig.performance.song_time}"
 
+    def silent(what):
+        until(lambda: not rig.is_playing)
+        page.wait_for_timeout(500)
+        assert not rig.is_playing, f"{what}: it plays at {rig.performance.song_time}"
+
     for tab in ("#tabPerform", "#tabMix", "#tabSong"):
         page.click(tab)
         stands(60)
@@ -2115,9 +2121,14 @@ def from_start(browser, base):
             stands(60)
             taps("#play", count)
             begins(f"{tab}, {count} taps while it stood still")
-            songs._seek(60)
+        songs._seek(60)
+        taps("#play", 2)
+        begins(f"{tab}, two taps while it played")
+        for count in (3, 5):  # Who hammers Stop wants it to stop.
+            rig.perform({"type": "play"})
+            page.wait_for_function("Clock.playing()")
             taps("#play", count)
-            begins(f"{tab}, {count} taps while it played")
+            silent(f"{tab}, {count} taps on Stop")
 
     # Over a slow network the second tap comes before the answer to the first one, and must not overtake it.
     sent = []
@@ -2132,6 +2143,10 @@ def from_start(browser, base):
     taps("#play", 2, 120)
     begins("a slow network")
     assert [(s["type"], s.get("from")) for s in sent] == [("play", None), ("play", "start")], sent
+    sent.clear()
+    taps("#play", 3, 120)
+    silent("a slow network, three taps on Stop")
+    assert [(s["type"], s.get("from")) for s in sent] == [("stop", None), ("play", "start"), ("stop", None)], sent
     page.unroute("**/api/perform")
 
     # A part that repeats begins again.
@@ -2139,6 +2154,8 @@ def from_start(browser, base):
     songs._tell()
     stands(0)
     page.wait_for_timeout(420)
+    if page.is_hidden("#nowSong"):  # A song that was on already has opened its chart by itself.
+        back(page)
     page.click("#nowSong")
     page.wait_for_selector(".map .bar")
     page.wait_for_timeout(420)
@@ -2150,6 +2167,10 @@ def from_start(browser, base):
     taps("#play", 2)
     begins("the part, two taps", start)
     page.wait_for_function("a => app.state.looping && app.state.looping[0] === a", arg=start)
+    taps("#play", 3)
+    silent("the part, three taps on Stop")
+    rig.perform({"type": "play"})
+    page.wait_for_function("Clock.playing()")
 
     # Another song: one tap asks while one plays, two are a clear yes. Its own Stop, tapped twice, brings it back from the top.
     back(page)
@@ -2169,6 +2190,12 @@ def from_start(browser, base):
     taps(row, 2)
     begins(name + " again")
     assert songs.active["item"] == "i_7"
+    if page.locator("#songBack").is_visible():
+        back(page)
+    taps(row, 3)
+    silent(name + ", three taps on its Stop")
+    rig.perform({"type": "play"})
+    page.wait_for_function("Clock.playing()")
     if page.locator("#songBack").is_visible():
         back(page)
     taps(row, 1)
@@ -2480,7 +2507,7 @@ def asks_first(browser, base):
         assert not sent, f"{button} deletes without a question, or a double tap answers it: {sent}"
         assert page.locator(button).all_inner_texts().count("Delete?") == 1 and page.locator(button).first.inner_text() == "Delete?"
         said = page.text_content("#newsSay") + page.evaluate("$('say') ? $('say').textContent : ''")
-        assert f"Delete {name}" in said, f"Nobody hears the question about {name}: {said!r}"
+        assert f"Delete {name}" in said and not page.evaluate("$('newsSay').closest('[inert]')"), f"Nobody hears the question about {name}: {said!r}"
         check(page, "asks-" + name)
         page.wait_for_function("button => document.querySelector(button).textContent !== 'Delete?'", arg=button)  # No answer is a no.
         assert not sent
@@ -2495,7 +2522,9 @@ def asks_first(browser, base):
     page.route("**/api/perform", keep)
     page.route("**/api/songs/pc", keep)
     names = [c["name"] for c in rig.data["combos"]]
-    assert [c["name"] for c in question(".scene-del", names[0])["combos"]] == names[1:]
+    page.locator(".scene-item").first.locator("button").click()  # While editing, a tap opens what can be done with it.
+    assert [c["name"] for c in question("#cDelete", names[0])["combos"]] == names[1:]
+    page.keyboard.press("Escape")
     sections(page)
     page.click("#partsTab")
     assert question(".part-del", "Verse")["songs"][0]["sections"] == []
@@ -2775,6 +2804,10 @@ SMALL_PADS = """() => { const room = document.querySelector('.buses').getBoundin
         .map(([name, r]) => name + ' ' + Math.round(r.height) + ' high at ' + Math.round(r.top)); }"""
 
 
+# The instruments that are on.
+SOUNDS_ON = "app.state.tracks.filter(t => t.arm).map(t => t.raw_name)"
+
+
 # How a screen reader names each of them.
 NAMED = "all => all.map(e => e.getAttribute('aria-label') || e.innerText.trim().replace(/\\n/g, ' '))"
 
@@ -2822,7 +2855,10 @@ def stage_transport(browser, base):
     title(page, "Keep this take?", 20000)
     tap(page, "#takeKeep")
     idle(page)
-    page.wait_for_function("$('toast').textContent === 'Take kept. Find it on Songs, in Record settings.'")
+    page.wait_for_function("$('toast').textContent === 'Take kept. Find it in Record settings.'")
+    settings(page)  # On this tab too
+    page.wait_for_selector("#takesOpen")
+    page.click("#recClose")
 
     # A song that is only read on Songs is not the one that Stage plays.
     song_tab(page)
@@ -2915,6 +2951,41 @@ def one_line(browser, base):
     page.close()
 
 
+def ways(browser, base):
+    """Settings list what taps and holds do, in a few words and for every tab. What only holding Record opens has a button there too."""
+    page = watch(browser.new_page(viewport={"width": 320, "height": 568}, has_touch=True, is_mobile=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.wait_for_selector(".pad")
+    page.click("#cfgBtn")
+    assert not page.is_visible(".ways dl"), "Settings are long before anybody asks."
+    page.locator("summary", has_text="Taps and holds").click()
+    assert page.locator(".ways h3").all_inner_texts() == ["Everywhere", "Stage", "Mixer", "Songs"]
+    told = dict(zip(page.locator(".ways dt").all_inner_texts(), page.locator(".ways dd").all_inner_texts()))
+    assert told["Play twice"] == "Starts the song from the beginning", told
+    for way in ("Hold Record", "Hold a sound", "Hold Layer", "Hold a name", "A name twice", "A fader twice", "A fader three times",
+                "Hold Solo or Mute", "Hold a song", "Hold a part", "Hold a bar"):
+        assert told[way], way
+    cut = page.evaluate("""() => { var box = document.querySelector('.dialog-body').getBoundingClientRect();
+        return Array.prototype.filter.call(document.querySelectorAll('.ways dt,.ways dd'), function(el) {
+            var at = el.getBoundingClientRect(); return at.right > box.right || at.left < box.left || el.scrollWidth > el.clientWidth; }).length; }""")
+    assert cut == 0, "The list of taps and holds is cut at the edge."
+    # Record settings, without holding anything.
+    page.click("#recSettings")
+    page.locator("#backdrop.open").wait_for(state="hidden")
+    assert page.is_visible("#recPanel") and page.is_visible("#from")
+    page.wait_for_function("$('recPanel').contains(document.activeElement)")
+    page.click("#cfgBtn")
+    page.click("#recSettings")  # They are open already.
+    assert page.is_visible("#recPanel")
+    # The Mixer has no Record, so there is nothing to set.
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    page.click("#cfgBtn")
+    assert page.is_hidden("#recSettings")
+    page.close()
+
+
 def saved_sounds(browser, base):
     """The sounds that the player has saved open above the line and close again. Closed at first, so the pads have the room, and the phone remembers it."""
     page = watch(browser.new_page(viewport={"width": 390, "height": 664}, has_touch=True))
@@ -2934,6 +3005,30 @@ def saved_sounds(browser, base):
     page.wait_for_function("app.state.tracks.filter(t => t.arm).map(t => t.name).join() === app.state.combos[1].armedNames.join()")
     page.reload()
     page.wait_for_selector(".saved")
+    # Held like an instrument: taken along it finds a new place, let go it gets a name, other sounds or a place with buttons.
+    before, playing = [dict(c) for c in server.rig.data["combos"]], page.evaluate(SOUNDS_ON)
+    items, first = page.locator(".scene-item"), ".scene-item >> nth=0"
+    hold(page, first, items.nth(1).bounding_box()["width"] + 10)
+    until(lambda: [c["name"] for c in server.rig.data["combos"]] == [names[1], names[0]] + names[2:])
+    assert items.all_inner_texts() == [names[1], names[0]] + names[2:] and page.evaluate(SOUNDS_ON) == playing
+    hold(page, first)
+    page.wait_for_selector("#cName")
+    for name, width, height in SIZES_DIRECT:
+        check(page, f"saved-sound-{name}", width, height)
+    page.set_viewport_size({"width": 390, "height": 664})
+    page.get_by_role("button", name="Move right", exact=True).click()
+    until(lambda: [c["name"] for c in server.rig.data["combos"]] == names)
+    page.fill("#cName", "Second verse")
+    page.press("#cName", "Enter")
+    until(lambda: server.rig.data["combos"] == [before[0], {**before[1], "name": "Second verse"}] + before[2:])
+    page.locator("#backdrop.open").wait_for(state="hidden")
+    on = page.evaluate("app.state.tracks.filter(t => t.arm).map(t => t.name).join(' + ')")
+    hold(page, first)
+    page.get_by_role("button", name=f"Replace with {on}", exact=True).click()
+    until(lambda: server.rig.data["combos"][0]["armedNames"] == playing)
+    assert server.rig.data["combos"][0]["name"] == names[0] and set(server.rig.data["combos"][0]["levels"]) == set(playing)
+    server.rig.perform({"type": "configure", "combos": before})
+    page.wait_for_function("name => document.querySelectorAll('.scene-item')[1].textContent === name", arg=names[1])
     # The first one has its place too.
     page.evaluate(f"({NEWS})(s => {{ s.combos = []; }})")
     drawn(page)
@@ -2946,6 +3041,135 @@ def saved_sounds(browser, base):
     panic(page)
     sounds_on(page)
     page.close()
+
+
+# The instruments of each keyboard as Stage shows them, one string each, and the ones that are on.
+KEYBOARDS = "Array.from(document.querySelectorAll('.bus-col'), c => Array.from(c.querySelectorAll('.pad-name'), n => n.textContent).join(', '))"
+
+
+def own_order(browser, base):
+    """Hold an instrument and it is in hand: taken along it finds a new place, also on the other keyboard, and let go where it was
+    it gets a new name. Nothing plays by it. The same can be done with buttons, and the Mixer has the same order."""
+    rig, sent = server.rig, []
+    page, other = (watch(browser.new_page(viewport={"width": 390, "height": 664}, has_touch=True)) for _ in range(2))
+    for phone in (page, other):
+        phone.set_default_timeout(5000)
+        phone.goto(base + "/")
+        phone.wait_for_selector(".pad")
+    assert page.inner_text("#toast") == "Tap a sound to play it. Hold to move or rename.", page.inner_text("#toast")
+    page.on("request", lambda r: sent.append(r.post_data_json["type"]) if r.url.endswith("/api/perform") else None)
+    playing, dialog = page.evaluate(SOUNDS_ON), page.locator("#backdrop.open")
+
+    def pad(name):
+        return f'.pad:has-text("{name}")'
+
+    def carry(name, to):
+        """Takes one to the place of another."""
+        a, b = page.locator(pad(name)).bounding_box(), page.locator(pad(to)).bounding_box()
+        hold(page, pad(name), b["x"] - a["x"], b["y"] - a["y"])
+
+    def both(*keyboards):
+        for phone in (page, other):
+            phone.wait_for_function(f"want => JSON.stringify({KEYBOARDS}) === JSON.stringify(want)", arg=list(keyboards))
+
+    both("Suitcase, Grand Piano, Dirty Clav, Warm Pad", "Finger Bass, Mono Synth, Upright, Slap Bass")
+    # Let go where it was: its name. A color that it has stays, and the keyboard stays the one that Live says.
+    raw = page.evaluate("app.state.tracks.find(t => t.name === 'Grand Piano').raw_name")
+    rig.perform({"type": "configure", "trackMeta": {raw: {"color": "#336699"}}})
+    page.wait_for_function("app.state.tracks.some(t => t.color === '#336699')")
+    hold(page, pad("Grand Piano"))
+    dialog.wait_for()
+    assert page.input_value("#mLabel") == "Grand Piano" and page.input_value("#mBus") == "", "It starts with something else."
+    for name, width, height in SIZES_DIRECT:
+        check(page, f"instrument-name-{name}", width, height)
+    page.set_viewport_size({"width": 390, "height": 664})
+    page.fill("#mLabel", "Church Piano")
+    page.press("#mLabel", "Enter")
+    dialog.wait_for(state="hidden")
+    both("Suitcase, Church Piano, Dirty Clav, Warm Pad", "Finger Bass, Mono Synth, Upright, Slap Bass")
+    assert rig.data["trackMeta"][raw] == {"color": "#336699", "label": "Church Piano", "bus": ""}, rig.data["trackMeta"]
+    assert sent == ["configure"] and page.evaluate(SOUNDS_ON) == playing, f"Holding a sound did {sent}"
+
+    # Taken along: to the first place, and to the other keyboard.
+    carry("Warm Pad", "Suitcase")
+    both("Warm Pad, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright, Slap Bass")
+    carry("Slap Bass", "Suitcase")
+    both("Warm Pad, Slap Bass, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright")
+    assert set(sent) == {"configure"} and page.evaluate(SOUNDS_ON) == playing and dialog.count() == 0, f"Moving a sound did {sent}"
+    page.click("#tabMix")
+    page.wait_for_selector(".channels")
+    names = [n for n in page.locator(".ch-name").all_inner_texts() if n in page.evaluate("app.state.tracks.map(t => t.name)")]
+    assert names == ["Warm Pad", "Slap Bass", "Suitcase", "Church Piano", "Dirty Clav", "Finger Bass", "Mono Synth", "Upright"], names
+    page.click("#tabPerform")
+
+    # With buttons, for who can't hold and drag. The other mouse button and the menu key open the same.
+    page.locator(pad("Warm Pad")).click(button="right")
+    dialog.wait_for()
+    left, right = (page.get_by_role("button", name=name, exact=True) for name in ("Move left", "Move right"))
+    assert left.is_disabled() and right.is_enabled()
+    right.click()
+    page.wait_for_function(f"({KEYBOARDS})[0].startsWith('Slap Bass, Warm Pad, Suitcase')")
+    right.click()
+    both("Slap Bass, Suitcase, Warm Pad, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright")
+    left.click()
+    left.click()
+    both("Warm Pad, Slap Bass, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright")
+    assert left.is_disabled() and page.evaluate("$('backdrop').contains(document.activeElement)"), "The focus is gone."
+    page.keyboard.press("Escape")
+
+    # What the PC sends meanwhile doesn't take it out of the hand, and shows right after.
+    finger = touch(page, pad("Upright"))
+    finger.down()
+    page.wait_for_selector(".pad.inhand")
+    check(page, "instrument-in-hand", 390, 664)
+    solo = page.evaluate("app.state.tracks.find(t => t.name === 'Mono Synth').index")
+    rig.perform({"type": "setParam", "track": solo, "param": "mute", "value": True})
+    page.wait_for_function("app.state.tracks.some(t => t.mute)")
+    drawn(page)
+    assert page.locator(".pad.inhand").count() == 1 and page.locator(".pad.muted").count() == 0
+    finger.move(0, 3)
+    finger.up()
+    page.wait_for_selector(".pad.muted")
+    dialog.wait_for()
+    page.keyboard.press("Escape")
+    rig.perform({"type": "setParam", "track": solo, "param": "mute", "value": False})
+    # A finger that scrolls holds nothing, and a tap still plays.
+    page.set_viewport_size({"width": 390, "height": 420})
+    drawn(page)
+    finger = touch(page, pad("Suitcase"))
+    finger.down()
+    finger.move(0, -160)
+    page.wait_for_timeout(500)
+    finger.up()
+    assert page.evaluate("document.querySelector('.buses').scrollTop") > 60 and not dialog.count(), "Stage doesn't scroll."
+    page.set_viewport_size({"width": 390, "height": 664})
+    page.locator(pad("Church Piano")).tap()
+    page.wait_for_function("app.state.tracks.find(t => t.name === 'Church Piano').arm")
+
+    # The name of a keyboard, and the same on Stage's own full screen.
+    hold(page, ".bus-title >> nth=0")
+    dialog.wait_for()
+    assert page.locator("#dialogTitle").inner_text() == "Rename keyboard"
+    page.keyboard.press("Escape")
+    page.click("#fsBtn")
+    page.wait_for_selector(".shell.alone")
+    hold(page, pad("Upright"))
+    dialog.wait_for()
+    page.click("#mReset")
+    page.click("#fsBtn")
+    page.wait_for_selector(".shell:not(.alone)")
+    # What the PC refuses is taken back.
+    page.route("**/api/perform", lambda route: route.fulfill(status=400, json={"error": "No room on the disk."}))
+    carry("Upright", "Finger Bass")
+    page.wait_for_function("$('toast').textContent === 'No room on the disk.'")
+    both("Warm Pad, Slap Bass, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright")
+    page.unroute("**/api/perform")
+    rig.perform({"type": "configure", "ui": {"trackOrder": []}, "trackMeta": {name: None for name in list(rig.data["trackMeta"])}})
+    both("Suitcase, Grand Piano, Dirty Clav, Warm Pad", "Finger Bass, Mono Synth, Upright, Slap Bass")
+    panic(page)
+    sounds_on(page)
+    page.close()
+    other.close()
 
 
 def stage_alone(browser, base):
@@ -4289,6 +4513,11 @@ def mixer_row(browser, base):
     assert auto.get_attribute("aria-pressed") == "false" and auto.inner_text().split() == ["Auto", "Write"], auto.inner_text()
     assert [undo.inner_text(), redo.inner_text()] == ["Undo", "Redo"]
     assert undo.is_disabled() and redo.is_disabled() and again.is_disabled(), "There is nothing to take back yet."
+    # Nothing records from here, so what Record would miss takes no room from the faders. Songs says it.
+    rig.perform({"type": "panic"})
+    page.wait_for_function("app.state.tracks.every(t => !t.arm)")
+    drawn(page)
+    assert page.locator("#planLine").is_hidden(), page.inner_text("#planLine")
     look(page, "mixer-row")
     page.set_viewport_size({"width": 390, "height": 844})
     # They are Live's own, for every change. A move of a finger is one step.
@@ -4456,7 +4685,7 @@ def faders_together(browser, base):
         page.wait_for_function("!app.dragging && Object.keys(app.moves).every(key => !app.moves[key].busy && !app.moves[key].timer)")
 
     # The first time a message says how it goes. A short tap says it again, and a finger that swipes picks nothing.
-    hint = "$('toast').textContent === 'Hold a track name to move several faders together.'"
+    hint = "$('toast').textContent === 'Hold a name to move its channel or several faders together. Tap it twice to rename it.'"
     assert page.evaluate(hint) and done.is_hidden()
     page.evaluate("notify('')")
     press(page, "Suitcase")()
@@ -4466,11 +4695,12 @@ def faders_together(browser, base):
     page.wait_for_timeout(600)
     assert page.evaluate(picked) == [], "A swipe picked a track."
     page.evaluate("document.querySelector('.channels').scrollLeft = 0")
-    # It counts while the finger is still down, and the finger that leaves changes nothing any more.
+    # The channel is in hand while the finger is still down. Let go where it was, it is the first of those that move together.
     lift = press(page, "Suitcase")
-    page.wait_for_selector(".ch-pick[aria-pressed=true]", timeout=1500)
+    page.wait_for_selector(".ch-strip.inhand", timeout=1500)
+    assert page.evaluate(picked) == []
     lift()
-    drawn(page)
+    page.wait_for_selector(".ch-pick[aria-pressed=true]", timeout=1500)
     assert page.evaluate(picked) == ["Suitcase"] and done.is_visible(), page.evaluate(picked)
     page.locator('.ch-pick[aria-label^="Dirty Clav"]').tap()
     assert page.evaluate(picked) == ["Suitcase", "Dirty Clav"] and page.inner_text("#toast") == "2 faders move together.", page.inner_text("#toast")
@@ -4734,7 +4964,7 @@ def meters(browser, base):
         page.wait_for_function("!app.dragging")
         assert page.evaluate(f"(render(), ({LIT})(0)[0][0])") > .5, "A new drawing of the Mixer starts its meters at the bottom."
         # No level costs the page a layout, and a channel that stands still costs nothing at all.
-        moves = lambda index: page.evaluate(f"""() => {{ window.moves = 0; new MutationObserver(list => {{ moves += list.length; }}).observe({STRIP}({index}).querySelector('.meter'),
+        moves = lambda index: page.evaluate(f"""() => {{ window.redrawn = 0; new MutationObserver(list => {{ redrawn += list.length; }}).observe({STRIP}({index}).querySelector('.meter'),
             {{attributes: true, subtree: true}}); }}""")  # noqa: E731
         moves(1)
         tools = page.context.new_cdp_session(page)
@@ -4745,14 +4975,14 @@ def meters(browser, base):
             sounds({0: [-20.0 + step % 7, -20.0]})
             page.wait_for_timeout(30)
         cost = layouts() - before  # Twenty levels. The page may have a layout or two for something else.
-        assert cost < 10 and page.evaluate("moves") == 0, (cost, page.evaluate("moves"))
+        assert cost < 10 and page.evaluate("redrawn") == 0, (cost, page.evaluate("redrawn"))
         sounds({0: [-12.0, -12.0]})
         # What nobody can see is not drawn, and it is right as soon as it comes into sight.
         moves(7)
         sounds({0: [-12.0, -12.0], 7: [-12.0, -12.0]})
         shows(0, [.55, .55, ""], [.55, .55, ""])
         page.wait_for_timeout(200)
-        assert page.evaluate("moves") == 0, "A meter out of sight is drawn."
+        assert page.evaluate("redrawn") == 0, "A meter out of sight is drawn."
         page.evaluate("document.querySelector('.channels').scrollLeft = 9999")
         shows(7, [.55, .55, ""], [.55, .55, ""])
         page.evaluate("document.querySelector('.channels').scrollLeft = 0")
@@ -4787,13 +5017,13 @@ def meters(browser, base):
         page.goto(base + "/")
         page.click("#tabMix")
         shows(0, [.55, .55, ""], [.55, .55, ""])
-        page.evaluate(f"""() => {{ window.moves = 0; new MutationObserver(list => {{ moves += list.length; }}).observe({STRIP}(0).querySelector('.meter-rest'),
+        page.evaluate(f"""() => {{ window.redrawn = 0; new MutationObserver(list => {{ redrawn += list.length; }}).observe({STRIP}(0).querySelector('.meter-rest'),
             {{attributes: true, attributeFilter: ['style']}}); }}""")
         began = time.monotonic()
         for step in range(50):
             sounds({0: [-20.0 + step % 7, -20.0]})
             page.wait_for_timeout(20)
-        assert 2 <= page.evaluate("moves") <= (time.monotonic() - began) * 4 + 2, page.evaluate("moves")
+        assert 2 <= page.evaluate("redrawn") <= (time.monotonic() - began) * 4 + 2, page.evaluate("redrawn")
         # An older script in Live says nothing about them. Then there is no empty meter, and the fader stands in the middle.
         page.evaluate(f"({NEWS})(s => {{ s.live.can = s.live.can.filter(c => c !== 'levels'); }})")
         page.wait_for_function("!document.querySelector('.meter')")
@@ -4818,7 +5048,7 @@ def channel_tools(browser, base):
     page.locator(".ch-open").first.click()
     names = strip.locator(".ch-list > :not([hidden])").evaluate_all("all => all.map(e => e.getAttribute('aria-label') || e.textContent)")
     assert names == ["Grand Piano pan", "Arm Grand Piano", "Instrument Rack", "Grand Piano Tone", "Grand Piano Drive", "Grand Piano Space",
-                     "Grand Piano Motion", "Delete Grand Piano"], names
+                     "Grand Piano Motion", "Reset channel, Grand Piano", "Name and place, Grand Piano", "Delete Grand Piano"], names
     look(page, "channel-tools")
     page.set_viewport_size({"width": 390, "height": 844})
 
@@ -4900,14 +5130,504 @@ def channel_tools(browser, base):
         s.mix_tracks = [row(40, 'backing'), row(41, 'group'), row(-2, 'return'), row(-1, 'main'), Object.assign(row(42, 'audio'), {{removable:true, send_a:0}})]; }})""")
     page.wait_for_selector("[data-role=main]")
     assert page.locator(".ch-open").all_inner_texts() == ["Pan"] * 5, page.locator(".ch-open").all_inner_texts()
-    for role, inside in (("backing", ["pan"]), ("main", ["pan"]), ("audio", ["pan", "Delete audio"])):
+    for role, inside in (("backing", ["pan", "Reset channel"]), ("main", ["pan"]), ("audio", ["pan", "Reset channel", "Name and place", "Delete audio"])):
         page.locator(f"[data-role={role}] .ch-open").click()
         told = page.locator(f"[data-role={role}] .ch-list > [aria-label]").evaluate_all("all => all.map(e => e.getAttribute('aria-label'))")
-        assert [n.replace(role + " ", "") if not n.startswith("Delete") else n for n in told] == inside, f"{role}: {told}"
+        assert [n.replace(role + " ", "").replace(", " + role, "") if not n.startswith("Delete") else n for n in told] == inside, f"{role}: {told}"
     main = page.locator("[data-role=main]")
     assert main.locator("[role=slider]").evaluate_all("all => all.map(e => e.inert)") == [True, True]
     main.locator(".main-lock").click()
     assert main.locator("[role=slider]").evaluate_all("all => all.map(e => e.inert)") == [False, False]
+    page.close()
+
+
+# The set of the demo together with what a real one has besides: a group, a return and Main.
+WITH_MAIN = """s => { const row = (index, role, name) => ({index, identity:'x/' + index, role, name, volume:.7, pan:0, color:'#8ab4c8'});
+    s.mix_tracks.push(Object.assign(row(40, 'group', 'Keys'), {mute:false, solo:false}), Object.assign(row(-2, 'return', 'Reverb'), {mute:false, solo:false}), row(-1, 'main', 'Main')); }"""
+# The buttons of every channel: what they say, where they are, whether the words fit in one line, and who is under a finger in their middle.
+BLOCKS = """() => Array.from(document.querySelectorAll('.ch-strip'), strip => {
+    const cells = Array.from(strip.querySelectorAll('.ch-actions button'));
+    strip.scrollIntoView({block:'nearest', inline:'center'});
+    const at = strip.getBoundingClientRect();
+    return {role:strip.dataset.role, left:at.left, right:at.right, bottom:at.bottom, cells:cells.map(b => {
+        const r = b.getBoundingClientRect(), words = document.createRange(), top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        words.selectNodeContents(b.lastChild);  // Its words, without the sign before them
+        return {says:b.textContent, x:r.left, y:r.top, w:r.width, h:r.height, lines:new Set(Array.from(words.getClientRects(), l => Math.round(l.bottom))).size,
+            wide:words.getBoundingClientRect().width, mine:b === top || b.contains(top)}; })}; })"""
+
+
+def channel_buttons(browser, base):
+    """The buttons of a channel are one even block, and Main has its lock in the place of Solo and Mute, never over another button."""
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    page.evaluate(f"({NEWS})({WITH_MAIN})")
+    page.wait_for_selector("[data-role=main]")
+    main = page.locator("[data-role=main]")
+    for w, h in ((320, 568), (390, 664), (390, 844), (768, 1024), (1280, 800), (568, 320), (667, 375), (844, 390)):
+        page.set_viewport_size({"width": w, "height": h})
+        page.wait_for_timeout(120)
+        for opened in (False, True):  # Also with all that Main holds beside it.
+            if opened:
+                main.locator(".ch-open").click()
+                page.wait_for_selector("[data-role=main].open")
+            blocks = page.evaluate(BLOCKS)
+            assert [b["role"] for b in blocks[-3:]] == ["group", "return", "main"], blocks[-3:]
+            for block in blocks:
+                at, cells = f"{w}x{h} {block['role']}, open: {opened}", block["cells"]
+                if block["role"] == "backing":  # The song that is on: only its fader is here, the rest is in Songs.
+                    assert not cells, at
+                    continue
+                bad = [c for c in cells if not c["mine"] or c["h"] < 44 or c["w"] < 44 or c["lines"] != 1 or c["wide"] > c["w"]
+                       or c["x"] < block["left"] - 1 or c["x"] + c["w"] > block["right"] + 1]
+                assert not bad, f"{at}: {bad}"
+                first, second, last = cells if len(cells) == 3 else (*cells[:1], None, cells[-1])
+                assert (second is None) == (block["role"] == "main"), f"{at}: {[c['says'] for c in cells]}"
+                whole = first["w"] + (second["w"] + 1 if second else 0)  # What the lock of Main has for itself alone
+                if second:
+                    assert abs(first["w"] - second["w"]) < 1 and first["y"] == second["y"] and first["h"] == second["h"], f"{at}: {cells}"
+                    assert abs(second["x"] - first["x"] - first["w"] - 1) < .6, f"{at}: Solo and Mute aren't joined, {cells}"
+                if h <= 480 and w >= 560:  # Three in a row
+                    assert last["y"] == first["y"] and last["h"] == first["h"] and abs(last["w"] - whole / 2) < 1.5, f"{at}: {cells}"
+                    assert abs(last["x"] - first["x"] - whole - 1) < .6, f"{at}: {cells}"
+                else:
+                    assert abs(last["y"] - first["y"] - first["h"] - 1) < .6 and abs(last["w"] - whole) < 1 and last["h"] == first["h"], f"{at}: {cells}"
+                assert abs(last["y"] + last["h"] - block["bottom"]) < 1, f"{at}: The block doesn't end with its channel, {cells}"
+            if opened:
+                main.locator(".ch-open").click()
+                page.wait_for_selector("[data-role=main]:not(.open)")
+
+    # What locks and unlocks Main is always the same button. It stays open while somebody works there, and never forgets to close.
+    lock, held = main.locator(".main-lock"), "document.querySelector('[data-role=main] .v-fader').inert"
+    page.set_viewport_size({"width": 667, "height": 375})
+    page.evaluate("perform = () => Promise.resolve(true)")  # The demo has no Main, so its PC would know nothing of it.
+    main.scroll_into_view_if_needed()
+    page.mouse.click(*page.evaluate("(r => [r.left + r.width / 4, r.top + r.height / 3])(document.querySelector('[data-role=main] .v-fader').getBoundingClientRect())"))
+    page.wait_for_function("$('toast').textContent === 'Main is locked. Tap Unlock first.'")
+    main.locator(".ch-open").click()
+    page.wait_for_selector("[data-role=main].open")
+    assert (lock.inner_text(), lock.get_attribute("aria-label"), page.evaluate(held)) == ("Unlock", "Unlock Main", True)
+    lock.click()
+    assert (lock.inner_text(), lock.get_attribute("aria-label"), page.evaluate(held)) == ("Lock", "Lock Main", False)
+    later = "s => { const real = Date.now; Date.now = () => real() + 1000 * s; updateLevels(); }"
+    page.evaluate(later, 45)
+    page.wait_for_timeout(100)
+    assert not page.evaluate(held), "Main closed under the hand of the player."
+    # The demo has no Main. It would refuse this move, and the page would then ask it for everything again and lose its Main.
+    page.route("**/api/perform", lambda route: route.fulfill(json={}))
+    page.locator("[data-role=main] .pan").focus()
+    page.keyboard.press("ArrowRight")
+    page.evaluate(later, 45)
+    page.wait_for_timeout(100)
+    assert not page.evaluate(held), "Main closed right after a move."
+    page.evaluate(later, 30)
+    page.wait_for_function(held)
+    lock.click()
+    page.wait_for_function("!" + held)
+    page.click("#tabPerform")
+    page.click("#tabMix")
+    page.wait_for_function(held)
+    page.close()
+
+
+def channel_hold(browser, base):
+    """Hold the name of a channel and take it along: it finds a new place, on Stage too. Twice on the name gives it a new one."""
+    rig = server.rig
+    rig.data.setdefault("ui", {}).pop("trackOrder", None)
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    page.evaluate(f"({NEWS})({WITH_MAIN})")
+    page.wait_for_selector("[data-role=main]")
+    name, dialog = '.ch-pick[aria-label^="{}"]'.format, page.locator("#backdrop.open")
+    row = "Array.from(document.querySelectorAll('.ch-strip:not([data-role=backing]) .ch-name'), n => n.textContent)"
+    first = page.evaluate(row)
+    assert first[:3] == ["Suitcase", "Grand Piano", "Dirty Clav"] and first[-3:] == ["Keys", "Reverb", "Main"], first
+
+    # The next tap counts, however quickly it follows a hold.
+    page.evaluate(SILENT)
+    hold(page, name("Suitcase"))
+    page.locator(name("Grand Piano")).tap()
+    page.wait_for_function("Object.keys(app.picked).length === 2")
+    page.click("#apart")
+    page.wait_for_function("!Object.keys(app.picked).length")
+    # A call or a locked phone takes the finger away. Nobody has let go, so nothing is picked.
+    finger = touch(page, name("Suitcase"))
+    finger.down()
+    page.wait_for_function("app.dragging")
+    finger.cancel()
+    page.wait_for_function("!app.dragging")
+    page.wait_for_timeout(60)
+    assert not page.evaluate("Object.keys(app.picked).length"), "A call that came in picked the channel."
+
+    def carry(what, right=None, still=0):
+        """Takes a channel along, by so much or to the edge of the screen, waits there, and lets go."""
+        drawn(page)
+        page.locator(name(what)).scroll_into_view_if_needed()
+        box = page.locator(name(what)).bounding_box()
+        right = 384 - box["x"] - box["width"] / 2 if right is None else right
+        finger = touch(page, name(what))
+        finger.down()
+        page.wait_for_selector(".ch-strip.inhand")
+        finger.move(right, 0, 12)
+        if page.locator(".flies").count():
+            sizes = page.evaluate("['.flies', '.gap'].map(s => document.querySelector(s).getBoundingClientRect()).map(r => [r.width, r.height].map(Math.round))")
+            assert sizes[0] == sizes[1], f"In hand it is not the same any more: {sizes}"
+        page.wait_for_timeout(still)
+        finger.up()
+        page.wait_for_function("!app.dragging && !document.querySelector('.inhand')")
+        return page.evaluate(row)
+
+    def both(*wanted):
+        page.wait_for_function(f"want => JSON.stringify({row}.slice(0, want.length)) === JSON.stringify(want)", arg=list(wanted))
+        until(lambda: rig.data["ui"].get("trackOrder", [])[:len(wanted)] == list(wanted))
+        assert rig.data["ui"]["trackOrder"][:len(wanted)] == list(wanted), rig.data["ui"]
+
+    # Over two others. Nothing is picked by it, no level moves, and Stage has the same order.
+    levels = {i: t["volume"] for i, t in rig.raw_tracks.items()}
+    carry("Suitcase", 230)
+    both("Grand Piano", "Dirty Clav", "Suitcase")
+    assert page.locator(".ch-pick[aria-pressed=true]").count() == 0 and {i: t["volume"] for i, t in rig.raw_tracks.items()} == levels
+    page.click("#tabPerform")
+    assert page.evaluate(KEYBOARDS)[0] == "Grand Piano, Dirty Clav, Suitcase, Warm Pad", page.evaluate(KEYBOARDS)
+    page.click("#tabMix")
+    # At the edge the row goes on by itself, so a channel gets everywhere. A return and Main stay where they are, at the end.
+    page.evaluate("perform = () => Promise.resolve(true)")
+    page.evaluate(f"({NEWS})({WITH_MAIN})")
+    page.wait_for_selector("[data-role=main]")
+    page.evaluate("document.querySelector('.channels').scrollLeft = 0")
+    now = carry("Grand Piano", still=2600)
+    assert now[-4:] == ["Keys", "Grand Piano", "Reverb", "Main"] or now[-3:] == ["Grand Piano", "Reverb", "Main"], now
+    finger = touch(page, name("Reverb"))
+    finger.down()
+    page.wait_for_selector(".ch-strip.inhand")
+    finger.move(-260, 0, 12)
+    assert not page.locator(".flies").count(), "A return has its own place, so it doesn't come along."
+    finger.up()
+    page.wait_for_function("!app.dragging")
+    assert page.evaluate(row) == now
+    page.evaluate("pick(Object.keys(app.picked))")
+    page.reload()
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    both("Grand Piano", "Dirty Clav", "Suitcase")
+
+    # Twice on the name. It has the same dialog as on Stage, and there a channel moves with buttons.
+    page.wait_for_timeout(420)
+    box = page.locator(name("Dirty Clav")).bounding_box()
+    for _ in range(2):
+        page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_timeout(120)
+    dialog.wait_for()
+    left, right = (page.get_by_role("button", name=way, exact=True) for way in ("Move left", "Move right"))
+    left.click()
+    both("Dirty Clav", "Grand Piano", "Suitcase")
+    assert left.is_disabled() and right.is_enabled()
+    page.fill("#mLabel", "Funky Clav")
+    page.press("#mLabel", "Enter")
+    dialog.wait_for(state="hidden")
+    page.wait_for_function(f"{row}[0] === 'Funky Clav'")
+    # The same with buttons only: they stand in the channel, behind Pan and FX.
+    page.locator(".ch-open").first.click()
+    page.locator(".ch-list").get_by_role("button", name="Name and place").click()
+    dialog.wait_for()
+    assert page.input_value("#mLabel") == "Funky Clav"
+    page.get_by_role("button", name="As in Live").click()
+    dialog.wait_for(state="hidden")
+    page.wait_for_function(f"{row}[0] === 'Dirty Clav'")
+    # A finger that swipes from a name moves the row, and nothing is in hand.
+    page.reload()
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    finger = touch(page, name("Grand Piano"))
+    finger.down()
+    finger.move(-150, 0)
+    finger.up()
+    page.wait_for_timeout(600)
+    assert page.evaluate("document.querySelector('.channels').scrollLeft") > 60 and not page.locator(".inhand").count()
+    both("Dirty Clav", "Grand Piano", "Suitcase")
+    page.close()
+    rig.perform({"type": "configure", "ui": {"trackOrder": []}})
+
+
+def hints_leave(browser, base):
+    """A hint helps where it stands, so the next touch takes it away. Who had no time to read it sees it again, everybody else never."""
+    page = watch(browser.new_page(viewport={"width": 390, "height": 664}, has_touch=True))
+    page.set_default_timeout(5000)
+    words = "$('toast').classList.contains('show') && $('toast').textContent"
+    stage, mixer = "Tap a sound to play it. Hold to move or rename.", "Hold a name to move its channel or several faders together. Tap it twice to rename it."
+
+    def opened():
+        page.goto(base + "/")
+        page.wait_for_selector(".pad")
+        drawn(page)
+        return page.evaluate(words)
+
+    assert opened() == stage
+    page.locator("#tabMix").tap()
+    page.wait_for_function(f"({words}) === {json.dumps(mixer)}")
+    # It takes nothing away from the finger: the button below it works with the first tap.
+    page.locator('.ch-btn.solo[aria-label$="Suitcase"]').tap()
+    page.wait_for_function(f"!({words}) && app.state.tracks[0].solo")
+    page.locator('.ch-btn.solo[aria-label$="Suitcase"]').tap()
+    page.wait_for_function("!app.state.tracks[0].solo")
+    assert opened() == stage, "It was there for a moment only."
+    page.wait_for_timeout(1600)
+    page.locator(".pad").first.tap()
+    page.wait_for_function(f"!({words})")
+    page.locator("#tabMix").tap()
+    page.wait_for_function(f"({words}) === {json.dumps(mixer)}")
+    page.wait_for_timeout(1600)
+    page.locator("#tabPerform").tap()
+    page.wait_for_function(f"!({words})")
+    assert not opened()
+    page.locator("#tabMix").tap()
+    page.wait_for_selector(".ch-strip")
+    drawn(page)
+    assert not page.evaluate(words)
+    page.close()
+
+
+def channel_taps(browser, base):
+    """Twice on a fader, a knob or Pan brings it back to its normal place, three times the whole channel. Reset does it for every
+    channel and asks first. One Undo brings the levels back."""
+    rig, mixed = server.rig, dict(volume=.5, pan=-.5, send_a=.4, send_b=.3, mute=True, solo=False)
+    fresh, own = dict(volume=.85, pan=0, send_a=0, send_b=0, mute=False, solo=False), [0, 1, 2]
+    songs = [i for i, t in rig.raw_tracks.items() if t.get("role") == "backing"]
+    before = {i: {key: rig.raw_tracks[i][key] for key in mixed} for i in own}
+
+    def mix():
+        for i in own:
+            rig.raw_tracks[i].update(mixed)
+        rig.demo_live.done, rig.demo_live.undone = [], []
+        rig.version += 1
+        rig._changed.set()
+
+    def is_now(index, **wanted):
+        until(lambda: all(rig.raw_tracks[index][key] == value for key, value in wanted.items()))
+        assert {key: rig.raw_tracks[index][key] for key in wanted} == wanted, (index, wanted, rig.raw_tracks[index])
+
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True))
+    page.set_default_timeout(5000)
+    mix()
+    page.goto(base + "/")
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+
+    def tap_on(label, count, part=.5):
+        """Quick taps on a slider, on a place of its height."""
+        page.wait_for_timeout(420)
+        slider = page.locator(f'[role=slider][aria-label="{label}"]')
+        slider.scroll_into_view_if_needed()
+        box = slider.bounding_box()
+        for _ in range(count):
+            page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] * part)
+            page.wait_for_timeout(110)
+        page.wait_for_function("!app.dragging")
+
+    # Once does nothing and says what to do. Twice is 0 dB, and only that. It is one step for Undo.
+    tap_on("Suitcase volume", 1, .08)
+    page.wait_for_function("$('toast').textContent === 'Slide it from where it stands. Tap twice for 0 dB.'")
+    is_now(0, **mixed)
+    tap_on("Suitcase volume", 2, .08)
+    is_now(0, **{**mixed, "volume": .85})
+    page.wait_for_function(f"{STRIP}(0).querySelector('.ch-db').textContent === '0.0 dB'")
+    page.click("#undoLive")
+    is_now(0, **mixed)
+    page.wait_for_function(f"{STRIP}(0).querySelector('.ch-db').textContent === '-14.0 dB'")
+    # Also right on its handle.
+    slider = page.locator('[role=slider][aria-label="Suitcase volume"]').bounding_box()
+    tap_on("Suitcase volume", 2, (12 + .5 * (slider["height"] - 24)) / slider["height"])
+    is_now(0, **{**mixed, "volume": .85})
+    tap_on("Suitcase send Reverb", 2)
+    is_now(0, **{**mixed, "volume": .85, "send_a": 0})
+    page.locator(".ch-open").nth(len(songs) and 0).click()
+    page.wait_for_timeout(400)
+    tap_on("Suitcase pan", 2)
+    is_now(0, **{**mixed, "volume": .85, "send_a": 0, "pan": 0})
+    # A knob of the instrument has no normal place that Third Hand knows.
+    knob = page.locator(".ch-list [role=slider]").nth(1)
+    was = knob.get_attribute("aria-valuenow")
+    tap_on(knob.get_attribute("aria-label"), 2)
+    page.wait_for_timeout(200)
+    assert knob.get_attribute("aria-valuenow") == was
+    # Three times is all of it, with Solo and Mute, and no other channel.
+    tap_on("Grand Piano volume", 3, .08)
+    is_now(1, **fresh)
+    is_now(2, **mixed)
+    page.wait_for_function("$('toast').textContent === 'Grand Piano is back to normal. Undo brings its levels back.'")
+    # The same with a button that everybody finds.
+    page.locator(".ch-list").get_by_role("button", name="Reset channel").click()
+    is_now(0, **fresh)
+    is_now(2, **mixed)
+
+    # Reset asks where it stands. A question that nobody answers goes away, and the second tap of a double one is no answer.
+    mix()
+    page.wait_for_function(f"{STRIP}(0).querySelector('.ch-db').textContent === '-14.0 dB'")
+    button = page.locator("#resetMix")
+    button.click()
+    assert button.inner_text() == "Reset all?" and page.inner_text("#newsSay") == "Reset every channel? Tap again to do it."
+    page.wait_for_function("$('resetMix').textContent === 'Reset'")
+    button.dblclick()
+    assert button.inner_text() == "Reset all?"
+    for i in own:
+        is_now(i, **mixed)
+    page.wait_for_timeout(450)
+    button.click()
+    for i in own:
+        is_now(i, **fresh)
+    assert button.inner_text() == "Reset"
+    page.wait_for_function("$('toast').textContent === 'Every channel is back to normal. Undo brings the levels back.'")
+    page.click("#undoLive")
+    is_now(1, volume=.5, pan=-.5, send_a=.4)
+    page.close()
+    for i in own:
+        rig.raw_tracks[i].update(before[i])
+
+
+def channel_moment(browser, base):
+    """Solo and Mute held count for as long as the finger rests on them. A tap still switches them."""
+    rig, page = server.rig, watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.click("#tabMix")
+    page.wait_for_selector(".ch-strip")
+    row = rig.raw_tracks[1]
+
+    def is_now(what, on):
+        until(lambda: row[what] is on)
+        assert row[what] is on, (what, on)
+        page.wait_for_function(f"([what, on]) => {STRIP}(1).querySelector('.' + what).getAttribute('aria-pressed') === String(on)", arg=[what, on])
+
+    for what in ("solo", "mute"):
+        button = f'.ch-btn.{what}[aria-label$="Grand Piano"]'
+        for before in (False, True):
+            is_now(what, before)
+            finger = touch(page, button)
+            finger.down()
+            is_now(what, not before)
+            page.wait_for_timeout(300)
+            is_now(what, not before)
+            finger.up()
+            is_now(what, before)
+            page.wait_for_timeout(450)
+            is_now(what, before)  # The click of the finger that left is no tap.
+            page.locator(button).tap()
+            is_now(what, not before)
+        # The next tap counts, however quickly it follows a hold.
+        page.evaluate(SILENT)
+        finger = touch(page, button)
+        finger.down()
+        is_now(what, True)
+        finger.up()
+        page.locator(button).tap()
+        page.wait_for_timeout(300)
+        is_now(what, True)
+        page.wait_for_timeout(450)
+        page.locator(button).tap()
+        is_now(what, False)
+    # The other hand may be on a fader. The phone passes the tap of a second finger on by itself, and the end of a hold is no tap.
+    sent, line, spots = [], page.context.new_cdp_session(page), []
+    page.on("request", lambda r: sent.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/api/perform") else None)
+    for place in (page.locator(".v-fader").first, page.locator('.ch-btn.solo[aria-label$="Grand Piano"]')):
+        box = place.bounding_box()
+        spots.append({"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2, "id": len(spots)})
+    line.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": spots[:1]})
+    spots[0]["y"] += 20
+    line.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": spots[:1]})
+    page.wait_for_function("app.dragging")
+    line.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": spots})
+    is_now("solo", True)
+    line.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": spots[1:]})
+    is_now("solo", False)
+    line.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(450)
+    is_now("solo", False)
+    solos = [s["value"] for s in sent if s and s.get("param") == "solo"]
+    assert len(solos) == 2, f"The end of the hold was a tap as well: {solos}"
+    # A finger that moves the row from there switches nothing.
+    finger = touch(page, '.ch-btn.solo[aria-label$="Grand Piano"]')
+    finger.down()
+    finger.move(-120, 0)
+    page.wait_for_timeout(600)
+    finger.up()
+    is_now("solo", False)
+    page.close()
+
+
+def layer_held(browser, base):
+    """A finger that rests on Layer lets the others add sounds, as Shift does on a keyboard. A tap on Layer still keeps it on."""
+    rig, page = server.rig, watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.wait_for_selector(".pad")
+    page.locator('.pad:has-text("Suitcase")').tap()
+    fingers, spots = page.context.new_cdp_session(page), {}
+    for place, target in (("layer", "#layerBtn"), ("suitcase", '.pad:has-text("Suitcase")'), ("piano", '.pad:has-text("Grand Piano")')):
+        box = page.locator(target).bounding_box()
+        spots[place] = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2, "id": len(spots)}
+
+    def touch(kind, *places):
+        fingers.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [spots[place] for place in places]})
+
+    def upper(*wanted):
+        until(lambda: [i for i in range(4) if rig.raw_tracks[i]["arm"]] == list(wanted))
+        assert [i for i in range(4) if rig.raw_tracks[i]["arm"]] == list(wanted), wanted
+        page.wait_for_function("want => JSON.stringify(app.state.tracks.slice(0, 4).filter(t => t.arm).map(t => t.index)) === JSON.stringify(want)", arg=list(wanted))
+
+    held = "$('layerBtn').getAttribute('aria-pressed')"
+    upper(0)
+    touch("touchStart", "layer")
+    assert page.evaluate(held) == "true"
+    for then in ((0, 1), (0,), (0, 1)):  # At once, without waiting for a long touch. The second time the same finger turns it off again.
+        touch("touchStart", "layer", "piano")
+        touch("touchEnd", "piano")
+        upper(*then)
+    touch("touchEnd")
+    page.wait_for_function(f"{held} === 'false'")
+    page.wait_for_timeout(450)
+    assert page.evaluate(held) == "false", "The finger that left switched it on."
+    page.locator('.pad:has-text("Suitcase")').tap()
+    upper(0)
+    # Only held, it changes nothing. Tapped, it stays on, and a tap turns it off.
+    touch("touchStart", "layer")
+    page.wait_for_timeout(600)
+    touch("touchEnd")
+    page.wait_for_timeout(450)
+    assert page.evaluate(held) == "false"
+    page.locator("#layerBtn").tap()
+    page.wait_for_function(f"{held} === 'true'")
+    page.locator('.pad:has-text("Grand Piano")').tap()
+    upper(0, 1)
+    page.wait_for_timeout(450)
+    page.locator("#layerBtn").tap()
+    page.wait_for_function(f"{held} === 'false'")
+    page.locator('.pad:has-text("Suitcase")').tap()
+    upper(0)
+    # Wherever it leaves the screen, it has let go: a mouse next to the button, and a finger under which Stage's full screen closes.
+    box = page.locator("#layerBtn").bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 20)
+    page.mouse.down()
+    assert page.evaluate(held) == "true"
+    page.mouse.move(box["x"] + 20, box["y"] - 200)
+    page.mouse.up()
+    assert page.evaluate(held) == "false", "The mouse has let go, and Layer is still held."
+    page.wait_for_timeout(450)
+    page.evaluate("setAlone(true)")
+    page.wait_for_selector(".rail #layerBtn")
+    box = page.locator("#layerBtn").bounding_box()
+    spots["layer"].update(x=box["x"] + box["width"] / 2, y=box["y"] + box["height"] / 2)
+    touch("touchStart", "layer")
+    assert page.evaluate(held) == "true"
+    page.evaluate("setAlone(false)")
+    page.wait_for_selector("#dock #layerBtn")
+    touch("touchEnd")
+    page.wait_for_timeout(450)
+    assert page.evaluate(held) == "false", "The full screen closed under the finger, and Layer stayed held."
     page.close()
 
 
@@ -5650,7 +6370,17 @@ def touch(page, selector):
             page.wait_for_timeout(30)
         at[0] += right
         at[1] += down
-    return SimpleNamespace(down=lambda: send("touchStart", at), move=move, up=lambda: send("touchEnd"))
+    return SimpleNamespace(down=lambda: send("touchStart", at), move=move, up=lambda: send("touchEnd"), cancel=lambda: send("touchCancel"))
+
+
+# Not every phone sends a click when a long touch ends. SILENT swallows the next one, before the page can see it.
+SILENT = """() => { if (!('silent' in window)) addEventListener('click', e => {
+    if (silent) { silent = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true); window.silent = true; }"""
+
+
+# Android tells the page of a long touch while the finger is still down, and opens a menu of its own if the page doesn't take that.
+MENU = """el => { const box = el.getBoundingClientRect(), at = {bubbles: true, cancelable: true, clientX: box.x + Math.min(60, box.width / 2),
+    clientY: box.y + box.height / 2}; return !document.elementFromPoint(at.clientX, at.clientY).dispatchEvent(new MouseEvent('contextmenu', at)); }"""
 
 
 def hold(page, selector, right=0, down=0):
@@ -5658,6 +6388,10 @@ def hold(page, selector, right=0, down=0):
     finger = touch(page, selector)
     finger.down()
     page.wait_for_function("app.dragging > 0 || document.querySelector('.inhand')")
+    state = "[app.dragging, document.querySelectorAll('#backdrop.open').length].join()"
+    before = page.evaluate(state)
+    assert page.locator(selector).first.evaluate(MENU), f"{selector}: Android opens its own menu there."
+    assert page.evaluate(state) == before, f"{selector}: Android's menu took it out of the hand."
     if right or down:
         finger.move(right, down)
     finger.up()
@@ -5820,7 +6554,7 @@ def song_list(browser, base):
         page.locator(f'.item[data-song="{song}"] .drawer').wait_for()
         assert [page.locator(f"[data-act={way}]").is_disabled() for way in ("up", "down")] == [off == "up", off == "down"], song
     page.keyboard.press("Escape")
-    # The hint comes once.
+    # The hint comes once, and it was there long enough to be read.
     assert page.evaluate("app.met.song") and page.evaluate("JSON.parse(localStorage.getItem('stagerig_met')).song")
     page.wait_for_timeout(420)
     page.locator('.item[data-song="i_5"] .pick').click()
@@ -6013,7 +6747,66 @@ def song_page(browser, base):
     start = float(parts.nth(2).get_attribute("data-beat"))
     assert songs.active["title"] == "Second Street Shuffle" and start - .1 <= take.song_time < start + 12, (take.song_time, start)
     server.rig.perform({"type": "stop"})
-    assert page.evaluate("app.met.part"), "Nobody says that a part can be held."
+    assert page.evaluate("app.hints.part"), "Nobody says that a part can be held."
+    page.close()
+
+
+def bar_twice(browser, base):
+    """A tap on a bar or a part goes there, and two quick ones play from there. While Live plays two of them still only ask."""
+    songs, take = server.rig.songs, server.rig.performance
+    songs.close()
+    songs = server.rig.songs = server.DemoSongs(server.rig)
+    songs.changed = lambda what: server.rig._changed.set()
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.wait_for_selector(".pad")
+    songs.do({"do": "play", "item": "i_0", "go": "stop"})
+    page.click("#tabSong")
+    page.wait_for_selector(".map .bar")
+    page.wait_for_timeout(420)
+
+    def taps_on(target, count):
+        page.locator(target).scroll_into_view_if_needed()
+        box = page.locator(target).bounding_box()
+        for _ in range(count):
+            page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_timeout(110)
+
+    bars = page.locator(".map .bar")
+    sixth, third = (f'.map .bar[data-beat="{bars.nth(i).get_attribute("data-beat")}"]' for i in (5, 2))
+    beat = {target: float(page.get_attribute(target, "data-beat")) for target in (sixth, third)}
+    taps_on(sixth, 1)
+    until(lambda: abs(take.song_time - beat[sixth]) < .01)
+    page.wait_for_timeout(600)
+    assert not server.rig.is_playing and abs(take.song_time - beat[sixth]) < .01, "One tap played."
+    taps_on(third, 2)
+    page.wait_for_function("Clock.playing()")
+    assert beat[third] <= take.song_time < beat[third] + 6, (take.song_time, beat)
+    page.wait_for_timeout(450)
+    taps_on(sixth, 2)
+    assert "Jump?" in page.inner_text(sixth)
+    server.rig.perform({"type": "stop"})
+    page.wait_for_function("!Clock.playing()")
+    page.wait_for_timeout(450)
+    part = "#passage [data-act=section] >> nth=1"
+    start = float(page.get_attribute(part, "data-beat"))
+    taps_on(part, 2)
+    page.wait_for_function("Clock.playing()")
+    assert start <= take.song_time < start + 6, (take.song_time, start)
+    server.rig.perform({"type": "stop"})
+    page.wait_for_function("!Clock.playing()")
+
+    # In a song that is only read, it is this one that starts, and there.
+    page.click("#songBack")
+    page.wait_for_timeout(420)
+    page.locator('.item[data-song="i_4"] .pick').click()
+    page.wait_for_function("$('songTitle').textContent === 'Second Street Shuffle'")
+    page.wait_for_timeout(420)
+    taps_on(sixth, 2)
+    page.wait_for_function("Clock.playing()")
+    assert songs.active["title"] == "Second Street Shuffle" and take.song_time >= beat[sixth] - .1, (songs.active["title"], take.song_time)
+    server.rig.perform({"type": "stop"})
     page.close()
 
 
@@ -6857,7 +7650,6 @@ def main():
         another_network(browser)
         band_after_update(browser, base)
         double_taps(page, base)
-        from_start(browser, base)
         in_sight(page, base)
         stream(browser)
         songs(browser, base)
@@ -6877,10 +7669,13 @@ def main():
         kept(browser, base)
         stays_true(browser, base)
         by_keyboard(browser, base)
+        from_start(browser, base)
         stage_transport(browser, base)
         stage_camera(browser, base)
         one_line(browser, base)
         saved_sounds(browser, base)
+        ways(browser, base)
+        own_order(browser, base)
         stage_alone(browser, base)
         code_without_live(browser, base)
         camera_sheet(browser, base)
@@ -6899,6 +7694,12 @@ def main():
         mixer_row(browser, base)
         faders_together(browser, base)
         channel_tools(browser, base)
+        channel_buttons(browser, base)
+        channel_hold(browser, base)
+        hints_leave(browser, base)
+        channel_taps(browser, base)
+        channel_moment(browser, base)
+        layer_held(browser, base)
         sends_in_channel(browser, base)
         meters(browser, base)
         faders(browser, base)
@@ -6908,6 +7709,7 @@ def main():
         heard(browser, base)
         song_list(browser, base)
         song_page(browser, base)
+        bar_twice(browser, base)
         setlists(browser, base)
         answers(browser, base)
         deleted(browser, base)

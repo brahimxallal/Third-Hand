@@ -334,50 +334,65 @@ class Firewall:
         return self.state(port, protocol, program) == "closed" and not any(
             rule.keys() & {"App", "LPort", "LPort2_10"} and self._about(rule, port, protocol, program or self.program) for rule in self._rules)
 
-    def refused(self):
-        """What the last question came to, if phones still stay out: "no", "still closed", or an error. Empty if nobody was asked."""
+    def asked(self):
+        """What the last question came to: "yes", "no", "still closed", or an error. Empty if nobody was asked."""
         try:
             return self._note.read_text(encoding="utf-8") if self._note else ""
         except OSError:
             return ""
 
-    def ask(self, doors, by_hand, busy=False):
-        """Windows asks the user once for everything here that is closed: [(port, protocol, program)]. True when phones get in.
-        A question that comes by itself comes only once, and never while Live is busy. After that somebody has to click for it."""
-        def closed():
+    def refused(self):
+        """The same, but empty after a yes."""
+        said = self.asked()
+        return "" if said == "yes" else said
+
+    def closed(self, doors):
+        """Those of [(port, protocol, program)] that keep phones out, as far as look() has read."""
+        return [door for door in doors if self.state(*door) in ("closed", "partly")]
+
+    def ask(self, doors, by_hand, busy=False, along=()):
+        """Windows asks the user once for everything here that is closed, and that takes admin rights. True when phones get in.
+        A question that comes by itself comes only once, whatever the answer was, and never while Live is busy. After that somebody has to
+        click for it. along: doors that nobody needs yet. They open with the same question, so that they never need one of their own."""
+        def shut():
             self.look()
-            return [door for door in doors if self.state(*door) in ("closed", "partly")]
+            return self.closed(doors)
 
         with self._asking:  # Two clicks are one question.
-            shut = closed()
-            if not shut or not by_hand and (busy or self.refused()):
-                return not shut
-            error = self._change([command for door in shut for command in self._commands(*door)])
+            if not shut():
+                return True
+            if not by_hand and (busy or self.asked()):
+                return False
+            error = self._change([*self._commands(self.closed([*doors, *along]))])
             for pause in (0, .2, .5, 1) if not error else ():  # netsh has ended, and the rules are read out of the registry.
                 time.sleep(pause)
-                shut = closed()
-                if not shut:
+                if not shut():
                     break
-            said = "yes" if not shut else "no" if error == 1223 else f"error {error}" if error else "still closed"
+            said = "yes" if not self.closed(doors) else "no" if error == 1223 else f"error {error}" if error else "still closed"
             self._log("firewall-asked", reason=said, doors=[port for port, _, _ in doors])
             with contextlib.suppress(OSError):  # Without the note the question comes once more, at the next start.
-                if shut:
-                    self._note.write_text(said, encoding="utf-8")
-                else:
-                    self._note.unlink()
-            return not shut
+                self._note.write_text(said, encoding="utf-8")
+            return said == "yes"
 
-    def _commands(self, port, protocol, program):
-        """What netsh has to do for one door. The name of the rule is an old one, so that the rule of an older Third Hand goes."""
-        name, words = f"StageRig-{'HTTP' if protocol == 6 else 'UDP'}-{port}", {6: "TCP", 17: "UDP"}[protocol]
-        yield f'advfirewall firewall delete rule name="{name}"'
-        # Who closes the question that Windows itself asks gets a rule that keeps the program out, and that one always wins.
-        for path in {path for rule in self._rules if rule["Action"] == ["Block"] and self._fits(rule, port, protocol, program or self.program)
-                     for path in rule.get("App", ()) if _plain(path)}:
-            yield f'advfirewall firewall delete rule name=all dir=in program="{path}" protocol={words}'
-        only = f' program="{program}"' if program and _plain(program) else ""
-        yield (f'advfirewall firewall add rule name="{name}" dir=in action=allow protocol={words} localport={port} '
-               f'remoteip=localsubnet profile=any{only}')
+    def _commands(self, doors):
+        """What netsh has to do for these doors. Those of the same kind share one rule: Windows hands on only about 2000 characters to what
+        it starts as administrator."""
+        there = {name for rule in self._rules for name in rule.get("Name", ())}
+        for protocol, program in dict.fromkeys((protocol, program) for _, protocol, program in doors):
+            ports = [port for port, *kind in doors if kind == [protocol, program]]
+            name, words = f"StageRig-{'HTTP' if protocol == 6 else 'UDP'}-", {6: "TCP", 17: "UDP"}[protocol]
+            ours = name + "-".join(map(str, ports))
+            for old in dict.fromkeys([ours, *(f"{name}{port}" for port in ports)]):  # An older Third Hand made one rule for each port.
+                if old in there:
+                    yield f'advfirewall firewall delete rule name="{old}"'
+            # Who closes the question that Windows itself asks gets a rule that keeps the program out, and that one always wins.
+            for path in dict.fromkeys(path for rule in self._rules if rule["Action"] == ["Block"]
+                                      and any(self._fits(rule, port, protocol, program or self.program) for port in ports)
+                                      for path in rule.get("App", ()) if _plain(path)):
+                yield f'advfirewall firewall delete rule name=all dir=in program="{path}" protocol={words}'
+            only = f' program="{program}"' if program and _plain(program) else ""
+            yield (f'advfirewall firewall add rule name="{ours}" dir=in action=allow protocol={words} localport={",".join(map(str, ports))} '
+                   f'remoteip=localsubnet profile=any{only}')
 
     def _fits(self, rule, port, protocol, program):
         """Whether a rule counts for every phone in the network that wants to go there."""

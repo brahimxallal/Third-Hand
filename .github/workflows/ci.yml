@@ -123,6 +123,13 @@ jobs:
             if ($p.ExitCode) { throw "$file returned $($p.ExitCode)" }
           }
           Setup "$PWD\dist\ThirdHand-Setup.exe"
+          # Without a user in front of it Setup asks nothing. In a normal first install it does this, and Windows asks once for everything that a
+          # phone will ever need. This machine gives admin rights without a question.
+          $asks = Start-Process "$app\ThirdHand.exe" -ArgumentList '--let-phones-in' -PassThru -Wait
+          $rules = @(Get-NetFirewallRule -DisplayName 'StageRig-*' -ErrorAction SilentlyContinue)
+          $ways = @($rules | Get-NetFirewallPortFilter | ForEach-Object { foreach ($port in $_.LocalPort) { "$($_.Protocol) $port" } }) | Sort-Object
+          Write-Host "Windows lets phones in: $($ways -join ', ')"
+          if ($asks.ExitCode -or $rules.Count -ne 2 -or $ways.Count -ne 9) { throw 'One question did not open every way for phones.' }
           $links = @("$([Environment]::GetFolderPath('Desktop'))\Third Hand.lnk", "$([Environment]::GetFolderPath('Programs'))\Third Hand.lnk", "$([Environment]::GetFolderPath('Programs'))\Third Hand demo.lnk")
           foreach ($link in $links) { if (-not (Test-Path $link)) { throw "Missing $link" } }
           $base = 'http://127.0.0.1:8765'
@@ -191,6 +198,10 @@ jobs:
           # What Windows itself refuses is a WinError. Everything else is a mistake of ours, or a part that wasn't packed.
           if (-not $log -or @($log -match 'own-wifi-error' -notmatch '\[WinError ')) { throw "Windows was asked in a wrong way: $log" }
           Invoke-RestMethod "$base/api/local/wifi-off" -Method Post -ContentType application/json -Body '{}' -TimeoutSec 60 | Out-Null
+          # Neither the camera nor the Wi-Fi may bring a question for admin rights, and the window has nothing left to ask.
+          $asked = @(Get-Content "$app\runtime\events.jsonl" | Where-Object { $_ -match '"firewall-asked"' })
+          if ($asked.Count -ne 1 -or $asked[0] -notmatch '"yes"') { throw "Windows was asked $($asked.Count) times: $asked" }
+          if ((Invoke-RestMethod "$base/api/network" -TimeoutSec 20).ask) { throw 'The window would ask once more.' }
           if ($exe.HasExited) { throw 'Third Hand crashed.' }
           $health | ConvertTo-Json -Depth 5
           if (-not $health.osc_install.ok) { throw 'AbletonOSC was not installed.' }

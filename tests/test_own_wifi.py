@@ -806,30 +806,18 @@ class ServerTests(test_pages.PageCase):
         with self.on_a_real_pc():
             self.assertFalse(self.shown()["on"])
             self.assertEqual(self.answer("POST", "/api/local/wifi-on", {}, who="pc"), (200, {"ok": True}))
-            self.steps.firewall.assert_called_once_with(by_hand=True)
             self.assertEqual((self.shown()["on"], self.shown()["password"]), (True, self.wifi.password))
             self.assertEqual(self.answer("POST", "/api/local/wifi-off", {}, who="pc"), (200, {"ok": True}))
             self.assertFalse(self.shown()["on"])
 
-    def test_windows_asks_about_phones_before_the_wifi_is_there(self):
-        """Its question darkens the screen, and then the codes would be gone for a moment."""
-        self.steps.firewall.side_effect = lambda **_: self.assertEqual(self.card.opened, []) or True
-        with self.on_a_real_pc():
-            self.answer("POST", "/api/local/wifi-on", {}, who="pc")
-        self.assertEqual(len(self.card.opened), 1)
-
-    def test_the_window_lets_windows_ask_while_the_wifi_is_still_on_its_way(self):
+    def test_the_window_lets_windows_ask_before_there_is_a_network(self):
+        """Its question darkens the screen, and then the codes would be gone for a moment. So it comes first, and only once."""
         nowhere = monitor()
         with self.on_a_real_pc(), patch.object(server, "network", nowhere):
-            for opened, refused, asks in (("closed", "", True), ("open", "", False), ("closed", "no", False)):
-                with self.subTest(opened=opened, refused=refused), patch.object(nowhere.firewall, "state", return_value=opened), \
-                        patch.object(nowhere.firewall, "refused", return_value=refused):
+            for opened, asked, asks in (("closed", "", True), ("open", "", False), ("closed", "no", False), ("closed", "yes", False)):
+                with self.subTest(opened=opened, asked=asked), patch.object(nowhere.firewall, "state", return_value=opened), \
+                        patch.object(nowhere.firewall, "asked", return_value=asked):
                     self.assertEqual(self.answer("GET", "/api/network", who="pc")[1]["ask"], asks)
-            with patch.object(nowhere.firewall, "state", return_value="closed"):
-                self.wifi.state = "starting"
-                self.assertTrue(self.answer("GET", "/api/network", who="pc")[1]["ask"])
-                self.wifi.shut()  # Then no phone comes, and there is nothing to ask.
-                self.assertFalse(self.answer("GET", "/api/network", who="pc")[1]["ask"])
 
     def test_a_pc_that_cannot_do_it_says_why(self):
         self.card.says = "busy"
