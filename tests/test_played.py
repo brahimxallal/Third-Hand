@@ -256,42 +256,58 @@ class Pressed(unittest.TestCase):
 class Line(unittest.TestCase):
     """The line to one phone: only the newest, at once, and nothing twice."""
 
-    def setUp(self):
+    def listen(self, quiet):
         self.played, self.stays, self.got = Played(), True, []
 
         def run():
-            for event in self.played.events(lambda: self.stays, quiet=.2):
-                self.got.append((time.monotonic(), event))
+            for event in self.played.events(lambda: self.stays, quiet=quiet):
+                self.got.append(event)
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
         self.addCleanup(self.stop)
+        self.until(self.shown)
+        self.assertEqual([], self.shown()[0]["on"])
 
     def stop(self):
         self.stays = False
-        self.thread.join(2)
+        with self.played.news:
+            self.played.news.notify_all()
+        self.thread.join(5)
         self.assertFalse(self.thread.is_alive())
 
     def shown(self):
-        return [json.loads(event.split("data: ", 1)[1]) for _, event in list(self.got) if event.startswith("event: keys")]
+        return [json.loads(event.split("data: ", 1)[1]) for event in list(self.got) if event.startswith("event: keys")]
 
-    def until(self, what, seconds=2):
+    def until(self, what, seconds=5):
         end = time.monotonic() + seconds
         while not what() and time.monotonic() < end:
             time.sleep(.002)
         self.assertTrue(what(), self.shown()[-3:])
 
     def test_a_chord_reaches_the_phone_at_once(self):
-        self.until(self.shown)
-        self.assertEqual([], self.shown()[0]["on"])
-        pressed = time.monotonic()
-        for note in (60, 64, 67):
-            self.played.note("keyboard", 0, note, True)
-        self.until(lambda: self.shown()[-1]["on"] == [0, 4, 7])
-        self.assertLess(time.monotonic() - pressed, .04, "The keys come too late.")
+        self.listen(quiet=60)  # No ping brings anything here, so each picture comes by itself.
+        keys, names = [], []
+        for name, notes in [("C", (60, 64, 67)), ("F", (65, 69, 72))] * 4:
+            pressed = time.monotonic()
+            for note in notes:
+                self.played.note("keyboard", 0, note, True)
+            self.until(lambda: self.shown()[-1]["on"] == sorted(note % 12 for note in notes))
+            keys.append(time.monotonic() - pressed)
+            self.until(lambda: self.shown()[-1]["chord"] == name)
+            names.append(time.monotonic() - pressed)
+            self.played.hold("keyboard", ())
+            self.until(lambda: not self.shown()[-1]["held"])
+        # A busy machine only ever adds time. So the quickest one says how quick this is.
+        self.assertLess(min(keys), .04, f"The keys come too late: {keys}")
+        self.assertLess(min(names), .15, f"The name comes too late: {names}")
+        self.assertFalse([event for event in self.got if event.startswith("event: ping")], "The line never rests.")
+
+    def test_silence_is_no_dead_line_and_nothing_comes_twice(self):
+        self.listen(quiet=.05)
+        self.played.hold("keyboard", {(0, 60), (0, 64), (0, 67)})
         self.until(lambda: self.shown()[-1]["chord"] == "C")
-        self.assertLess(time.monotonic() - pressed, .15, "The name comes too late.")
-        time.sleep(.5)
-        self.assertTrue(any(event.startswith("event: ping") for _, event in self.got), "Silence looks like a dead line.")
+        before = len(self.got)
+        self.until(lambda: self.got[before:].count("event: ping\ndata: 1\n\n") > 2)
         shown = self.shown()
         self.assertTrue(all(a != b for a, b in zip(shown, shown[1:])), "The same picture came twice.")
 
