@@ -204,6 +204,19 @@ class OwnWifiTests(Case):
         self.alone(self.pc(), 0)
         self.assertEqual(len(self.card.opened), 1)
 
+    def test_a_no_stays_a_no_while_windows_still_shows_its_address(self):
+        """The address of this Wi-Fi stays in the list of Windows for a moment after it was turned off. It is no other network."""
+        pc = self.pc()
+        self.alone(pc, 0)
+        self.assertTrue(pc.page()["on"])
+        self.ways = [hotspot()]
+        pc.shut()
+        self.now += 2
+        pc.look()
+        self.ways = []
+        self.alone(pc, 300)
+        self.assertEqual((len(self.card.opened), pc.page()["on"]), (1, False))
+
     def test_on_a_stage_without_a_network_it_comes_by_itself_right_at_the_start(self):
         pc = self.pc()
         pc.look()

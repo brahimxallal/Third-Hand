@@ -873,17 +873,16 @@ class Camera:
                 except OSError as e:
                     self.log("camera-name", error=type(e).__name__)
                     film.path = film.path if film.path and film.path.exists() else film.part
-                film.state = "short" if why else "done"
                 self.replaced.add(film.instead)
             else:
-                film.state = "short"
                 why = why or "error"
                 for path in (film.part, Path(str(film.part) + ".json"), film.sound_file):  # Nobody watches a film without a picture.
                     if path:
                         with suppress(OSError):
                             path.unlink()
                 film.sound_file = None
-            film.why = why
+            film.why = why  # First, because others only look at the state to see that it has ended.
+            film.state = "short" if why else "done"
             self._count(film)
             if "began" not in film.facts:
                 self.line_up(film, list(film.clock.values()))

@@ -2246,9 +2246,9 @@ class StageHTTPServer(PlainServer):
                 self.pin_pause = min(3600, self.pin_pause * 2)
             raise PinError("Wrong PIN. Compare it with the one on the PC or on the player's phone.")
 
-    def sign(self, role, word, ask) -> str:
-        """What only the Third Hand with this code can say. Nobody finds the code in it, and a new code ends it."""
-        return hmac.new(self.pairing[role].encode(), f"{word} {ask}".encode(), "sha256").hexdigest()[:32]
+    def sign(self, role, word, ask, at) -> str:
+        """What only the Third Hand with this code can say at this address. Nobody finds the code in it, and a new code ends it."""
+        return hmac.new(self.pairing[role].encode(), f"{word} {ask} {at}".encode(), "sha256").hexdigest()[:32]
 
     def rotate_pairing(self):
         self.new_pins()
@@ -2474,15 +2474,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _ways_here(self):
         """What an open page needs to find this PC again without another scan, see ways.js. ask: a question, answer: what only this Third Hand
-        says to it, go: what lets the page in then. The code that pairs phones is not in it.
+        says to it at that address, go: what lets the page in there. The code that pairs phones is not in it.
 
         None if the phone was unpaired just now: the new code must not sign anything for it."""
         role, ask, sign = self._role(), secrets.token_hex(8), self.server.sign
         if not role:
             return None
-        ways = {"ways": network.addresses(HTTP_PORT, socket.gethostname()), "role": role, "ask": ask, "answer": sign(role, "here", ask),
-                "go": sign(role, "move", ask)}
+        urls = network.addresses(HTTP_PORT, socket.gethostname())
+        if re.search("iPhone|iPad|Macintosh", self.headers.get("User-Agent", "")):
+            # In the hotspot of an iPhone a PC has one of these 13 addresses, and that iPhone can't know which.
+            urls += [f"http://172.20.10.{n}:{HTTP_PORT}" for n in range(2, 15)]
+        places = {**{url: url for url in urls}, "http://" + self.headers.get("Host", "").lower(): self._reached()}  # Also where the page is now.
+        ways = {"role": role, "ask": ask, "ways": [{"url": url, "answer": sign(role, "here", ask, at), "go": sign(role, "move", ask, at)}
+                                                   for url, at in places.items()]}
         return ways if self._role() == role else None
+
+    def _reached(self) -> str:
+        """The address of this PC at which the request came in, as in ways. Somebody who passes on what a page asks is somewhere else, so there
+        the answer is worth nothing. Only a name comes from the request itself, and the page has to trust whoever has it in its network."""
+        host, name = self.headers.get("Host", "").lower(), f"{socket.gethostname()}.local:{HTTP_PORT}".lower()
+        return "http://" + (name if host == name else f"{self.connection.getsockname()[0]}:{HTTP_PORT}")
 
     def _here(self, query):
         """Whether this is the Third Hand that a page has lost. The page asks from its old address, so it needs the header."""
@@ -2490,12 +2501,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         role, ask = (asked.get(key, [""])[0] for key in ("role", "ask"))
         if role not in self.server.pairing or not ASK.fullmatch(ask):
             raise Refused(api.UNREADABLE, "bad_request")
-        self._send_json({"answer": self.server.sign(role, "here", ask)}, headers=(("Access-Control-Allow-Origin", "*"),))
+        self._send_json({"answer": self.server.sign(role, "here", ask, self._reached())}, headers=(("Access-Control-Allow-Origin", "*"),))
 
     def _move(self, proof):
         """A page that found this PC at another address. A browser keeps its cookie for one address only."""
         role, ask, go = [*proof.split("/", 2), "", ""][:3]
-        if role in self.server.pairing and ASK.fullmatch(ask) and secrets.compare_digest(go.encode(), self.server.sign(role, "move", ask).encode()):
+        if (role in self.server.pairing and ASK.fullmatch(ask)
+                and secrets.compare_digest(go.encode(), self.server.sign(role, "move", ask, self._reached()).encode())):
             obs.log("phone-paired", reason="moved", role=role)
             self._send_bytes(MOVED, "text/html; charset=utf-8", pair=role)
         else:

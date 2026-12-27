@@ -56,14 +56,14 @@
     "/api/here": {
       "get": {
         "summary": "Whether this is the Third Hand that a page has lost",
-        "description": "For everybody, without a pairing. A page asks this at every address of ways, from its old address. Only the same Third Hand knows the answer.",
+        "description": "For everybody, without a pairing. A page asks this at every address of ways, from its old address. Only the same Third Hand knows the answer, and it has another one at every address, so nobody can pass it on.",
         "parameters": [
           {"name": "role", "in": "query", "required": true, "description": "From ways", "schema": {"type": "string", "enum": ["control", "band"]}},
           {"name": "ask", "in": "query", "required": true, "description": "From ways", "schema": {"type": "string", "pattern": "^[0-9a-f]{16}$"}}
         ],
         "responses": {
           "200": {
-            "description": "The same as in ways, or this is another Third Hand",
+            "description": "The same as in ways for this address, or this is another Third Hand",
             "headers": {"Access-Control-Allow-Origin": {"schema": {"type": "string", "enum": ["*"]}}},
             "content": {"application/json": {"schema": {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string"}}}}}
           },
@@ -75,7 +75,7 @@
       "get": {
         "summary": "Lets a page in that found this PC at another address",
         "description": "The page puts what its browser kept for the old address behind a #, and nothing of that comes to the PC.",
-        "parameters": [{"name": "proof", "in": "path", "required": true, "description": "role/ask/go from ways. It ends when all phones are unpaired", "schema": {"type": "string"}}],
+        "parameters": [{"name": "proof", "in": "path", "required": true, "description": "role/ask/go from ways. It counts at this address only, and ends when all phones are unpaired", "schema": {"type": "string"}}],
         "responses": {
           "200": {"$ref": "#/components/responses/page", "description": "Paired. The cookie comes with it, and the page goes on to the one that was open"},
           "403": {"$ref": "#/components/responses/pin", "description": "A wrong proof"},
@@ -1445,13 +1445,23 @@
       "Ways": {
         "type": "object",
         "description": "What an open page needs to find this PC again after one of the two has gone into another network",
-        "required": ["ways", "role", "ask", "answer", "go"],
+        "required": ["ways", "role", "ask"],
         "properties": {
-          "ways": {"type": "array", "items": {"type": "string"}, "description": "Every address under which it can be found: the ones of now, some where phones were before, the Wi-Fi of the PC and its name"},
           "role": {"type": "string", "enum": ["control", "band"]},
           "ask": {"type": "string", "description": "The question for /api/here"},
-          "answer": {"type": "string", "description": "What only this Third Hand answers"},
-          "go": {"type": "string", "description": "With it /move lets this page in. It isn't the pairing code"}
+          "ways": {
+            "type": "array",
+            "description": "Every address under which it can be found: the ones of now, some where phones were before, the Wi-Fi of the PC and its name, for an iPhone also those in its hotspot, and the one of this page",
+            "items": {
+              "type": "object",
+              "required": ["url", "answer", "go"],
+              "properties": {
+                "url": {"type": "string"},
+                "answer": {"type": "string", "description": "What only this Third Hand answers there"},
+                "go": {"type": "string", "description": "With it /move lets this page in there. It isn't the pairing code"}
+              }
+            }
+          }
         }
       },
       "SongState": {

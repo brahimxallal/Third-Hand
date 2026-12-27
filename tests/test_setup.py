@@ -379,7 +379,8 @@ class UninstallTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts" / "ThirdHand.iss").read_text(encoding="utf-8")
         section = script.split("[UninstallDelete]")[1].split("\n[")[0]
         removed = [line.split('"')[1] for line in section.splitlines() if line.startswith("Type: filesandordirs")]
-        self.assertEqual(sorted(removed), [r"{app}\runtime", r"{localappdata}\StageRig\cache", r"{localappdata}\StageRig\runtime"])
+        # files-* is the program itself, see [Files].
+        self.assertEqual(sorted(removed), [r"{app}\files-*", r"{app}\runtime", r"{localappdata}\StageRig\cache", r"{localappdata}\StageRig\runtime"])
 
 
 @unittest.skipUnless(sys.platform == "win32", "lists Windows processes")

@@ -52,8 +52,8 @@ Name: "{userdesktop}\Third Hand"; Filename: "{app}\ThirdHand.exe"; Check: Wanted
 ; For people who want to look around before they open Live.
 Name: "{userprograms}\Third Hand demo"; Filename: "{app}\ThirdHand.exe"; Parameters: "--demo"; Check: Wanted('{userprograms}\StageRig demo')
 
-; The page that stays in the browser opens Third Hand with this link, see away.html. Any website could use it too, after the browser has
-; asked. So nothing of the link gets to Third Hand: no %1 here.
+; The page that stays in the browser opens Third Hand with this link, see away.html, and so does its script in Live, see stagerig_bridge.py.
+; Any website could use it too, after the browser has asked. So nothing of the link gets to Third Hand: no %1 here.
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\thirdhand"; ValueType: string; ValueData: "URL:Third Hand"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\thirdhand"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""

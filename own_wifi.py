@@ -286,13 +286,16 @@ class OwnWifi:
     def look(self):
         """Opens it where phones have had no other way for a while, if the window is open or a phone knows it. One that came like this
         goes as soon as nobody needs it. Beside another network it stays or comes back for a phone that was in it, until phones come in there."""
-        others = any(kind != "hotspot" or self.state != "on" for kind in self._ways())
+        kinds = self._ways()
+        others = any(kind != "hotspot" or self.state != "on" for kind in kinds)
         now, before = self.clock(), self._looked
         self._looked = now
         if self.state == "on" and self._plays():
             self._played = now
         if others:
-            self._alone, self._wait, self._no, self._new = None, self.ALONE, False, False
+            self._alone, self._wait, self._new = None, self.ALONE, False
+            if any(kind != "hotspot" for kind in kinds):  # Windows still lists the address of this one for a moment after a no.
+                self._no = False
         elif self._alone is None or now - before > self.SLEPT:
             self._new = self._new or now - before > self.SLEPT
             self._alone, self._wait = now, self.WAKE if now - before > self.SLEPT else self._wait

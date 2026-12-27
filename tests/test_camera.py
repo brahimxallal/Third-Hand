@@ -307,6 +307,26 @@ class FilmTests(Phone):
         self.assertEqual(self.camera.videos, self.folder / "other")
 
 
+class EndTests(Phone):
+    def test_whoever_sees_that_a_film_has_ended_also_sees_why(self):
+        """Others look at it while its end is written down."""
+        for why, state in (("hidden", "short"), ("", "done")):
+            key, seen = self.film(), []
+            film = self.camera.films[key]
+
+            class Watched(type(film)):
+                def __setattr__(self, name, value):
+                    super().__setattr__(name, value)
+                    if name == "state":
+                        seen.append((value, self.why, bool(self.path)))
+
+            self.camera.cut(key)
+            self.camera.piece(key, 0, b"film", 3.5)
+            film.__class__ = Watched
+            self.camera.finish(film, why)
+            self.assertEqual(seen, [(state, why, True)])
+
+
 class FinishedTests(Phone):
     """The finished videos go to the phone that films, because they are posted from there."""
 

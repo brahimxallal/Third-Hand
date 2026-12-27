@@ -527,9 +527,14 @@ class Songs:
                 return
             self.library.open()
             self.library.new = False
-            left = {row["id"] for _, row in self.library.wanted() if (self.jobs.last("download", row["id"]) or {}).get("code") != "offline"}
-            if left:  # The last start didn't bring them. Nobody waits any more, so it takes another tap.
-                self.library.set_rows(left, get=0)  # What waited for the internet comes by itself, as the page has said.
+            left = set()
+            for _, row in self.library.wanted():
+                if (self.jobs.last("download", row["id"]) or {}).get("code") == "offline":  # It comes by itself, as the page has said.
+                    self.jobs.step(self.jobs.want("download", row["id"], row["title"], "searching")["id"], code="offline")
+                else:  # The last start didn't bring it. Nobody waits any more, so it takes another tap.
+                    left.add(row["id"])
+            if left:
+                self.library.set_rows(left, get=0)
             self._opened = True
         self._plan()
         with self.rig.lock:
@@ -2008,7 +2013,7 @@ class Songs:
         ask = self._read_row(item, setlist=job.ask.setlist)
         ask.explicit = bool(ask.source) and self._picked.get(item) == ask.source
         job.number = self.jobs.want("download", item, ask.title, "searching")["id"]
-        self.jobs.step(job.number, state="running", title=ask.title, code="", text="")
+        self.jobs.step(job.number, state="running", title=ask.title, text="")  # If it waited for the internet, its code says so to the next start.
         with self.lock:
             job.ask = ask
             job.keys = {ask.key}

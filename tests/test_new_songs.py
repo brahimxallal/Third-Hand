@@ -535,6 +535,24 @@ class NoInternetTests(Case):
         w.songs.internet_is("ok")
         w.until(lambda: [w.row(n)["state"] for n in (0, 1)] == ["offline"] * 2)
 
+    def test_it_also_waits_after_starts_in_which_nothing_came_of_it(self):
+        """Third Hand was open for a moment only, or Live played all evening."""
+        w = self.world(offline=True, disk=True)
+        w.tap("grab", text="Alpha")
+        w.until(lambda: w.row()["waits"])
+        w.settle()
+        with patch.object(song.Songs, "_pick", return_value=None):
+            w.restart()
+            self.assertEqual(w.row()["state"], "waiting")
+        behave(w.studio, seconds=8, stay=["*", "downloading"])
+        w.restart()
+        self.assertEqual(w.row()["state"], "waiting")
+        w.until(lambda: w.row()["state"] == "working")  # Somebody closes it in the middle of the next try.
+        behave(w.studio, seconds=8)
+        w.restart()
+        self.assertEqual(w.row()["state"], "waiting")
+        w.until(lambda: w.row()["state"] == "offline")  # So it is on the PC.
+
     def test_a_line_that_breaks_in_the_middle_is_no_reason_to_tap_again(self):
         w = self.world(error={ALPHA: "slow", BETA: "blocked"})
         w.songs.internet_is("offline")

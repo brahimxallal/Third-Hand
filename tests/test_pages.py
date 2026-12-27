@@ -138,7 +138,7 @@ class PageCase(unittest.TestCase):
         self.addCleanup(connection.close)
         send = dict(headers or {})
         if who != "pc":
-            send["Host"] = "stage.test"
+            send.setdefault("Host", "stage.test")
             send["Cookie"] = "stagerig=" + self.http.pairing.get(who, "none")
         if body is not None:
             send["Content-Type"] = "application/json"
@@ -156,8 +156,8 @@ class PageCase(unittest.TestCase):
         self.assertIs(body["ok"], False)
         return status, body["error"]["message"]
 
-    def stream(self, path, who="control"):
-        response = self.request("GET", path, who=who)
+    def stream(self, path, who="control", headers=None):
+        response = self.request("GET", path, who=who, headers=headers)
         self.assertEqual(response.status, 200)
         return response
 
