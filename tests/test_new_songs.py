@@ -713,7 +713,7 @@ class NeverBehindTests(Case):
         time.sleep(0.3)
         w.step(poll=True)
         self.assertEqual((w.fetched(), searched()), ([], ["Alpha", "Alpha"]))
-        self.assertLess(w.now["seq"] - said, 3)  # A thread that asks for it over and over tells the pages each time.
+        self.assertLess(w.now["seq"] - said, 20)  # A few are on their way. A thread that asks over and over tells the pages thousands.
         w.tap("grab", text="Beta")
         w.until(lambda: w.row()["state"] == "offline")  # The others don't wait for it.
         behave(w.studio, seconds=8)
@@ -732,7 +732,7 @@ class NeverBehindTests(Case):
         said = w.now["seq"]
         time.sleep(0.3)
         self.assertEqual(w.prepared(), [])
-        self.assertLess(w.now["seq"] - said, 3)
+        self.assertLess(w.now["seq"] - said, 20)
         behave(w.studio, seconds=8)
         w.until(lambda: [w.row(n)["draft"] for n in (0, 1)] == [False] * 2)
 
