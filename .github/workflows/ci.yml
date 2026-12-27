@@ -163,7 +163,7 @@ jobs:
           Answers { $script:exe = Start-Process "$app\ThirdHand.exe" -ArgumentList '--background','--no-uac' -PassThru }
           # New connections, so each request runs in its own short-lived thread.
           foreach ($i in 1..60) { $health = Invoke-RestMethod "$base/api/health" -DisableKeepAlive -TimeoutSec 10 }
-          foreach ($page in '/', '/connect', '/band', '/song.js', '/song.css', '/awake.js', '/ways.js', '/away.js', '/api/health', '/fonts/fonts.css', '/api/network', '/api/state') {
+          foreach ($page in '/', '/connect', '/band', '/song.js', '/song.css', '/awake.js', '/ways.js', '/sortable.js', '/away.js', '/api/health', '/fonts/fonts.css', '/api/network', '/api/state') {
             if ((Invoke-WebRequest "$base$page" -TimeoutSec 20).StatusCode -ne 200) { throw "$page failed" }
           }
           # The camera has its own HTTPS server, with a certificate that the packaged app makes here.

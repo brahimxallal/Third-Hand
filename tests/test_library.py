@@ -542,7 +542,7 @@ class LibraryTests(Case):
         lid = library.current()
         rows = [library.list_add(lid, {"title": title}) for title in ("Alpha", "Beta", "Gamma")]
         start = library.items(lid), library.name_of(lid)
-        steps = (("move", {"item": rows[2], "to": 0}, "Moved to 01: Gamma."), ("remove", {"item": rows[1]}, "Took out Beta."),
+        steps = (("move", {"item": rows[2], "to": 0}, "Moved to 01: Gamma."), ("remove", {"item": rows[1]}, "Deleted Beta from the list."),
                  ("add", {"text": "Delta"}, "Added Delta."), ("name", {"name": "Friday"}, "Renamed My songs to Friday."),
                  ("delete", {}, "Deleted Friday."))
         for op, body, text in steps:
@@ -575,9 +575,9 @@ class LibraryTests(Case):
         other = library.list_new("Sunday")
         self.assertIsNone(library.undo_line())
         library.list_open(lid)
-        self.assertEqual(library.undo_line()["text"], "Took out Gamma.")
+        self.assertEqual(library.undo_line()["text"], "Deleted Gamma from the list.")
         library.list_move(lid, rows[0], 0)  # It is there already.
-        self.assertEqual(library.undo_line()["text"], "Took out Gamma.")
+        self.assertEqual(library.undo_line()["text"], "Deleted Gamma from the list.")
         for n in range(lib.MAX_UNDO + 5):
             library.list_name(other, "Sunday %d" % n)
         self.assertEqual(len(library.undos), lib.MAX_UNDO)

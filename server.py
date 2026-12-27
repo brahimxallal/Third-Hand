@@ -36,7 +36,7 @@ import live_picture
 from api import Refused, flow
 from camera import Camera
 from camera_ingest import PIECE, Whip
-from connectivity import ConnectivityMonitor, for_video, label
+from connectivity import LONELY, ConnectivityMonitor, for_video, label
 from demo_songs import DemoSongs
 from demo_take import DemoCamera, DemoLive  # demo
 from hardware import HardwareProfiler
@@ -423,7 +423,7 @@ def validate_config(intent):
     ui = intent.get("ui", {})
     if not isinstance(ui, dict) or not isinstance(ui.get("notes", {}), dict):
         raise ValueError("Invalid settings")
-    for name in ("busOrder", "locatorOrder"):
+    for name in ("busOrder", "trackOrder", "locatorOrder"):
         if not isinstance(ui.get(name, []), list) or any(not isinstance(x, str) for x in ui.get(name, [])):
             raise ValueError("Invalid order")
     for name in ("busMeta", "trackMeta"):
@@ -476,7 +476,7 @@ def stamp(message: Message) -> str:
 def page_key() -> str:
     """Changes with the pages, so that an open one knows when to load itself again."""
     digest = hashlib.sha256()
-    for name in ("ui.html", "song.js", "song.css", "ways.js", "band.html"):
+    for name in ("ui.html", "song.js", "song.css", "ways.js", "sortable.js", "band.html"):
         digest.update(Path(ASSET_DIR, name).read_bytes())
     return digest.hexdigest()[:8]
 
@@ -629,8 +629,8 @@ class RigController:
         # One song from 0 to 128 for Record, on tracks the player never arms.
         self.performance.set_clips([[track, 0.0, 128.0, track, 0] for track in (100, 101)])
         self.data["combos"] = [
-            dict(id="one", name="Verse", armedNames=[names[0], names[4]]),
-            dict(id="two", name="Chorus", armedNames=[names[1], names[3], names[7]]),
+            dict(id="one", name="Keys and Bass", armedNames=[names[0], names[4]]),
+            dict(id="two", name="Big Piano", armedNames=[names[1], names[3], names[7]]),
         ]
 
     @staticmethod
@@ -1253,6 +1253,9 @@ class RigController:
             self._subscribe_track_listeners(subscribe_idx)
         if fetch_dev_req is not None:
             self.request_device_params(*fetch_dev_req)
+        if addr in ("/live/song/get/is_playing", "/stagerig/position"):
+            with self.lock:
+                changed |= self.performance.told()
         if changed:
             self._schedule_broadcast(immediate=False)
 
@@ -1501,10 +1504,23 @@ class RigController:
 
         saved_order = self.data.get("ui", {}).get("busOrder", [])
         ordered_ids = [b for b in saved_order if b in buses_map] + [b for b in discovered_order if b not in saved_order]
+        places = self._places()
         for bus in buses_map.values():
+            bus["track_indices"].sort(key=places.get)
             bus["octave"] = self.performance.octaves.get(bus["id"], 0)
             bus["drums"] = self.performance.has_drums_only(bus["track_indices"])
         return [buses_map[b] for b in ordered_ids], tracks_out
+
+    def _places(self) -> dict:
+        """Where each track stands in the player's own order. A track that isn't in it yet follows the one on its left in Live."""
+        named, at, places = {}, -1, {}
+        for place, name in enumerate(self.data.get("ui", {}).get("trackOrder", [])):
+            named.setdefault(name, []).append(place)
+        for index, row in sorted(self.raw_tracks.items()):
+            mine = named.get(row["raw_name"])
+            at = mine.pop(0) if mine else at
+            places[index] = (at, index)
+        return places
 
     def _identity(self, index, row):
         """One name for a track in Live. It moves with the track and is never used again."""
@@ -1543,7 +1559,9 @@ class RigController:
             if not row.get("role") and "remove" in can and len(self.raw_tracks) > 1:  # Live needs one track.
                 channel["removable"] = True
             channels.append(channel)
-        return sorted(channels, key=lambda c: {"backing": -1, "return": 1, "main": 2}.get(c["role"], 0))
+        places = self._places()
+        return sorted(channels, key=lambda c: ({"backing": -1, "return": 1, "main": 2}.get(c["role"], 0),
+                                               places.get(c["index"], (0, 0))))
 
     def get_snapshot(self) -> dict:
         with self.lock:
@@ -2049,17 +2067,26 @@ network = ConnectivityMonitor(obs.log, network_changed, may_go_online, note=Path
                               kept=Path(RUNTIME_DIR, "phones-at.json"), internet=internet_changed)
 
 
-def plays_in_own_wifi() -> bool:
-    """Whether a phone plays or films, and is in the Wi-Fi that this PC opened."""
+def plays_in_own_wifi() -> int:
+    """How many phones play or film, and are in the Wi-Fi that this PC opened."""
     if not rig:
-        return False
+        return 0
     own = {a.ip for kind, a in network.known() if kind == "hotspot"}
     with rig.sse_lock:
-        plays = any(q.here in own for q in rig.sse_clients)
-    return plays or bool(rig.camera and rig.camera.here() and rig.camera.at in own)
+        plays = sum(q.here in own for q in rig.sse_clients)
+    return plays + bool(rig.camera and rig.camera.here() and rig.camera.at in own)
 
 
 own_wifi = OwnWifi(Path(RUNTIME_DIR, "own-wifi.json"), obs.log, lambda: network.likely(), lambda: plays_in_own_wifi(), lambda: network.knows_way())
+
+
+def next_code(ways, wifi):
+    """What the next phone scans, as role and text for /api/qr.svg. None: there is no way yet. waits: a phone is in the Wi-Fi of this PC
+    and doesn't have Third Hand yet."""
+    best = next((way for way in ways if way["priority"] < LONELY), None)
+    if wifi and wifi["on"] and not (best and (best["kind"] != "hotspot" or wifi["waits"])):
+        return ["wifi", wifi["name"]]
+    return ["control", best["url"]] if best else None
 
 
 def show_window() -> None:
@@ -3031,6 +3058,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/network":
             eps, link, film = cached_endpoints(HTTP_PORT), phone_way(), None if DEMO else camera_window()
             wifi = None if DEMO else own_wifi.page()
+            if wifi:
+                wifi["waits"] = wifi["phones"] > plays_in_own_wifi()
             # The Wi-Fi of this PC is on its way: Windows asks now, because its question darkens the screen and then come the codes.
             shut = (link == "blocked" or bool(film and film["on"] and not film["firewall_ok"])
                     or bool(wifi and (wifi["soon"] or wifi["starting"]) and link == "no_network" and not check_firewall_ok(HTTP_PORT)))
@@ -3040,6 +3069,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "usb_adb_url": f"http://127.0.0.1:{HTTP_PORT}",
                 "port": HTTP_PORT,
                 "endpoints": eps,
+                "code": next_code(eps, wifi),
                 "link": link,
                 # Whether the window lets Windows ask by itself. That darkens the screen, so not while Live plays.
                 "ask": shut and not rig.is_playing and not network.firewall.refused(),
@@ -3109,7 +3139,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._refuse("This font is not here.", 404)
             return
-        if path in ("/awake.js", "/ways.js"):
+        if path in ("/awake.js", "/ways.js", "/sortable.js"):
             self._send_bytes(Path(ASSET_DIR, path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             return
         if path == "/manifest.json":

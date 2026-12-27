@@ -2134,7 +2134,7 @@ class Library:
     def list_remove(self, setlist, item):
         def change():
             _, row, n = self._take_row(setlist, item)
-            self._undoable(setlist, "Took out %s." % self._title(row),
+            self._undoable(setlist, "Deleted %s from the list." % self._title(row),
                            lambda: self._list(setlist)["items"].insert(n, row))
 
         self._edit_lists(change)

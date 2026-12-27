@@ -32,6 +32,9 @@ class Songs:
     def busy(self):
         return self.working
 
+    def span(self):
+        return None
+
     def receive(self, address, args):
         self.packets.append((address, list(args)))
         if self.fail:
@@ -92,6 +95,21 @@ class WiringTests(unittest.TestCase):
         snapshot = rig.get_snapshot()
         self.assertEqual((snapshot["song_time"], snapshot["tempo"], snapshot["is_playing"]), (8.5, 96.0, True))
         self.assertNotIn("song", snapshot)  # Songs have their own event. The state stays small.
+
+    def test_play_waits_for_what_live_says_about_the_first_tap(self):
+        """Both words of Live count, and only after the server has taken them in."""
+        rig = self.rig
+        for word, still in ((("/live/song/get/is_playing", [1]), ("/live/song/get/is_playing", [0])),
+                            (("/stagerig/position", [8.5, 96.0, 1]), ("/stagerig/position", [8.5, 96.0, 0]))):
+            rig._receive(*still)
+            rig.perform({"type": "play"})
+            rig.perform({"type": "play", "from": "start"})
+            rig.send_osc.reset_mock()
+            rig._receive(*word)
+            rig.send_osc.assert_any_call("/live/song/set/current_song_time", 0.0)
+            rig.send_osc.reset_mock()
+            rig._receive(*word)
+            self.assertNotIn("/live/song/set/current_song_time", [c.args[0] for c in rig.send_osc.call_args_list])
 
     def test_a_broken_position_changes_nothing_but_live_is_there(self):
         rig = self.rig

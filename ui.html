@@ -258,16 +258,6 @@
   .scene-del.ask,.part-del.ask,.ch-del.ask { width: auto; padding: 0 var(--sp-3); border: 2px solid var(--kill); background: var(--surface-active); color: var(--ink-1); font-size: 13px; font-weight: 700; }
 
   .channels { display: flex; background: var(--canvas); overflow-x: auto; min-height: 0; }
-  /* Below the channels: Undo, Redo and Auto Write. What comes and goes has a place of its own, so nothing moves for it. */
-  .mix-foot { display:grid; grid-template-columns:repeat(auto-fit,minmax(5.8em,1fr)); flex-shrink:0; border-top:1px solid var(--hairline); background:var(--surface); font-size:13px; line-height:1.2 }
-  .mix-foot > button { min-height:48px; min-width:0; padding:0 4px; border:0; border-right:1px solid var(--hairline); background:transparent; color:var(--ink-1); font:inherit; font-weight:700; cursor:pointer }
-  .mix-foot > button:active { background:var(--surface-press) }
-  .mix-foot > button:disabled { color:var(--ink-2); cursor:default }
-  .mix-foot > button[aria-pressed=true] { background:var(--accent); color:var(--accent-ink) }
-  .mix-foot small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:12px; font-weight:500; color:var(--ink-2); overflow:hidden; overflow-wrap:anywhere }
-  .mix-foot > button[aria-pressed=true] small { color:inherit }
-  .mix-foot .free { visibility:hidden }
-  .mix-foot #apart { grid-column:1 / -1; border-right:0; border-bottom:1px solid var(--hairline) }
   /* A channel: its name, the fader, Solo and Mute. What it holds besides opens beside the fader, which stays where it is. */
   .ch-strip {
     position:relative; flex:1; min-width:112px; max-width:152px; min-height:100%; min-height:max(100%,280px); padding:12px 8px; gap:4px 12px;
@@ -449,6 +439,8 @@
   }
   .empty-state h2 { margin: 0; font-size: 18px; font-weight: 700; }
   .empty-state p { margin: 0; color: var(--ink-2); max-width: 60ch; }
+  #phoneCode { margin: 0 auto var(--sp-2); text-align: center; font-weight: 700; }
+  #phoneCode img { display: block; width: 240px; height: 240px; margin-bottom: var(--sp-3); }
 
   .backdrop {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
@@ -506,7 +498,7 @@
   .stepper button { border:0; background:transparent; color:var(--ink-1); min-width:44px; min-height:44px; padding:0; font-size:20px; font-weight:600; cursor:pointer }
   .stepper button:active { background:var(--surface-press) }
   .stepper .value { min-width:52px; font-size:15px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1 }
-  .stepper .value small { display:block; font-size:11px; font-weight:500; color:var(--ink-2) }
+  .stepper .value small { display:block; font-size:11px; font-weight:500; color:var(--ink-2); white-space:nowrap }
   .stepper .value.on { color:var(--accent) }
   .rail .stepper { border-right:1px solid var(--hairline) }
   /* Too little room for one row, see fitRail(). */
@@ -514,6 +506,8 @@
   .rail.tighter .kill > svg { visibility:visible }
   .rail.tight .value.ask { font-size:12px }
   .rail.tightest .value.ask { font-size:10px }
+  .rail.tightest .stepper .value { width:min-content }
+  .rail.tightest .stepper .value small { white-space:normal }
   .rail-btn svg { width:18px; height:18px }
   .shell,.workspace,.bus-col,.buses,.pad-grid,.pad-head,.pad,.part-pane,.song-pane,.channels { min-width:0 }
   .buses,.buses.cols-2,.buses.cols-3 { overflow:auto; grid-auto-rows:minmax(min-content,1fr) }
@@ -538,26 +532,21 @@
   .pad-head { width:100%; min-height:18px }
   .pad.queued { outline:3px dashed var(--accent); outline-offset:-6px }
   .scene-strip { height:48px; flex:1; min-width:0 }
-  .strip-row { display:flex; flex-shrink:0; background:var(--surface); border-top:1px solid var(--hairline) }
-  .strip-row .scene-strip { border-top:0; height:auto; min-height:48px }
   .scene-btn:not(.add) { max-width:55vw; white-space:normal; overflow-wrap:anywhere; line-height:1.2; text-align:left }  /* A long name never hides the next one. */
-  @media(max-width:519px) { .scene-item:not(:first-child) .rest { display:none } }
-  .strip-row #queueBtn[aria-pressed=true] { background:var(--accent); color:var(--accent-ink) }
-  .mode-btn { flex-shrink:0; border:0; border-right:1px solid var(--hairline); background:transparent; color:var(--ink-2); min-width:56px; padding:0 12px; font-size:13px; font-weight:600; cursor:pointer }
-  .mode-btn.layer-on { background:var(--layer); color:var(--layer-ink) }
   .rail .tab { flex-direction:column; gap:0; line-height:1.2 }
   .rail .tab small { max-width:100%; font-size:11px; font-weight:700; color:var(--accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }  /* What is on there, seen from every tab. */
+  .rail #songNow { width:0; min-width:100%; font-weight:500; color:var(--ink-2) }  /* A title never makes the tab wider. */
   .plan-line.tip { color:var(--ink-1); font-size:15px }
   /* A few settings stay in sight. The rare ones open below. */
   .rare summary { min-height:44px; display:flex; align-items:center; font-size:14px; font-weight:600; color:var(--ink-2); cursor:pointer }
   .rare summary::before { content:"+"; width:20px; font-size:18px }
   .rare[open] summary::before { content:"−" }
   .rare > * + * { margin-top:12px }
-  .mixer-page { flex:1; min-height:0; display:flex; flex-direction:column }
-  .mixer-page .channels { flex:1 }
+  .workspace > .channels { flex:1 }
   .channels .ch-name { margin:var(--sp-1) -6px 0; width:auto; min-width:0; align-self:stretch }  /* A name of two words fits. */
   .channels.long .ch-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; line-height:1.2; height:2.4em }  /* All of them, so the faders stay level. */
   .workspace>.scene-strip { flex:none }
+  .scene-strip.saved { height:45px }  /* 44 below its line */
   .scene-del,.part-del,.q-btn,.ch-btn,.pane-action,.h-bar { min-width:44px; min-height:44px }
   .pane-head { height:auto; min-height:48px; gap:8px; padding:4px 12px }
   .takes .field input,.dialog-head .pane-action { min-height:44px }
@@ -575,8 +564,8 @@
   .cta:disabled { opacity:.55; cursor:default }
   .cta:active,.pane-action:active,.scene-btn:active { transform:scale(.96) }
   /* A press shows at once, also on a phone that can't vibrate. */
-  .ch-btn:active,.mode-btn:active,.dock > button:not(.record):not(:disabled):active { background:var(--surface-press) }
-  .rail-btn.kill:active,.record:not(:disabled):active,.cta.primary:active,.mode-btn.layer-on:active,.ch-btn.mute-on:active,.ch-btn.arm-on:active { filter:brightness(.85) }
+  .ch-btn:active,.dock > button:not(.record):not(:disabled):active { background:var(--surface-press) }
+  .rail-btn.kill:active,.record:not(:disabled):active,.cta.primary:active,.slim .dock > button[aria-pressed=true]:active,.ch-btn.mute-on:active,.ch-btn.arm-on:active { filter:brightness(.85) }
   button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid currentColor; outline-offset:-4px }
   .field input,.field select,textarea { font-size:16px; min-width:0; width:100%; border-radius:0 }
   textarea { padding:12px; resize:vertical; background:var(--canvas); color:var(--ink-1); font-family:var(--font-mono); border:1px solid var(--hairline-strong); user-select:text; -webkit-user-select:text }
@@ -632,6 +621,7 @@
     .pair .how { display:flex; flex-wrap:wrap; gap:8px; flex:1; min-width:0; align-content:flex-start }
     #camCode { width:min(248px,100vh - 168px); width:min(248px,100dvh - 168px); align-self:flex-start; margin:0 }
   }
+  @media(max-height:480px) and (min-width:520px) { .shell.slim ~ .backdrop { padding:8px 84px 8px 8px } }  /* Play, or Stop, stays in reach at the right. */
   #camLines { margin:0; padding-left:20px; font-size:14px; line-height:1.4; color:var(--ink-2) }
   #camLines:empty { display:none }
   .cover { display:flex; flex-direction:column; flex:1; min-height:0; overflow-y:auto; background:var(--surface) }
@@ -712,22 +702,52 @@
   .dock { display:flex; flex-wrap:wrap; gap:1px; flex-shrink:0; background:var(--hairline); border-top:1px solid var(--hairline) }
   .dock > button { flex:1 1 auto; width:0; min-width:-webkit-min-content; min-width:min-content; min-height:48px; padding:0 4px; border:0; background:var(--surface); color:var(--ink-1); font:700 14px/1.2 var(--font-ui); cursor:pointer }
   .dock > button:disabled { color:var(--ink-2); cursor:default }
+  /* In hand: it stands out and follows the finger, and pales where it would land. */
+  .inhand { background:var(--surface-active); outline:2px solid var(--ink-1); outline-offset:-2px }
+  .gap { opacity:.35 }
+  .flies { opacity:1 !important }
   .dock > button[aria-pressed=true] { background:var(--surface-active); outline:2px solid var(--ink-1); outline-offset:-2px }
   .dock > .record { background:var(--kill); color:var(--kill-ink) }
   .dock > .record:disabled { background:var(--surface); color:var(--ink-2) }
-  /* Beside the chart: the next song, Play and Record. */
-  .on-chart .dock .next:not([hidden]) { display:flex; flex:1 1 100% }
-  /* On a phone held sideways with large text they share one row, so the chord keeps its height. */
-  @media (max-height:480px) and (min-width:520px) { .on-chart.big-text .dock .next:not([hidden]) { flex:2 1 0; min-width:40% } }
+  /* Below the chart, above the line: the next song. */
+  .on-chart > .next:not([hidden]) { display:flex; flex:none; border-top:1px solid var(--hairline) }
   .dock.stop-only > :not(#play) { display:none }
   .dock small { display:block; font-size:12px; font-weight:500; line-height:1.2 }
   /* The title never makes the button wider. */
   .dock #play small { width:0; min-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--ink-2) }
   .dock #record small[hidden] { display:none }
   .dock #record small { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; width:0; min-width:100% }
-  .dock #options,.dock #camBtn { flex:.6 1 auto; font-weight:600; color:var(--ink-2) }
-  .dock #camWhat { max-height:1.2em; overflow:hidden }  /* One row, whatever it says. On the narrowest phones only "Ready" has room. */
-  .dock #camWhat.wrong { color:var(--accent) }
+  /* One slim line of even buttons, each a sign above its word. */
+  .dock svg { display:none; flex:none; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .slim .dock > button:not([hidden]) { flex:1 1 0; width:auto; min-width:-webkit-min-content; min-width:min-content; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:4px 1px; font-size:11px; font-weight:600; line-height:1.1 }
+  .slim .dock svg,.dock.playing .halt { display:block }
+  .slim .dock svg { margin:0 12px }  /* So wide that a finger hits it, however short its word is. */
+  .slim .dock.playing .go,.slim .dock:not(.playing) .halt,.slim .dock small { display:none }
+  .slim .dock > #go { flex-grow:2; background:var(--accent); color:var(--accent-ink) }
+  .slim .dock > button[aria-pressed=true] { outline:0; background:var(--accent); color:var(--accent-ink) }
+  .slim .dock > #layerBtn[aria-pressed=true] { background:var(--layer); color:var(--layer-ink) }
+  .slim .dock > .wrong { color:var(--accent) }
+  /* The song that is on in Live is as wide as three of them, so Play, Record and the camera stand where they do on Stage. */
+  .slim .dock > #nowSong:not([hidden]) { flex:3 1 8px; min-width:0; align-items:stretch; padding:4px 0; gap:2px; text-align:left }  /* 8px: three buttons' own room and two lines between them */
+  .slim .dock > #nowSong > * { display:block; padding:0 12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  .slim .dock > #nowSong small { font-size:12px; color:var(--ink-2) }
+  .slim .dock > #nowSong b { font-size:15px; line-height:1.25 }
+  .slim .dock > button[aria-expanded=true] { background:var(--surface-active) }
+  /* Stage alone: what a player needs while playing, and nothing else. One row of six even cells, and the sounds have the rest. */
+  #fsBtn .leave { display:none }
+  .alone > .rail { display:grid; grid-template-columns:repeat(6,minmax(min-content,1fr)) }
+  .alone > .rail > .tempo-btn,.alone > .rail > .tab,.alone > .rail > .rail-spacer,.alone > .rail > #cfgBtn,.alone #fsBtn .enter,.alone > .install-bar:not([role=alert]) { display:none }
+  .alone > .rail > #keyStep { grid-column:span 3; display:grid; grid-template-columns:repeat(3,minmax(min-content,1fr)) }
+  .alone #fsBtn .leave { display:block }
+  .alone > .rail > #layerBtn,.alone > .rail > #fsBtn { flex-direction:column; justify-content:center; gap:3px; padding:4px 1px; background:transparent; color:var(--ink-1); font-size:11px; font-weight:600; line-height:1.1 }
+  .alone > .rail > #layerBtn { border:0; border-right:1px solid var(--hairline) }
+  .alone > .rail > #layerBtn[aria-pressed=true] { background:var(--layer); color:var(--layer-ink) }
+  .alone > .rail svg { display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .alone .bus-bar .stepper button { min-width:60px }
+  .alone .stepper button { font-size:28px }
+  .alone .stepper .value { font-size:20px }
+  @media(max-width:639px) { .alone .pad-name { font-size:clamp(22px,7vw,30px) } }
+  @media(min-width:640px) and (max-height:480px) { .alone .pad .pad-name { font-size:24px } }
   /* A song that downloads shows on its tab, wherever the player is. */
   .rail-btn.busy { position:relative }
   .rail-btn.failed { color:var(--ink-1); border-top:3px solid var(--kill) }
@@ -745,6 +765,7 @@
     .rail-btn { min-width:44px; padding:0 4px; gap:4px; font-size:13px }
     .rail-spacer { order:1; flex:0 0 100%; height:0; border:0 }  /* Starts the second row. */
     .tempo-btn { flex:1 1 0; min-width:-webkit-min-content; min-width:min-content; padding:0 4px }
+    .tempo-val { min-width:26px }  /* A slow tempo has two figures, and the button stays wide enough for a finger. */
     .rail-btn.kill { padding:0 8px }
     .rail.tightest #fsBtn { order:3; border-top:1px solid var(--hairline) }
     .rail .tab { order:2; flex:1 0 25%; min-width:0; border-top:1px solid var(--hairline) }
@@ -762,8 +783,8 @@
     .song-row { min-width:146px; max-width:260px }
     .scene-btn { padding:0 12px }
   }
-  /* A small phone: every name of the lower keyboard stays in sight too. */
-  @media(max-width:639px) and (max-height:700px) {
+  /* A phone: every name of the lower keyboard stays in sight too, also above the bar of a take. */
+  @media(max-width:639px) {
     .pad-grid,.buses.cols-2 .pad-grid,.buses.cols-3 .pad-grid { grid-auto-rows:minmax(min-content,1fr) }
     .pad { min-height:56px; padding:8px 12px }
     .pad-name { margin:0 }
@@ -794,10 +815,16 @@
     .ch-strip .ch-db { font-size:11px; text-align:center; white-space:nowrap }
     .h-bar-top .num { white-space:nowrap }
     .channels.long .ch-name { display:block; white-space:nowrap; height:auto }
-    /* The row of the Mixer is a column at the right, so the faders keep their height. */
-    .mixer-page { flex-direction:row }
-    .mix-foot { width:6.6em; grid-template-columns:minmax(0,1fr); grid-auto-rows:minmax(min-content,5.6em); border-top:0; border-left:1px solid var(--hairline) }
-    .mix-foot > button { border-right:0; border-bottom:1px solid var(--hairline) }
+    /* The line of Stage and the Mixer is a column at the right, so the sounds and the faders keep their height. */
+    .shell.slim { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:repeat(4,auto) minmax(0,1fr) repeat(5,auto) }
+    .slim > * { grid-column:1 / -1 }
+    .slim > .rail { grid-row:1 } .slim > #installBar { grid-row:2 } .slim > #rigNotice { grid-row:3 } .slim > #cueStrip { grid-row:4 }
+    .slim > .workspace { grid-row:5; grid-column:1 }
+    .slim > .dock { grid-row:5; grid-column:2; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
+    .slim .dock > button:not([hidden]) { width:6.4em; min-width:76px; min-height:44px; padding:2px 1px; gap:2px }
+    .slim .dock > #nowSong > * { padding:0 6px }
+    .slim .dock > #nowSong b { font-size:13px; white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+    .slim > #coverLine { grid-row:6 } .slim > #planLine { grid-row:7 } .slim > #recPanel { grid-row:8 } .slim > #nextLine { grid-row:9 } .slim > #takeBar { grid-row:10 }
   }
   @media(max-height:480px) {
     /* One line, so that pads stay in sight above the take bar. */
@@ -815,7 +842,10 @@
   }
   @media(max-width:359px) {
     .dock > button { font-size:13px }
+    .slim .dock > button:not([hidden]) { gap:1px; padding:2px 1px; font-size:10px; line-height:1.05 }  /* "Auto Write" has two lines, and Play stays where it is. */
+    .slim .dock svg { width:18px; height:18px }
     .rail .stepper .value { min-width:44px }
+    .rail .stepper .value small { font-size:10px }
   }
 </style>
 <link rel="stylesheet" href="/song.css">
@@ -832,11 +862,12 @@
 
     <button id="tabPerform" class="rail-btn tab" type="button" aria-pressed="true">Stage</button>
     <button id="tabMix" class="rail-btn tab" type="button" aria-pressed="false">Mixer<small id="soloChip" hidden></small></button>
-    <button id="tabSong" class="rail-btn tab" type="button" aria-pressed="false">Songs</button>
+    <button id="tabSong" class="rail-btn tab" type="button" aria-pressed="false"><span id="songsWord">Songs</span><small id="songNow" hidden></small></button>
     <div class="rail-spacer" aria-hidden="true"></div>
     <div id="keyStep" aria-label="Transpose all keyboards"></div>
     <button id="fsBtn" class="rail-btn" type="button" aria-label="Full screen" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      <svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      <svg class="leave" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span class="leave">Exit</span>
     </button>
     <button id="cfgBtn" class="rail-btn" type="button" aria-label="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -887,9 +918,29 @@
     <div class="field"><label for="bars">Count-in</label><select id="bars"><option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option></select></div>
     <label id="filmLabel" class="check" hidden><input type="checkbox" id="film">Film the take with the camera phone</label>
     <label id="clapLabel" class="check"><input type="checkbox" id="clapper">Sync mark for your own camera: screen flash and click</label>
-    <button id="takesOpen" class="cta" type="button" hidden>Takes</button><button id="camera" class="cta" type="button">Camera phone</button><button id="toStart" class="cta" type="button">Back to start</button><button id="metro" class="cta" type="button" aria-pressed="false">Metronome</button>
+    <button id="takesOpen" class="cta" type="button" hidden>Takes</button><button id="camera" class="cta" type="button">Camera phone</button><button id="toStart" class="cta" type="button">Back to start</button><button id="metro" class="cta" type="button" aria-pressed="false">Metronome</button><button id="recClose" class="cta" type="button">Close</button>
   </div>
-  <div id="dock" class="dock" role="region" aria-label="Transport" hidden><div id="nextLine" class="next" hidden></div><button id="camBtn" type="button" hidden>Camera<small id="camWhat"></small></button><button id="options" type="button" aria-expanded="false">Record settings</button><button id="play" type="button"><span id="playText">Play</span><small id="playWhat"></small></button><button id="record" class="record" type="button">Record<small id="recordWhat" hidden></small></button></div>
+  <div id="nextLine" class="next" hidden></div>
+  <div id="dock" class="dock" role="region" aria-label="Transport" hidden>
+    <button id="layerBtn" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Layer</button>
+    <button id="queueBtn" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Queue</button>
+    <button id="saveBtn" type="button" aria-label="Saved sounds" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>Saved</button>
+    <button id="drop" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>Cancel</button>
+    <button id="go" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg><span>Go <b></b></span></button>
+    <button id="undoLive" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>Undo</button>
+    <button id="redoLive" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>Redo</button>
+    <button id="resetMix" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>Reset</button>
+    <button id="apart" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Done</button>
+    <button id="nowSong" type="button" hidden><small>In Live</small><b id="nowName"></b></button>
+    <button id="repeat" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>Loop</button>
+    <button id="click" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l3 18H6z"/><line x1="7" y1="15" x2="17" y2="15"/><line x1="12" y1="15" x2="17.5" y2="7"/></svg>Click</button>
+    <button id="tBalance" type="button" aria-expanded="false" aria-controls="balance" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>Balance</button>
+    <button id="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class=go><polygon points="5 3 19 12 5 21 5 3"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class=halt><rect x="4" y="4" width="16" height="16"/></svg><span id="playText">Play</span><small id="playWhat"></small></button>
+    <button id="record" class="record" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Record<small id="recordWhat" hidden></small></button>
+    <button id="camBtn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span id="camWhat">Camera</span></button>
+    <button id="autoWrite" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Auto Write</button>
+    <button id="reenable" type="button" aria-label="Re-enable automation" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>Re-enable</button>
+  </div>
   <div id="takeBar" class="take-bar" role="region" aria-label="Your take" hidden>
     <div class="take-info">
       <span id="takeCount" class="take-count num"></span>
@@ -915,6 +966,7 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<script src="/sortable.js"></script>
 <script src="/song.js"></script>
 <script src="/awake.js"></script>
 <script src="/ways.js"></script>
@@ -950,6 +1002,11 @@ var app = {
   redraw: false,
   moves: {},  // What the player set on a slider and Live has not confirmed yet.
   takeBusy: false,
+  tapped: '',  // What was tapped last, when, and how many times in a row.
+  tappedAt: 0,
+  taps: 0,
+  asked: Promise.resolve(true),  // The answer to the last tap on Play, Stop or Record.
+  again: null,  // What a second tap on Play does.
   takeShown: 'idle',  // What the take buttons mean, and since when.
   takeSince: 0,
   sseOk: false,
@@ -961,6 +1018,8 @@ var app = {
 
 try {
   Object.assign(app.met, JSON.parse(localStorage.getItem('stagerig_met')));
+  app.savedOpen = Boolean(localStorage.getItem('stagerig_saved'));
+  app.alone = Boolean(sessionStorage.getItem('stagerig_alone'));
 } catch (e) {}
 
 function uiPref(key, fallback) {
@@ -974,8 +1033,8 @@ function notify(msg) {
   var el = document.getElementById('toast');
   el.textContent = msg;
   // Above all rows at the bottom, so Go, Stop and the saved sounds keep their names.
-  var row = Array.prototype.filter.call(document.querySelectorAll('.strip-row,.step-footer,.mix-foot,#dock,#takeBar'), function(n) {
-    return n.offsetWidth > n.offsetHeight;  // Not the Mixer's column sideways, and nothing hidden.
+  var row = Array.prototype.filter.call(document.querySelectorAll('.saved,.step-footer,#recPanel,#nextLine,#dock,#takeBar'), function(n) {
+    return n.offsetWidth > n.offsetHeight;  // Not the column sideways, and nothing hidden.
   })[0];
   el.style.bottom = row ? innerHeight - row.getBoundingClientRect().top + 8 + 'px' : '';
   el.classList.add('show');
@@ -1055,7 +1114,7 @@ function perform(intent) {
   // The live stream brings the change. Without it the answer has to carry the whole state.
   var body = JSON.stringify(app.sseOk ? intent : Object.assign({full: true}, intent));
   function send() { return request('/api/perform', {method: 'POST', headers: headers, body: body}); }
-  return send().catch(function(e) {
+  var done = send().catch(function(e) {
     // The answer got lost. The PC knows the key, so it may be asked again. A take that was stopped meanwhile stays stopped.
     if (!headers['Idempotency-Key'] || TAKES.test(intent.type) && app.lastTap !== intent) throw e;
     return send();
@@ -1071,6 +1130,11 @@ function perform(intent) {
   }).catch(function() {
     notify(unanswered(tapped));
   });
+  if (TAKES.test(intent.type)) {
+    app.asked = done;
+    done.then(function(did) { if (!did) app.tapped = ''; });  // It did nothing, so the next tap is a first one again.
+  }
+  return done;
 }
 
 function bindTap(el, fn) {
@@ -1099,8 +1163,8 @@ function renderRail() {
 }
 
 // Tempo, key, settings and Panic always stand in one row. When a large text leaves no room for that, the word beside the
-// tempo goes first, then Panic shows its sign instead of its word, then full screen stands beside the tabs. On a phone held
-// sideways the tabs share that row, and the last step is less air.
+// tempo goes first, then Panic shows its sign instead of its word, then full screen stands beside the tabs and "Transpose" has
+// two lines. On a phone held sideways the tabs share that row, and the last step is less air.
 function fitRail() {
   var rail = document.querySelector('.rail'), steps = ['tight', 'tighter', 'tightest'];
   steps.forEach(function(step) { rail.classList.remove(step); });
@@ -1119,7 +1183,7 @@ function showStep(el, id, value, label) {
   var text = asking ? 'Reset?' : known ? signed(value).replace('-', '−') : '–';
   if (el.dataset.text === text) return;
   el.dataset.text = text;
-  el.innerHTML = text + '<small>' + label + '</small>';
+  el.innerHTML = text + '<small>' + label.replace('Trans', 'Trans<wbr>') + '</small>';
   el.setAttribute('aria-label', label + ' ' + text + (value && !asking ? ', tap twice to reset' : ''));
 }
 function askReset(id, value, intent) {
@@ -1171,8 +1235,47 @@ function stepper(el, id, label, intent) {
   };
   return el;
 }
-stepper($('keyStep'), 'key', 'Key', { type: 'transpose' });
+stepper($('keyStep'), 'key', 'Transpose', { type: 'transpose' });
 ['keyDown', 'keyValue', 'keyUp'].forEach(function(id, i) { $('keyStep').children[i].id = id; });
+
+function waitForLive(ws) {
+  ws.innerHTML =
+    '<div class="empty-state">' +
+    '<h2>Waiting for Ableton Live</h2>' +
+    '<p>Open Ableton Live on the PC. Everything appears here by itself. The first time, choose AbletonOSC under Control Surface in Live’s MIDI settings.</p>' +
+    '<div class="btn-row">' +
+    '<button class="cta primary" type="button" id="retrySync">Sync Live</button>' +
+    (localPC ? '<a class="cta" href="/connect">Pair phones</a>' : '') +
+    '</div></div>';
+  ws.querySelector('#retrySync').onclick = function() { perform({ type: 'sync' }); };
+  if (localPC) ws.firstChild.insertBefore(phoneCode(), ws.querySelector('h2'));
+}
+// The window on the PC shows either this page or the codes. Without Live there is nothing to play, so the code that the next phone needs
+// stands here. It is always the same picture, which doesn’t blink while somebody scans it.
+function phoneCode() {
+  var box = app.codeBox;
+  if (!box) {
+    box = app.codeBox = document.createElement('figure');
+    box.id = 'phoneCode';
+    box.hidden = true;
+    box.innerHTML = '<img alt="Code for your phone"><figcaption></figcaption>';
+  }
+  if (!app.codeSoon) app.codeSoon = setTimeout(lookForCode, 0);
+  return box;
+}
+function lookForCode() {
+  var box = app.codeBox, there = box.isConnected;
+  app.codeSoon = there && setTimeout(lookForCode, 2000);
+  if (!there) box.hidden = true;  // Live is here, or another tab.
+  else if (!document.hidden) fetch('/api/network').then(function(r) { return r.json(); }).then(function(net) {
+    var code = net.link !== 'blocked' && net.code;
+    box.hidden = !code;
+    if (!code) return;
+    var src = '/api/qr.svg?role=' + code[0] + '&text=' + encodeURIComponent(code[1]);
+    if (box.firstChild.getAttribute('src') !== src) box.firstChild.src = src;
+    box.lastChild.textContent = 'Scan with your phone' + (code[0] === 'wifi' ? ' and tap Join' : '');
+  }).catch(function() {});
+}
 
 function renderPerform(ws) {
   if (app.linkDown) {
@@ -1180,15 +1283,7 @@ function renderPerform(ws) {
     return;
   }
   if (!app.state.connected) {
-    ws.innerHTML =
-      '<div class="empty-state">' +
-      '<h2>Waiting for Ableton Live</h2>' +
-      '<p>Open Ableton Live on the PC. Your pads appear by themselves. The first time, choose AbletonOSC under Control Surface in Live’s MIDI settings.</p>' +
-      '<div class="btn-row">' +
-      '<button class="cta primary" type="button" id="retrySync">Sync Live</button>' +
-      (localPC ? '<a class="cta" href="/connect">Pair phones</a>' : '') +
-      '</div></div>';
-    ws.querySelector('#retrySync').onclick = function() { perform({ type: 'sync' }); };
+    waitForLive(ws);
     return;
   }
 
@@ -1281,53 +1376,15 @@ function renderPerform(ws) {
   }
   ws.appendChild(grid);
 
-  // The first time, one line says what the pads do. It is gone after the first tap.
-  if (!app.met.stage && !app.editMode) {
-    var tip = document.createElement('div');
-    tip.className = 'plan-line tip';
-    tip.textContent = 'Tap a sound to play it on your keyboard.';
-    ws.appendChild(tip);
-  }
-
-  var stripRow = document.createElement('div');
-  stripRow.className = 'strip-row';
-  stripRow.innerHTML = '<button id="layerBtn" class="mode-btn' + (app.layerMode ? ' layer-on' : '') + '" type="button" aria-pressed="' + app.layerMode + '">Layer</button>' +
-    '<button id="queueBtn" class="mode-btn" type="button" aria-pressed="' + app.queueMode + '">Queue</button>';
-  stripRow.children[0].onclick = function() {
-    haptic(12);
-    app.layerMode = !app.layerMode;
-    render();
-    notify(app.layerMode ? 'Each tap now adds a sound or turns it off.' : 'One sound per keyboard.');
-  };
-  stripRow.children[1].onclick = function() {
-    haptic(12);
-    app.queueMode = !app.queueMode;
-    app.queued = null;
-    if (app.queueMode) { app.editMode = false; notify('Choose the next sound, then tap Go.'); }
-    render();
-  };
-  var strip = document.createElement('div');
-  strip.className = 'scene-strip';
-  stripRow.appendChild(strip);
-  if (app.editMode) {
-    var done = document.createElement('button');
-    done.className='scene-btn add';
-    done.textContent='Finish editing';
-    done.onclick=function(){ setEdit(false); };
-    strip.appendChild(done);
-  }
-
-  var addWrap = document.createElement('div');
-  addWrap.className = 'scene-item';
-  var addBtn = document.createElement('button');
-  addBtn.type = 'button';
-  addBtn.className = 'scene-btn add';
-  addBtn.innerHTML = '+ Save<span class="rest"> these sounds</span>';
-  addBtn.setAttribute('aria-label', 'Save these sounds');
-  addBtn.onclick = function() { openSaveSceneDialog(); };
-  addWrap.appendChild(addBtn);
-
-  var combos = app.state.combos || [];
+  // The sounds that the player has saved open above the line, and the phone remembers it. Closed, the pads have the room.
+  if (!app.savedOpen && !app.editMode) return;
+  var combos = app.state.combos || [], strip = document.createElement('div'), first = document.createElement('button');
+  strip.className = 'scene-strip saved';
+  first.type = 'button';
+  first.className = 'scene-btn add';
+  first.textContent = app.editMode ? 'Finish editing' : 'Save these sounds';
+  first.onclick = app.editMode ? function() { setEdit(false); } : openSaveSceneDialog;
+  strip.appendChild(first);
   for (var ci = 0; ci < combos.length; ci++) {
     (function(c) {
       var item = document.createElement('div');
@@ -1347,23 +1404,66 @@ function renderPerform(ws) {
       strip.appendChild(item);
     })(combos[ci]);
   }
-  strip.appendChild(addWrap);  // What is recalled on stage comes first.
-  if (app.queued) {
-    var pending = document.createElement('div');
-    pending.className = 'step-footer';
-    pending.innerHTML = '<button class="step-btn" id="drop">Cancel</button><button class="step-btn primary" id="go">Go  /  ' + escAttr(app.queued.label) + '</button>';
-    pending.querySelector('#drop').onclick = function() { app.queued = null; render(); };
-    pending.querySelector('#go').onclick = fireQueued;
-    ws.appendChild(pending);
-  } else ws.appendChild(stripRow);
+  ws.appendChild(strip);
 }
 
-// Hints for the first time, each shown until the player has done it once.
+// The line at the bottom: six even cells, and Play has the same place in every tab. This runs with every tick of the clock, so
+// it writes only what changed.
+function updateBar(slim, idle, alone, chart) {
+  var s = app.state, stage = slim && app.tab === 'perform', mix = slim && app.tab === 'mix', song = slim && app.tab === 'song';
+  var auto = s.automation, together = Object.keys(app.picked).length;
+  function show(ids, there) { ids.split(' ').forEach(function(id) { if ($(id).hidden === Boolean(there)) $(id).hidden = !there; }); }
+  show('layerBtn', stage && (alone || !app.queued));
+  show('queueBtn saveBtn', stage && !alone && !app.queued);
+  show('drop go', stage && app.queued);
+  if (app.queued && $('go').lastChild.lastChild.textContent !== app.queued.label) $('go').lastChild.lastChild.textContent = app.queued.label;
+  setName('layerBtn', 'aria-pressed', String(app.layerMode));
+  setName('queueBtn', 'aria-pressed', String(app.queueMode));
+  setName('saveBtn', 'aria-expanded', String(Boolean(app.savedOpen || app.editMode)));
+  ['undo', 'redo'].forEach(function(kind) {
+    var button = kind + 'Live', step = s[kind], word = kind === 'undo' ? 'Undo' : 'Redo';
+    show(button, mix && step);
+    $(button).disabled = !step || !step.on || Boolean(s.recording);
+    setName(button, 'aria-label', word + (step && step.on && s.recording ? ', stop the recording first' : step && step.on && step.text ? ' ' + step.text : ''));
+  });
+  // While faders move together, letting them go stands where Reset is.
+  show('resetMix', mix && !together);
+  show('apart', mix && together);
+  setName('apart', 'aria-label', 'Done, ' + (together > 1 ? together + ' faders move together' : 'tap other names too'));
+  show('autoWrite reenable', mix && auto);
+  setName('autoWrite', 'aria-pressed', String(Boolean(auto && auto.auto)));
+  $('reenable').disabled = !auto || !auto.overridden;
+  // The list of songs has the one that is on in Live, and the page of a song what a player needs beside Play.
+  show('nowSong', song && !chart);
+  setText('nowName', Song.live() || 'Live set');
+  $('nowSong').disabled = !Song.live();
+  show('repeat click tBalance', song && chart);
+  setName('repeat', 'aria-pressed', String(Song.loops()));
+  setName('repeat', 'aria-label', Song.loops() && !Clock.playing() ? 'Loop ' + Song.loopText() : 'Loop');
+  $('repeat').disabled = !Song.canLoop();
+  setName('tBalance', 'aria-expanded', String(Song.shows('balance')));
+  // A take has its own bar with Stop.
+  show('play', !alone && (idle || !slim));
+  show('record', !alone && !mix && (idle || !slim));
+  show('camBtn', !alone && (stage || song) && idle);
+}
+// What stands in the line now was something else a moment ago, and a second tap was not meant for it.
+function justChanged() { return Date.now() - (app.barSince || 0) < 400; }
+
+// One sentence for the first time, at the place where it helps.
+function hints() {
+  if (app.tab === 'perform' && !app.met.stage && !app.hinted && !app.editMode && document.querySelector('.pad')) {
+    app.hinted = true;
+    notify('Tap a sound to play it.');
+  }
+  if (app.tab === 'mix' && !app.met.together && Object.keys(app.faders).length > 1) {
+    notify(TOGETHER);
+    met('together');
+  }
+}
 function met(what) {
   if (app.met[what]) return;
   app.met[what] = true;
-  var tip = document.querySelector('.tip');
-  if (tip) tip.parentNode.removeChild(tip);
   try { localStorage.setItem('stagerig_met', JSON.stringify(app.met)); } catch (e) {}
 }
 
@@ -1520,6 +1620,99 @@ function updateLevels() {
 // does with several selected tracks. A track keeps its distance to the others also where the scale ends, so a fade to the bottom
 // and back brings the balance back. One that was silent has no distance: it stays silent, and moves nobody when it comes up.
 var HOLD = 450;
+
+// What has waited for the last finger comes now.
+function handsFree() {
+  if (app.dragging) return;
+  showNotice(app.state);
+  if (app.redraw) render(); else renderRail();
+}
+
+// Hold a thing and it is in hand: taken along it finds a new place, and let go where it was it shows what can be done with it.
+// Nothing is drawn again under a finger, see Sortable.dragged. free() comes after every finger, so that it can be done then.
+function inHand(box, options) {
+  var held = false, landed = null, went = false, left = -400;
+  box.addEventListener('touchmove', function(e) { if (held && e.cancelable) e.preventDefault(); }, {passive:false});  // Else the page scrolls away under it.
+  // The click of the finger that lets go is no tap on what it held.
+  box.addEventListener('click', function(e) {
+    if (held || performance.now() - left < 400) { left = -400; e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  // The other mouse button does the same, and so does the menu key. A long touch sends this too, but there the finger decides.
+  box.addEventListener('contextmenu', function(e) {
+    var item = e.target.closest(options.item);
+    if (!item) return;
+    e.preventDefault();
+    if (!Sortable.dragged) options.open(item);
+  });
+  return Sortable.create(box, {
+    draggable:options.item, handle:options.handle, delay:HOLD, touchStartThreshold:9, fallbackTolerance:9, forceFallback:true,
+    animation:matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150, chosenClass:'inhand', ghostClass:'gap', fallbackClass:'flies',
+    onChoose:function() { held = true; went = false; app.dragging++; haptic(15); },
+    onStart:function() { went = true; },
+    onEnd:function(e) { landed = e; },
+    onUnchoose:function(e) {
+      var open = held && !went;
+      if (held) { app.dragging--; left = performance.now(); }
+      held = false;
+      setTimeout(function() {  // Sortable itself lets go first.
+        var at = landed;
+        landed = null;
+        if (at) options.moved(at.item, at.newDraggableIndex); else if (open) options.open(e.item);
+        options.free();
+        handsFree();
+      }, 0);
+    }
+  });
+}
+// Hold something that stays where it is. held(el) comes while the finger is still down, over(x) goes along with it and done()
+// comes when it leaves. The click of that finger is no tap. The other mouse button and the menu key do the same.
+var letGo = null;
+document.addEventListener('click', function(e) {
+  if (!letGo || performance.now() - letGo.at > 400 || Math.abs(e.clientX - letGo.x) > 12 || Math.abs(e.clientY - letGo.y) > 12) return;
+  letGo = null;
+  e.stopPropagation(); e.preventDefault();
+}, true);
+function onHold(box, item, held, over, done) {
+  var at = null;
+  function end(e) {
+    if (!at || e.pointerId !== at.id) return;
+    var on = at.on;
+    clearTimeout(at.timer);
+    at = null;
+    if (!on) return;
+    letGo = {at:performance.now(), x:e.clientX, y:e.clientY};
+    app.dragging--;
+    if (done) done();
+    handsFree();
+  }
+  box.addEventListener('pointerdown', function(e) {
+    var el = e.target.closest(item), mine;
+    if (at || e.button || !el || el.disabled) return;
+    mine = at = {id:e.pointerId, x:e.clientX, y:e.clientY, on:false, timer:setTimeout(function() {
+      mine.on = true;
+      app.dragging++;
+      try { box.setPointerCapture(mine.id); } catch (err) {}  // It may have left already.
+      haptic(15);
+      held(el);
+    }, HOLD)};
+  });
+  box.addEventListener('pointermove', function(e) {
+    if (!at || e.pointerId !== at.id) return;
+    if (at.on) { if (over) over(e.clientX); }
+    else if (Math.abs(e.clientX - at.x) > 9 || Math.abs(e.clientY - at.y) > 9) end(e);
+  });
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('touchmove', function(e) { if (at && at.on && e.cancelable) e.preventDefault(); }, {passive:false});  // Else the page scrolls.
+  box.addEventListener('contextmenu', function(e) {
+    var el = e.target.closest(item);
+    if (!el) return;
+    e.preventDefault();  // A long touch sends this too, but there the finger decides.
+    if (at || el.disabled) return;
+    held(el);
+    if (done) done();
+  });
+}
 function volumeAt(v) {
   var table = app.state.scale && app.state.scale.volume;
   return table ? dbAt(v, table) : v <= 0 ? -Infinity : v < .4 ? 130 * v - 70 : 40 * v - 34;  // Without it the low part is a guess.
@@ -1555,7 +1748,11 @@ function pick(ids) {
   if (app.dragging) return;  // Nothing comes or goes under a finger.
   ids.forEach(function(id) { if (app.picked[id]) delete app.picked[id]; else app.picked[id] = {}; });
   haptic(20);
-  Array.prototype.forEach.call($('workspace').querySelectorAll('.ch-pick,.mix-foot'), function(e) { e.sync(); });
+  Array.prototype.forEach.call($('workspace').querySelectorAll('.ch-pick'), function(e) { e.sync(); });
+  var many = Object.keys(app.picked).length;
+  if (!many) app.barSince = Date.now();
+  else notify(many > 1 ? many + ' faders move together.' : 'Tap other names too.');
+  updateTake();
 }
 function pickButton(t) {
   var id = chId(t), button = document.createElement('button'), timer = 0, x, y, done = false;
@@ -1817,9 +2014,7 @@ function bindSlider(el, key, min, max, read, draw, intent, vertical) {
     app.dragging--;
     el.classList.remove('held');
     if (caught) settle();
-    if (app.dragging) return;
-    showNotice(app.state);  // What has waited for the finger comes now.
-    if (app.redraw) render(); else renderRail();
+    handsFree();
   };
   el.onpointerup = el.onpointercancel = el.onlostpointercapture = function(e) {
     if (e.pointerId !== active) return;
@@ -1930,7 +2125,7 @@ function channelMore(t) {
   if (t.removable) {
     var del = deleteButton('ch-btn ch-del', 'track ' + id, t.name, function() {
       perform(trackIntent(findTrack(id) || t, {type:'deleteTrack', name:t.raw_name})).then(function(ok) {
-        if (ok) setText('newsSay', t.name + ' deleted.' + (app.state.undo ? ' Undo brings it back.' : ''));
+        if (ok) notify(t.name + ' deleted.' + (app.state.undo ? ' Undo brings it back.' : ''));
       });
     }, 'Delete track');
     del.setAttribute('data-live', '');
@@ -1947,60 +2142,6 @@ function channelMore(t) {
   }
   return box;
 }
-// Undo, Redo and Auto Write are always there where Live can do them. Re-enable automation comes only when there is something to
-// do, in a place of its own, so nothing moves for it. It comes while a finger still holds the fader that stopped the automation.
-// Above them stands which faders move together, while some do.
-function mixerRow() {
-  var row = document.createElement('div');
-  row.className = 'mix-foot';
-  row.setAttribute('data-live', '');
-  row.innerHTML = '<button type="button" id="apart">Done<small></small></button>' +
-    '<button type="button" id="undoLive">Undo<small></small></button><button type="button" id="redoLive">Redo<small></small></button>' +
-    '<button type="button" id="autoWrite" aria-label="Auto Write">Auto Write<small></small></button>' +
-    '<button type="button" id="reenable">Re-enable automation</button>';
-  var apart = row.querySelector('#apart');
-  apart.onclick = function() { pick(Object.keys(app.picked)); };
-  function cell(id, tap) {
-    var button = row.querySelector('#' + id);
-    bindTap(button, function() { haptic(10); perform(tap()); });
-    return button;
-  }
-  var auto = cell('autoWrite', function() {
-    var on = auto.getAttribute('aria-pressed') !== 'true';
-    if (on && !app.met.auto) notify('While Live records, your moves are written into the song.');
-    if (on) met('auto');
-    return {type:'autoWrite', on:on};
-  });
-  var again = cell('reenable', function() { return {type:'reenableAutomation'}; });
-  // Live's own Undo and Redo. What it is stands there only where somebody knows it. The number says which text was tapped.
-  var steps = ['undo', 'redo'].map(function(kind) {
-    var button = cell(kind + 'Live', function() {
-      Object.keys(app.moves).forEach(function(key) { app.moves[key].until = 0; });  // The faders follow Live at once.
-      return {type:kind + 'Live', id:app.state[kind] && app.state[kind].id};
-    });
-    return function() {
-      var step = app.state[kind], stop = app.state.recording && kind === 'undo' ? 'Stop the recording first' : '';
-      button.hidden = !step;
-      button.disabled = !step || !step.on || Boolean(app.state.recording);
-      button.lastChild.textContent = step && step.on ? app.state.recording ? stop : step.text : '';
-    };
-  });
-  row.sync = function() {
-    var automation = app.state.automation, together = Object.keys(app.picked).length;
-    apart.hidden = !together;
-    apart.lastChild.textContent = together > 1 ? together + ' faders move together' : 'Tap other names too';
-    again.className = automation && automation.overridden ? '' : 'free';
-    again.hidden = !automation;
-    row.hidden = !together && !automation && !app.state.undo;
-    auto.hidden = !automation;
-    auto.setAttribute('aria-pressed', String(Boolean(automation && automation.auto)));
-    auto.lastChild.textContent = automation && automation.auto ? 'On' : 'Off';
-    steps.forEach(function(show) { show(); });
-  };
-  row.sync();
-  return row;
-}
-
 function renderMixer(ws) {
   var tracks = mixerTracks();
   if (!tracks.length && app.state.connected) {
@@ -2008,7 +2149,7 @@ function renderMixer(ws) {
     return;
   }
   if (!tracks.length) {
-    ws.innerHTML = '<div class="empty-state"><h2>Waiting for Ableton Live</h2><p>Open it on the PC. Your channels appear by themselves.</p></div>';
+    waitForLive(ws);
     return;
   }
 
@@ -2095,16 +2236,8 @@ function renderMixer(ws) {
       channels.appendChild(ch);
     })(tracks[ti]);
   }
-  var page = document.createElement('div');
-  page.className = 'mixer-page';
-  page.appendChild(channels);
   Object.keys(app.picked).forEach(function(id) { if (!app.faders[id]) delete app.picked[id]; });  // Its track is gone.
-  page.appendChild(mixerRow());
-  ws.appendChild(page);
-  if (!app.met.together && Object.keys(app.faders).length > 1) {
-    notify(TOGETHER);
-    met('together');
-  }
+  ws.appendChild(channels);
   longNames();
 }
 
@@ -2471,6 +2604,7 @@ function fireQueued() {
   if (!app.queued || !app.state.connected) return;
   var patch = app.queued;
   app.queued = null;
+  app.barSince = Date.now();
   haptic(18);
   render();
   perform(patch);
@@ -2943,15 +3077,18 @@ var Cover = {
   },
   // The phone knows the moves of every edit, so a tap shows it at once. The PC makes the finished video meanwhile.
   pick: function(style) {
-    var c = this.now(), video = $('coverVideo'), mixes = this.made ? this.made.plans[style].length : 1;
+    var c = this.now(), mixes = this.made ? this.made.plans[style].length : 1;
     if (!c || style === this.style && mixes < 2) return;
     if (style === this.style) this.mix = (this.mix + 1) % mixes;
     this.style = style;
     this.tell({type:'coverStyle', style:style, mix:this.mix});
     if (!this.made || this.finished) return;
     this.arrange();
-    video.currentTime = this.from;
-    if (video.paused) this.play();
+    this.again();
+  },
+  again: function() {
+    $('coverVideo').currentTime = this.from;
+    if ($('coverVideo').paused) this.play();
   },
   tune: function(sound) {
     if (!this.now() || sound === this.sound) return;
@@ -3121,7 +3258,10 @@ document.querySelectorAll('#coverView video').forEach(function(video) {
 });
 // A phone that is turned tells its new size before the page has it.
 if (window.ResizeObserver) new ResizeObserver(function() { if (!$('cover').hidden) Cover.fit(); }).observe($('coverView').parentNode);
-$('coverPlay').onclick = function() { Cover.play(); };
+$('coverPlay').onclick = function() {
+  var count = taps('video');
+  if (count < 3) Cover[count === 1 ? 'play' : 'again']();
+};
 $('coverPlace').oninput = function() { if (Cover.plan) $('coverVideo').currentTime = Cover.from + Number(this.value); };
 ['tabPerform', 'tabMix', 'tabSong'].forEach(function(id) {
   $(id).addEventListener('click', function() { Cover.close(); });
@@ -3254,6 +3394,22 @@ $('dialog').addEventListener('submit', function(e) {
   Takes.tap('rename', Takes.more);
 });
 
+// How many quick taps in a row this one is on the same thing. The first one has done its work already, so nothing ever waits
+// for a second one.
+function taps(on) {
+  var now = Date.now();
+  app.taps = app.tapped === on && now - app.tappedAt < 400 ? app.taps + 1 : 1;
+  app.tapped = on;
+  app.tappedAt = now;
+  return app.taps;
+}
+
+// Play tapped twice. The first tap may have stopped what played, and the PC has to hear of that first.
+function fromStart(more) {
+  haptic(16);
+  app.asked.then(function(done) { if (done) perform(Object.assign({type:'play', from:'start'}, more)); });
+}
+
 // The second tap of a double tap must not hit what Stop or Play has just become.
 function justTurned() {
   var playing = Clock.playing();
@@ -3261,7 +3417,7 @@ function justTurned() {
   return Date.now() - app.playSince < 400;
 }
 
-// The take bar, and the bottom row of Stage and Songs with the recording options.
+// The take bar, and the line at the bottom with the settings of Record above it.
 function updateTake() {
   var s = app.state, phase = takePhase(), idle = phase === 'idle', song = app.tab === 'song';
   var chart = song && Song.onChart(), playing = Clock.playing();
@@ -3272,24 +3428,28 @@ function updateTake() {
   // Stop turns into Play, or its row goes. For a moment a second tap does nothing, and nothing takes its place.
   var turned = justTurned();
   if (turned) updateLevels();  // Delete track is off while Live plays.
-  // While a take runs, its bar has the controls. The Mixer and the preview have only Stop, while something plays, and Stage without Live too.
-  var stage = app.tab === 'perform', full = $('cover').hidden && (stage ? s.connected && !app.linkDown : app.tab !== 'mix');
-  setRow('dock', (full || playing || turned) && idle);
-  var tip = document.querySelector('.plan-line.tip');
-  if (tip) tip.hidden = !idle;
-  $('dock').classList.toggle('stop-only', !full);
-  // One line: what stands in the way, or with the options open what Record will do.
-  var wrong = full || s.storage_error || app.tab === 'mix' && app.linkDown ? problem() : '', options = full && !stage && app.recordOpen;
-  setRow('planLine', idle && (wrong || options));
+  // The preview has only Stop, while something plays, and so have Stage and the Mixer without Live. Songs can be read without it.
+  var stage = app.tab === 'perform', slim = $('cover').hidden && (song || Boolean(s.connected) && !app.linkDown);
+  document.querySelector('.shell').classList.toggle('slim', slim);
+  app.pads = slim && stage && Boolean((s.buses || []).length);
+  var alone = app.pads && app.alone && !app.editMode;
+  if (app.stood !== app.pads + ' ' + alone) { app.stood = app.pads + ' ' + alone; showAlone(alone); }
+  // While a take runs, its bar has the controls, so the list has nothing here.
+  setRow('dock', alone ? app.queued : slim ? !song || chart || idle : (playing || turned) && idle);
+  $('dock').classList.toggle('stop-only', !slim);
+  $('dock').classList.toggle('playing', playing);
+  updateBar(slim, idle, alone, chart);
+  // One line: what stands in the way, or with the settings open what Record will do.
+  var wrong = slim || s.storage_error || app.tab === 'mix' && app.linkDown ? problem() : '', options = slim && !alone && app.tab !== 'mix' && app.recordOpen;
+  setRow('planLine', idle && (wrong || options) && (!alone || s.storage_error));
   videoLine(phase, song, wrong || options);
   $('planLine').classList.toggle('problem', Boolean(wrong));
   $('recPanel').hidden = !options || !idle;
-  $('camBtn').hidden = !stage;
-  $('options').hidden = stage;
   // Its state stands on the button, so on Stage no line comes and goes for it.
   var camera = s.camera, look = !camera ? 'Off' : camera.ready ? 'Ready ' + (camera.format || '').replace(/ /g, '\u00a0') : camera.here === false ? 'Connect' : 'Check';
-  setText('camWhat', look.trim());
-  $('camWhat').classList.toggle('wrong', Boolean(camera) && !camera.ready);
+  setText('camWhat', !camera ? 'Camera' : camera.ready ? 'Ready' : look);
+  setName('camBtn', 'aria-label', 'Camera ' + look.trim());
+  $('camBtn').classList.toggle('wrong', Boolean(camera) && !camera.ready);
   var its = Boolean(wrong) && Boolean(camera) && wrong === camera.text;
   setText('planAct', look);
   $('planAct').hidden = !its;
@@ -3313,14 +3473,17 @@ function updateTake() {
   if (playing && !own) what = 'stop first';
   setText('recordWhat', what);
   $('recordWhat').hidden = !what;
-  setText('playText', playing || !full ? 'Stop' : part ? 'Play once' : 'Play');
+  setText('playText', playing || !slim ? 'Stop' : 'Play');
   setText('playWhat', part && (own || !playing) ? Song.partText().split(',')[0] : Song.title() || 'Live set');
-  $('toStart').disabled = $('metro').disabled = off;
+  setName('play', 'aria-label', $('playText').textContent + ' ' + $('playWhat').textContent);
+  setName('record', 'aria-label', 'Record' + (what ? ', ' + what : ''));
+  setText('songNow', Song.live());
+  $('songNow').hidden = !Song.live();
+  $('toStart').disabled = $('metro').disabled = $('click').disabled = off;
   setText('toStart', Song.asks('start') ? 'Restart?' : 'Back to start');
-  $('play').disabled = off && !(playing && app.takeBusy !== 'stop');
-  $('metro').setAttribute('aria-pressed', String(Boolean(s.metronome)));
-  $('options').setAttribute('aria-expanded', String(Boolean(app.recordOpen)));
-  setText('options', app.recordOpen ? 'Close' : 'Record settings');
+  $('play').disabled = off && !/^(play|stop)$/.test(app.takeBusy) && !playing;  // Its second tap comes before the answer to the first one.
+  setName('metro', 'aria-pressed', String(Boolean(s.metronome)));
+  setName('click', 'aria-pressed', String(Boolean(s.metronome)));
   $('from').value = takePrefs.from;
   $('from').parentNode.hidden = Boolean(Song.part());  // The part says where it starts.
   $('bars').value = takePrefs.bars;
@@ -3363,12 +3526,61 @@ document.addEventListener('touchend', function(e) {
   });
 }, {capture:true, passive:false});
 
-$('options').onclick = function() {
-  var open = !app.recordOpen;
+$('layerBtn').onclick = function() {
+  if (justChanged()) return;
+  haptic(12);
+  app.layerMode = !app.layerMode;
+  render();
+  notify(app.layerMode ? 'Each tap now adds a sound or turns it off.' : 'One sound per keyboard.');
+};
+$('queueBtn').onclick = function() {
+  if (justChanged()) return;
+  haptic(12);
+  app.queueMode = !app.queueMode;
+  app.queued = null;
+  if (app.queueMode) { app.editMode = false; notify('Choose the next sound, then tap Go.'); }
+  render();
+};
+$('saveBtn').onclick = function() {
+  if (justChanged() || app.editMode) return;
+  app.savedOpen = !app.savedOpen;
+  try { localStorage.setItem('stagerig_saved', app.savedOpen ? '1' : ''); } catch (e) {}
+  haptic(8);
+  render();
+};
+$('drop').onclick = function() { app.queued = null; app.barSince = Date.now(); render(); };
+$('go').onclick = fireQueued;
+$('apart').onclick = function() { pick(Object.keys(app.picked)); };
+$('autoWrite').onclick = function() {
+  var on = !(app.state.automation && app.state.automation.auto);
+  haptic(10);
+  if (on && !app.met.auto) notify('While Live records, your moves are written into the song.');
+  if (on) met('auto');
+  perform({type:'autoWrite', on:on});
+};
+$('reenable').onclick = function() { haptic(10); perform({type:'reenableAutomation'}); };
+// Live's own Undo and Redo. The number says which step the player saw.
+['undo', 'redo'].forEach(function(kind) {
+  $(kind + 'Live').onclick = function() {
+    var step = app.state[kind];
+    haptic(10);
+    Object.keys(app.moves).forEach(function(key) { app.moves[key].until = 0; });  // The faders follow Live at once.
+    if (step && step.text) notify((kind === 'undo' ? 'Undo: ' : 'Redo: ') + step.text);
+    perform({type:kind + 'Live', id:step && step.id});
+  };
+});
+
+// How a take starts and what it films. Hold Record for it. Songs has a button for it too.
+function recordSettings(open) {
   if (open && app.tab === 'song') Song.close();
   app.recordOpen = open;
   updateTake();
-};
+}
+onHold($('dock'), '#record', function() { recordSettings(!app.recordOpen); });
+$('recClose').onclick = function() { recordSettings(false); if (app.keys) $('record').focus({preventScroll:true}); };
+$('nowSong').onclick = function() { app.barSince = Date.now(); Song.show(); };
+$('repeat').onclick = function() { if (!justChanged()) { haptic(10); Song.loop(); } };
+$('tBalance').onclick = function() { if (!justChanged()) Song.open('balance'); };
 // Any other tap while Record waits for Live to stop takes the recording back: Stop, Play, another tab or Panic.
 document.addEventListener('click', function() { clearInterval(app.recordNext); }, true);
 $('record').onclick = function() {
@@ -3385,9 +3597,15 @@ $('record').onclick = function() {
   } else if (Song.onChart() && Song.other()) Song.openThen(go); else go();
 };
 $('play').onclick = function() {
+  var count = taps('play');
+  if (count === 2) app.again();
+  if (count > 1) return;
+  // What begins anew with a second tap is what this one starts or stops.
+  app.again = app.tab === 'song' && Song.again() || fromStart;
+  app.asked = Promise.resolve(true);
   if (justTurned()) return;
-  if (app.tab === 'song' && Song.onChart() && !Clock.playing() && Song.part()) Song.preview(false);
-  else if (app.tab === 'song' && Song.onChart() && Song.other() && !Clock.playing()) Song.play();
+  if (app.tab === 'song' && !Clock.playing() && Song.loops()) Song.preview();
+  else if (app.tab === 'song' && Song.onChart() && Song.other() && !Clock.playing()) app.asked = Song.play();
   else takeCommand(Clock.playing() ? 'stop' : 'play');
 };
 $('toStart').onclick = function() {
@@ -3396,6 +3614,7 @@ $('toStart').onclick = function() {
   setTimeout(updateTake, 2550);  // The question ends by itself.
 };
 $('metro').onclick = function() { perform({type:'metronome', on:!app.state.metronome}); };
+$('click').onclick = function() { if (!justChanged()) { haptic(10); $('metro').onclick(); } };
 $('from').onchange = function() { setTakePref('from', this.value); };
 $('bars').onchange = function() { setTakePref('bars', Number(this.value)); };
 $('clapper').onchange = function() { setTakePref('clapper', this.checked); };
@@ -3579,7 +3798,7 @@ function render() {
   app.redraw = app.dragging > 0;
   if (app.redraw) return;
   var ws = document.getElementById('workspace');
-  if (app.renderedTab !== app.tab) app.mainUntil = 0;  // Main is locked again on the next visit.
+  if (app.renderedTab !== app.tab) { app.mainUntil = 0; app.recordOpen = false; }  // Main is locked again on the next visit.
   if (app.tab === 'song' && $('songForm')) { Song.balance(); updateLevels(); return updateTake(); }  // Keeps what is typed.
   var SCROLLS = '.buses,.channels,.ch-list,.cue-list,.scene-strip,.song-list,.part-grid', offsets = {};
   function place(n) { return n.classList[0] + (n.dataset.id || ''); }
@@ -3605,6 +3824,7 @@ function render() {
   app.renderedTab=app.tab;
   Meters.look();
   updateTake();  // Every tab has its own bottom row.
+  hints();
 }
 
 $('tabSong').onclick = function() { haptic(8); app.tab = 'song'; render(); };
@@ -3681,20 +3901,50 @@ document.getElementById('cfgBtn').onclick = function() { haptic(10); openSetting
 function isFull() { return Boolean(document.fullscreenElement || document.webkitFullscreenElement); }
 // From the Home Screen the page has the whole screen already.
 function showFull() {
-  var full = isFull();
-  $('fsBtn').setAttribute('aria-pressed', String(full));
-  $('fsBtn').hidden = Boolean(navigator.standalone) || !full && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  var full = isFull(), alone = document.querySelector('.shell').classList.contains('alone');
+  setName('fsBtn', 'aria-label', alone ? 'Exit full screen' : 'Full screen');
+  if (alone) $('fsBtn').removeAttribute('aria-pressed');
+  else $('fsBtn').setAttribute('aria-pressed', String(full));
+  $('fsBtn').hidden = !app.pads && (Boolean(navigator.standalone) || !full && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
 }
-document.addEventListener('fullscreenchange', showFull);
-document.addEventListener('webkitfullscreenchange', showFull);
+// Stage has a full screen of its own: the sounds, Transpose, Octave, Layer and Panic. The page makes it by itself, so it is there
+// on every phone, and where the browser can give the whole screen, it does. A reload keeps it.
+function setAlone(on) {
+  app.alone = on;
+  try { sessionStorage.setItem('stagerig_alone', on ? '1' : ''); } catch (e) {}
+  render();
+}
+function showAlone(alone) {
+  var layer = $('layerBtn'), rail = document.querySelector('.rail');
+  document.querySelector('.shell').classList.toggle('alone', alone);
+  layer.classList.toggle('rail-btn', alone);
+  if (alone !== rail.contains(layer)) (alone ? rail : $('dock')).insertBefore(layer, $(alone ? 'keyStep' : 'queueBtn'));
+  showFull();
+  fitRail();
+}
+// The way out of the browser's full screen ends both. A phone that was locked or showed another app leaves it by itself, and
+// then the player comes back to where they were.
+function fullChanged() {
+  if (app.alone && !isFull() && !document.hidden && Date.now() - (app.backAt || 0) > 1000) setAlone(false);
+  showFull();
+}
+document.addEventListener('visibilitychange', function() { if (!document.hidden) app.backAt = Date.now(); });
+document.addEventListener('fullscreenchange', fullChanged);
+document.addEventListener('webkitfullscreenchange', fullChanged);
 window.addEventListener('resize', showFull);
 showFull();
-$('fsBtn').onclick = function() { haptic(8); toggleFull(); };
-function toggleFull() {
+$('fsBtn').onclick = function() {
+  haptic(8);
+  if (!app.pads) return toggleFull();
+  setAlone(!app.alone);
+  if (app.alone !== isFull()) toggleFull(true);
+};
+function toggleFull(quiet) {
   var el = document.documentElement;
   var go = isFull() ? document.exitFullscreen || document.webkitExitFullscreen : el.requestFullscreen || el.webkitRequestFullscreen;
-  if (!go) return notify(/iPhone|iPod/.test(navigator.userAgent) ? 'For full screen, tap Share, then Add to Home Screen.' : 'This browser has no full screen.');
-  go.call(isFull() ? document : el);
+  if (!go) return quiet || notify(/iPhone|iPod/.test(navigator.userAgent) ? 'For full screen, tap Share, then Add to Home Screen.' : 'This browser has no full screen.');
+  var asked = go.call(isFull() ? document : el);
+  if (asked && asked.catch) asked.catch(function() {});
 }
 
 /* === iOS SAFARI + OLD PHONE RESILIENT STREAMING === */

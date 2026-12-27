@@ -48,6 +48,7 @@ GitHub Actions runs these on every change. On Windows it also builds the two fil
 | `studio.py`, `studio_device.py`, `hardware.py`, `scripts/studio_*.py`, `scripts/song_*.py`, `chords.py` | The download tools, what the PC can do, and finding beats and chords |
 | `ui.html`, `song.js`, `song.css`, `band.html`, `connect.html`, `pair.html` | Controller, band view, pairing window and PIN page |
 | `awake.js` | Keeps phone screens on |
+| `sortable.js` | Lets a held song or sound be dragged to another place. SortableJS 1.15.7, unchanged |
 | `ways.js` | Finds the PC again when it or the phone is in another network, without another scan |
 | `away.js`, `away.html` | Stay in the browser of the PC. While Third Hand isn't running, its window shows a button that opens it, and no error of the browser |
 | `camera.py`, `camera_ingest.py`, `camera.html`, `camera.js` | The camera phone: its videos on the PC, how they come here, and its page |

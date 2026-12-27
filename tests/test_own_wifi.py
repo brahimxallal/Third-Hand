@@ -94,6 +94,19 @@ class OwnWifiTests(Case):
         self.assertEqual((one.name, one.password), (page["name"], page["password"]))
         self.assertEqual(pc.code(), f"WIFI:T:WPA;S:{page['name']};P:{page['password']};;")
 
+    def test_a_card_that_is_busy_right_after_the_start_is_tried_again_at_once(self):
+        """Somebody ended Third Hand in the Task Manager and opened it again. Windows needs a moment until the Wi-Fi of the first one is gone."""
+        self.card.says = ["busy", "busy", "on"]
+        pc = self.pc()
+        self.alone(pc, 1)
+        self.assertEqual((pc.page()["soon"], pc.page()["why"]), (True, ""))  # The window goes on saying that it comes in a moment.
+        self.alone(pc, 3 * pc.PAUSE)
+        self.assertEqual((pc.page()["on"], len(self.card.opened)), (True, 3))
+        self.card.says = "busy"
+        pc = self.pc()
+        self.alone(pc, pc.FRESH + 3 * pc.PAUSE)
+        self.assertEqual(pc.page()["why"], WHY["busy"])  # Something else has the card for good.
+
     def test_a_second_click_opens_nothing_twice(self):
         pc = self.pc()
         self.assertEqual((pc.open(), pc.open(), len(self.card.opened)), ("", "", 1))
@@ -376,6 +389,7 @@ class OwnWifiTests(Case):
             with self.subTest(elsewhere=elsewhere, says=says):
                 self.ways, self.elsewhere, self.card.says = [], False, "on"
                 pc = self.used_before()
+                self.now += pc.FRESH
                 self.alone(pc, 0)
                 self.card.opened[0].told("joined")
                 self.card.opened[0].told("failed")
@@ -439,6 +453,7 @@ class OwnWifiTests(Case):
         for reason, wait in (("off", OwnWifi.SOON), ("busy", OwnWifi.AGAIN)):
             with self.subTest(reason):
                 pc = self.used_before()
+                self.now += pc.FRESH
                 self.card.says, seen = reason, []
                 self.alone(pc, wait - 1)
                 self.assertEqual((len(self.card.opened), pc.page()["reason"]), (1, reason))
@@ -834,6 +849,28 @@ class ServerTests(test_pages.PageCase):
             for path in ("wifi-on", "wifi-off", "wifi-settings"):
                 self.assertEqual(self.request("POST", "/api/local/" + path, {}).status, 403)
         self.assertTrue(self.wifi.page()["on"])
+
+    def test_the_code_that_joins_is_back_for_the_next_phone_once_the_one_inside_has_third_hand(self):
+        """After a restart the first phone comes in by itself. Then a second code alone helps nobody who wants to add another phone."""
+        def told():
+            page = self.answer("GET", "/api/network", who="pc")[1]
+            return page["code"], page["wifi"]["waits"]
+
+        here, home = hotspot("127.0.0.1"), wifi("192.168.1.20")
+        with self.on_a_real_pc(), patch.object(server, "network", monitor()):
+            self.assertEqual(told(), (None, False))  # Its Wi-Fi is on its way.
+        with self.on_a_real_pc(), patch.object(server, "network", monitor(here)):
+            self.wifi.open()
+            join, opens = ["wifi", self.wifi.name], ["control", f"http://127.0.0.1:{server.HTTP_PORT}"]
+            self.assertEqual(told(), (join, False))
+            self.card.opened[0].told("joined")
+            self.assertEqual(told(), (opens, True))
+            with self.stream("/api/events"):
+                self.assertTrue(until(lambda: told() == (join, False)))
+                self.card.opened[0].told("joined")
+                self.assertEqual(told(), (opens, True))
+            with patch.object(server, "network", monitor(home, here)):  # Where phones have another way, that one counts.
+                self.assertEqual(told()[0], ["control", f"http://192.168.1.20:{server.HTTP_PORT}"])
 
     def test_it_knows_whether_a_phone_plays_in_it(self):
         with patch.object(server, "network", monitor(hotspot("127.0.0.1"), wifi("192.168.1.20"))):

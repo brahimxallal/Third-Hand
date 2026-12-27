@@ -115,6 +115,59 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.files(), ["rig_data.json", "rig_data.json.bak"])
 
 
+class OrderTests(unittest.TestCase):
+    """The player's own order of the instruments, on Stage and in the Mixer."""
+
+    def setUp(self):
+        self.rig = controller()
+        self.rig._save_data = Mock()
+        self.rig.data_lock = threading.RLock()
+        self.tracks(("Piano", "Upper"), ("Pad", "Upper"), ("Bass", "Lower"), ("Organ", "Upper"), ("Synth", "Lower"))
+
+    def tracks(self, *rows):
+        self.rig.raw_tracks.clear()
+        self.rig.num_tracks = len(rows)
+        for index, (name, keyboard) in enumerate(rows):
+            self.rig._ensure_track(index).update(raw_name=name, has_midi_input=True, can_be_armed=True, input_type=keyboard)
+
+    def order(self, *names):
+        """What Stage and the Mixer show once this order is saved."""
+        if names:
+            self.rig.perform({"type": "configure", "ui": {"trackOrder": list(names)}})
+        state = self.rig.get_snapshot()
+        named = {t["index"]: t["raw_name"] for t in state["tracks"]}
+        return " / ".join(" ".join(named[i] for i in bus["track_indices"]) for bus in state["buses"]), \
+            " ".join(t["name"] for t in state["mix_tracks"])
+
+    def test_without_one_it_is_the_order_of_live(self):
+        self.assertEqual(self.order(), ("Piano Pad Organ / Bass Synth", "Piano Pad Bass Organ Synth"))
+
+    def test_the_keyboards_stay_and_the_instruments_move(self):
+        self.assertEqual(self.order("Synth", "Bass", "Organ", "Piano", "Pad"),
+                         ("Organ Piano Pad / Synth Bass", "Synth Bass Organ Piano Pad"))
+
+    def test_a_new_track_stands_where_it_was_made(self):
+        self.order("Organ", "Pad", "Piano", "Synth", "Bass")
+        self.tracks(("New", "Upper"), ("Piano", "Upper"), ("Choir", "Upper"), ("Pad", "Upper"), ("Bass", "Lower"),
+                    ("Organ", "Upper"), ("Synth", "Lower"), ("Last", "Lower"))
+        self.assertEqual(self.order(), ("New Organ Pad Piano Choir / Synth Last Bass", "New Organ Pad Piano Choir Synth Last Bass"))
+
+    def test_names_of_other_sets_change_nothing(self):
+        self.assertEqual(self.order("Drums", "Organ", "Horns", "Piano", "Pad", "Bass", "Synth")[0], "Organ Piano Pad / Bass Synth")
+
+    def test_two_with_the_same_name(self):
+        self.tracks(("Piano", "Upper"), ("Pad", "Upper"), ("Piano", "Upper"))
+        self.order("Pad", "Piano", "Piano")
+        self.assertEqual(self.rig.get_snapshot()["buses"][0]["track_indices"], [1, 0, 2])
+        self.order("Piano", "Pad", "Piano")
+        self.assertEqual(self.rig.get_snapshot()["buses"][0]["track_indices"], [0, 1, 2])
+
+    def test_only_names_are_an_order(self):
+        for wrong in ("Piano", [1], [["Piano"]], {"Piano": 1}):
+            with self.assertRaisesRegex(ValueError, "Invalid order"):
+                self.rig.perform({"type": "configure", "ui": {"trackOrder": wrong}})
+
+
 class RigTests(unittest.TestCase):
     def test_malformed_packets_never_stop_reception(self):
         rig = controller()
@@ -450,7 +503,7 @@ class SourceTests(unittest.TestCase):
 
     def test_every_page_asset_is_packaged(self):
         build = (ROOT / "scripts/build-exe.ps1").read_text(encoding="utf-8")
-        for name in ("ui.html", "connect.html", "band.html", "pair.html", "awake.js", "ways.js", "away.html", "away.js", "camera_setup.html"):
+        for name in ("ui.html", "connect.html", "band.html", "pair.html", "awake.js", "ways.js", "sortable.js", "away.html", "away.js", "camera_setup.html"):
             self.assertTrue(os.path.isfile(ROOT / name))
             self.assertIn(f"$root\\{name};.", build)
 

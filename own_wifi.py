@@ -134,6 +134,7 @@ class OwnWifi:
     WAKE = 5  # After the PC has slept. This can be another place, or its usual Wi-Fi takes a moment.
     SLEPT = 60  # Seconds between two looks that mean the PC has slept.
     AGAIN, SOON = 30, 5  # Seconds until it is tried again by itself, and when only the Wi-Fi card is off.
+    FRESH = 15  # Seconds after the start. If somebody ended Third Hand in the Task Manager, Windows may still hold the Wi-Fi of that one.
     TRIES, MOMENT = 8, 1  # How often, and after how many seconds, a card is tried that was just turned on.
     GLANCE = 10  # Seconds since the window asked. Then somebody has it open and wants the code.
     COMES = 20  # Seconds in which a phone that knows it is back by itself.
@@ -150,6 +151,7 @@ class OwnWifi:
         self._no = False  # He turned it off. That counts until another way was there: at home it says nothing about the next stage.
         self._wifi, self._turn, self._by_itself, self._alone, self._again, self._kept = None, 0, False, None, 0.0, ""
         self._wait, self._looked = 0, clock()  # Seconds that it waits for another way, and the last look.
+        self._began = self._looked
         self._played = self._shown = -math.inf  # When somebody last played in it, and when the window last asked.
         self._guest, self._ended = False, -math.inf  # Whether a phone was in it since it was opened, and when Windows ended it.
         self._new = True  # Nobody was here with a phone or the window since Third Hand started or the PC woke up.
@@ -311,7 +313,10 @@ class OwnWifi:
                 waits and self.ALONE <= now - self._ended <= self.REST if others else
                 not self._no and (self.known or now - self._shown < self.GLANCE) and now - self._alone >= self._wait):
             if not self._card() or self.open(by_itself=True):
-                self._again = now + (self.SOON if self.why == "off" else self.AGAIN)
+                held = self.why == "busy" and now - self._began < self.FRESH
+                self._again = now + (self.PAUSE if held else self.SOON if self.why == "off" else self.AGAIN)
+                if held:
+                    self.why = ""  # Nothing that he has to put right.
 
     def _watch(self):
         while not self._closed.is_set():

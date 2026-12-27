@@ -632,7 +632,7 @@ def main():
 
         # A kept take opens from the list with its video, also when the news of it comes before the answer to the tap. It gets another edit.
         if not player.locator("#takesOpen").is_visible():
-            player.click("#options")
+            player.evaluate("recordSettings(true)")  # Holding Record opens them.
         player.click("#takesOpen")
         player.wait_for_selector("#takesList li")
         assert "with video" in player.inner_text("#takesList li:first-child"), player.inner_text("#takesList")

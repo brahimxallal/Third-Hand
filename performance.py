@@ -106,6 +106,8 @@ class Performance:
         self._count_end = 0.0
         self._located = None          # (id, beat, until): the place just asked for.
         self._play_id = 0
+        self._first = None            # (plays, until): what the last tap on Play or Stop asked for, until Live tells of it.
+        self._second = None           # The second tap of a double one. It waits for that.
         self.live_version = ""
         self.can_import = self.can_insert_pitch = False
         self.can_sound = False        # The bridge can record Live's sound for a video.
@@ -831,6 +833,7 @@ class Performance:
             self._send("/live/song/get/current_song_time")
         elif number == self._play_id:
             self._loop, self._looped = None, False
+            self._first = self._second = None
             self.error = message
         else:
             return False
@@ -1109,7 +1112,29 @@ class Performance:
         if not self._looped:
             self._loop = None
 
+    def _beginning(self):
+        song = None if self._prepared() else song_at(self.songs(), self.song_time)  # A prepared song lies alone from bar 1.
+        return song.start if song and self._has_takes else 0.0
+
+    def _expect(self, plays):
+        self._first = None if self.demo else (plays, time.monotonic() + 3)
+
+    def told(self):
+        """Live has said whether it plays. If that is what the first tap asked for, the second one goes on from here."""
+        if not self._first or self._first[0] != self.rig.is_playing:
+            return False
+        (_, until), second = self._first, self._second
+        self._first = self._second = None
+        if not second or time.monotonic() > until:
+            return False
+        try:
+            self.perform(second)
+        except ValueError as error:
+            self.error = str(error)
+        return True
+
     def panic(self):
+        self._second = None
         self._forget_loop()
         for number in (self._take_id, self._waiting and self._waiting["id"]):
             if number:
@@ -1131,6 +1156,8 @@ class Performance:
 
     def perform(self, intent):
         kind = intent.get("type")
+        if kind != "metronome":
+            self._second = None
         if kind in ("jumpLocator", "toStart"):
             if kind == "jumpLocator":
                 index = intent.get("index")
@@ -1139,8 +1166,7 @@ class Performance:
             if self._busy():
                 raise ValueError("Finish recording before jumping.")
             if kind == "toStart":
-                song = song_at(self.songs(), self.song_time)
-                self._locate(song.start if song and self._has_takes else 0.0)
+                self._locate(self._beginning())
                 return True
             beat = next(c["time"] for c in self.locators if c["index"] == index)
             if self._has_takes and (self.playing or not self.rig.is_playing):
@@ -1154,6 +1180,13 @@ class Performance:
         elif kind == "play":
             if self._busy():
                 raise ValueError("Finish the take before starting playback.")
+            now, again = time.monotonic(), intent.get("from") == "start"  # Play was tapped twice.
+            if again and self._first and now < self._first[1]:
+                self._second = intent
+                return True
+            if again and self.rig.is_playing:
+                self._locate(self._loop[1] if self._loop else self._beginning())
+                return True
             if not self.rig.is_playing:
                 self._loop, self._looped = None, False
             if intent.get("part") is not None:
@@ -1165,20 +1198,27 @@ class Performance:
                 plan = self._part_plan(span, intent["part"])
                 self._move_on()
                 self._loop = (span["id"], plan["start"], plan["end"]) if intent.get("loop") is True else None
+                self._expect(True)
                 self._play_id = self._ask("/stagerig/play", plan["start"], plan["end"],
                                           int(intent.get("loop") is True), span["song"])
                 return True
+            if not self.rig.is_playing:
+                self._expect(True)
             if not self._has_takes:
+                if again:
+                    self._locate(self._beginning())
                 self._send("/live/song/continue_playing")
                 return True
             # -1 is Live's own playhead, which is more exact than the last beat the phone got.
-            beat = -1.0
-            if self._located and time.monotonic() < self._located[2]:
+            beat = self._beginning() if again else -1.0
+            if not again and self._located and now < self._located[2]:
                 beat = float(self._located[1])
             if self._move_on() and beat < 0:
                 beat = float(self.song_time)
             self._play_id = self._ask("/stagerig/play", beat)
         elif kind == "stop":
+            if self.rig.is_playing or self._first:
+                self._expect(False)
             self._stop()
         elif kind in _BOOK_TAPS:
             self._book_tap(kind, intent)

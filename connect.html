@@ -262,7 +262,7 @@ function wifiStep(film, here, way) {
   if (opening) return 'wait';
   if (!wifi.on) return wifi.none || here && likely(way) ? '' : wifi.starting || wifi.soon ? 'wait' : 'offer';
   if (mine || !here || !likely(way)) return 'join';
-  return way.kind !== 'hotspot' ? '' : step || (wifi.phones ? 'open' : 'join');
+  return way.kind !== 'hotspot' ? '' : step || (wifi.waits ? 'open' : 'join');  // waits: a phone is in it and doesn't have Third Hand yet.
 }
 // From 4 on a phone is seldom there: a mixer hangs on a cable without a router, and a VPN needs internet. See connectivity.py.
 function likely(way) { return way.priority < 4 || way.url === picked; }
@@ -287,7 +287,7 @@ function showFirst() {
   say('hint', join ? 'Tap Join on the phone, and the next code comes by itself.' :
     own === 'wait' ? (allowed ? '' : 'If Windows asks, click Yes.') : off ? '' : wifi.why || '');
   if (!join) return;
-  say('title', 'Scan code 1 of 2');
+  say('title', wifi.phones ? 'Another phone: code 1 of 2' : 'Scan code 1 of 2');
   picture('Code that joins the Wi-Fi', 'wifi&text=' + encodeURIComponent(wifi.name));
   $('byHand').textContent = 'Choose ' + wifi.name + ' in the Wi-Fi settings of the phone and type this password. If the phone doesn’t find it, use the hotspot of the phone instead.';
   $('addressLine').hidden = true;

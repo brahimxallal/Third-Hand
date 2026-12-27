@@ -101,20 +101,26 @@ var Song = (function() {
   var ROWS = {waiting:'Waiting its turn', working:'Copying', missing:'Not downloaded', damaged:'The file is damaged'};
   var OFFERS = {full_mix:'Use the full mix', online:'Turn on online search', space:'Try again', retry:'Try again'};
 
+  // What the page shows anyway, so these words are only read out.
+  var USUAL = /^(|Tap Play to start it|Ready in Live|Playing|Looping|Recording|Count-in)$/;
+
   var root = null, band = false, linked = true, now = {seq:0, active:null, next:null, live:null, studio:null, jobs:[]}, library = null;
-  // panel: what is open beside the chart: reading, edit, key, sound or balance.
+  // panel: what is open on the page of a song: more, one of its lines (reading, practice, correct, key, about), edit or balance.
   var chart = null, charts = {}, view = 'list', follow = true, editing = false, edit = null, panel = '', asked = null, askedAt = 0, askTimer = null;
-  var wave = false, partKey = '', part = null;  // Only these beats of a song get recorded: {song, start, end, name}. The wave shows them.
-  var edgeSide = 'to';  // The handle of the timeline that the player touched last.
+  var partKey = '', part = null, last = null;  // The beats that repeat, and the only ones that Record takes: {song, start, end}. last: the ones before.
+  var edgeSide = 'to';  // The handle of the loop that the player touched last.
+  var spot = null, reach = null;  // The place that was tapped in a song that is only read, and the parts that a finger holds.
   var hits = null, ideas = [], typed = '', ideaTimer = null, places = null, pc = null, charts_only = false;
   var drawn = {}, want = 0, touched = 0, pressed = 0, said = '';
   var picked = '', naming = false, saving = 0, turned = -400, asking = false, news = null;  // Lists, see below.
   var viewing = null, opening = false, jump = false;  // Another chart than the one of Live's song, see shown.
-  var opened = '', others = null, back = 0, after = null;  // The open row, what else was found for it, a row just taken out, Record.
+  var opened = '', others = null, back = null, after = null;  // The open row, what else was found for it, a row just deleted, Record.
+  var more = false, sorter = null;  // The rows of the More button, and what lets a held song be moved.
   var wish = null, hurry = null;  // A change that is being made, and a tempo that waits until the recording follows Live.
   var aim = null;  // The tempo that was asked for last. Live tells it a moment later.
   var unsent = '', previewed = 0;  // A title that did not reach the PC, and when a part was started.
   var sure = '', sureAt = 0, sureTimer = null;  // The song whose Play was asked about.
+  var began = '';  // The song that the last tap on a Play or Stop has started.
   var takes = null;  // What Live says about a song that shall be deleted, and what the next tap agrees to.
   var awaited = [], result = '';  // The songs that are on their way, and how they went, for the tab.
   var mine = {style:'Pro', instrument:0, capo:{}, match:false};
@@ -191,21 +197,22 @@ var Song = (function() {
     if (chart === c && !open) return paint();
     // Another version of the song on the screen: its settings stay open.
     var same = fresh && view === 'chart' && !opening && chart && c.recording && chart.recording === c.recording;
+    var repeats = part && chart && owner(chart) === owner(c);  // Then it goes on with its loop too.
     chart = c; opening = false;
     var grid = JSON.stringify([c.start,c.end,c.bar,c.map]);
     if (!band && (fresh || partKey !== grid)) {
       partKey = grid;
-      part = null;
+      part = last = null;
       try {
         var saved = JSON.parse(localStorage.getItem('passage/' + owner(c)));
         if (saved && saved.grid === grid && saved.part && saved.part.start >= 0 && saved.part.start < saved.part.end &&
-            saved.part.end <= c.end) part = Object.assign({}, saved.part, {song:c.rendition});
+            saved.part.end <= c.end) last = Object.assign({}, saved.part, {song:c.rendition});
       } catch (e) {}
-      wave = Boolean(part);
+      if (repeats) part = last;
     }
     if (root) jump = false;  // Else it opens as soon as the player comes back to the tab.
     if (fresh) {
-      follow = true; asked = null; editing = false; others = null;
+      follow = true; asked = null; editing = false; others = spot = null;
       if (!same && sheet()) panel = '';
     }
     if (open || fresh && view === 'chart') return go('chart');
@@ -217,10 +224,12 @@ var Song = (function() {
   function go(where) {
     var turn = root && where !== view && (onSets(where) || onSets(view));
     var moved = root && !band && where !== view && root.contains(document.activeElement) && document.activeElement !== id('songInput') ? view : '';
+    if (where !== view) turned = performance.now();
     view = where;
-    if (view !== 'chart' && panel === 'balance') panel = '';
+    more = false;
+    if (!band && view !== 'chart' && !edit) panel = '';
     if (!root) return;
-    if (turn) { turned = performance.now(); picked = ''; naming = false; empty(); }
+    if (turn) { picked = ''; naming = false; empty(); }
     if (!band) {
       id('songList').hidden = view === 'chart' && Boolean(chart);
       id('songForm').hidden = view !== 'list' && view !== 'chart' && view !== 'sets' && !naming;  // The other sheets have only their own buttons.
@@ -228,9 +237,9 @@ var Song = (function() {
       field();
     }
     id('songChart').hidden = view !== 'chart' || !chart;
+    dock();  // First, because the chord gets its size from the room above it.
     if (id('songChart').hidden) list(); else build();
     if (turn) id('lists').scrollTop = 0;
-    dock();
     // A keyboard goes on at the way back, or at the song it comes from.
     if (moved) {
       var line = moved === 'chart' && chart && rowOf(chart.rendition);
@@ -238,6 +247,7 @@ var Song = (function() {
       land(next.offsetParent ? next : root.querySelector('#lists button'));
     }
     giveBack();
+    if (!band && view === 'chart' && chart && !bare() && !app.met.part) { met('part'); notify('Tap a part to go there. Hold it to repeat it.'); }
   }
   // The bottom row and the take bar belong to the page. They follow what the Songs tab shows.
   function dock() { nextLine(); if (!band) updateTake(); }
@@ -277,10 +287,8 @@ var Song = (function() {
     drawn = {lines:barLines(), by:shift(), place:drawn.place};
     id('beats').innerHTML = new Array(chart.pulse + 1).join('<i></i>');
     setText('songTitle', chart.title);
-    setText('songKind', recording(chart));
-    id('songKind').hidden = !chart.kind;
-    setText('songBpm', (Math.round(chart.bpm * 10) / 10) + ' BPM');
     setText('songKey', readKey(0));
+    facing();
     // Without chords nobody knows its tempo and its key yet.
     id('songChart').classList.toggle('bare', bare());
     id('songBpm').hidden = Boolean(chart.draft);
@@ -306,32 +314,85 @@ var Song = (function() {
     fit();
     paint();
   }
+  // Its tempo as it sounds now, and below the name which recording it is and what else is changed.
+  function facing() {
+    var differs = tempo() !== chart.bpm;
+    setText('songBpm', (differs ? Math.round(tempo()) : Math.round(chart.bpm * 10) / 10) + ' BPM');
+    setText('songKind', [recording(chart)].concat(band ? [] : changed()).filter(Boolean).join(', '));
+    id('songKind').hidden = !id('songKind').textContent;
+    var line = id('panel').querySelector('[data-act=practice] small');
+    if (line && line.textContent !== practiced()) line.textContent = practiced();
+  }
+  function practiced() {
+    return changed().concat(tempo() === chart.bpm ? [] : Math.round(tempo()) + ' BPM').join(', ') || 'Tempo, pitch, mute parts';
+  }
+  function tempo() {
+    var on = now.active, follows = !band && on && on.follows && on.rendition === chart.rendition;
+    return follows && Math.abs(app.state.tempo - chart.bpm) >= .5 ? app.state.tempo : chart.bpm;
+  }
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  // Where Play starts: the playhead in Live, or the place that was tapped in a song that is only read.
+  function place() { return !viewing ? Clock.read() : spot && spot.of === chart.rendition ? spot.beat : 0; }
+  function sectionAt(t) { return Math.min(chart.sections.length - 1, first(chart.sections, t)); }
   // Also asked while the list is on the screen, when the chart has no drawn bar lines.
   function partText() {
     var lines = barLines(), a = barNumber(barAt(part.start, lines)), b = barNumber(barAt(part.end - .02, lines));
     return a === b ? 'bar ' + a : 'bars ' + a + ' to ' + b;
   }
+  // These bars repeat from now on. Without any, the song goes on, and the button Loop brings the same ones back.
   function choosePart(start, end) {
-    part = start <= drawn.lines[0] + .01 && end >= chart.end - .01 ? null : {song:chart.rendition, start:start, end:end};
-    try {
-      var key = 'passage/' + owner(chart);
-      if (part) localStorage.setItem(key,JSON.stringify({part:part,grid:partKey}));
-      else localStorage.removeItem(key);
-    } catch (e) {}
+    part = start === undefined ? null : {song:chart.rendition, start:start, end:end};
+    if (part) {
+      last = part;
+      try { localStorage.setItem('passage/' + owner(chart), JSON.stringify({part:part, grid:partKey})); } catch (e) {}
+    }
     build(); updateTake();
+  }
+  function wholeSong() { return Boolean(part && part.start <= barLines()[0] + .01 && part.end >= chart.end - .01); }
+  function canLoop() { return onChart() && !bare() && Boolean(app.state.can_rehearse) && linked && !plays() && takePhase() === 'idle'; }
+  // The bars of before if the player is in them, else the part he is in.
+  function loop() {
+    if (!canLoop()) return;
+    var t = place(), s = chart.sections[sectionAt(t)];
+    if (part) choosePart();
+    else if (last && t >= last.start - .01 && t < last.end - .01) choosePart(last.start, last.end);
+    else choosePart(s[0], s[1]);
+  }
+  // A held part repeats, and the parts that the finger reaches come along.
+  function holdPart(el) {
+    if (!canLoop()) return notify(takePhase() === 'idle' ? 'Tap Stop first. Then hold a part to repeat it.' : 'Stop recording first.');
+    reach = {from:Number(el.dataset.value), to:Number(el.dataset.value), x:0, timer:setInterval(reachPart, 30)};
+    markLoop();
+  }
+  function reachPart(x) {
+    var strip = id('sectionStrip'), box = strip.getBoundingClientRect(), cells = strip.querySelectorAll('[data-act=section]'), to = 0;
+    if (!reach) return;
+    if (x !== undefined) reach.x = x; else if (!reach.x) return;
+    if (reach.x > box.right - 28) strip.scrollLeft += 8; else if (reach.x < box.left + 28) strip.scrollLeft -= 8;
+    Array.prototype.forEach.call(cells, function(b, n) { if (b.getBoundingClientRect().left <= reach.x) to = n; });
+    if (to !== reach.to) { reach.to = to; haptic(8); markLoop(); }
+  }
+  function leavePart() {
+    var r = reach;
+    if (!r) return;
+    clearInterval(r.timer);
+    reach = null;
+    choosePart(chart.sections[Math.min(r.from, r.to)][0], chart.sections[Math.max(r.from, r.to)][1]);
+  }
+  function markLoop() {
+    Array.prototype.forEach.call(id('passage').querySelectorAll('[data-act=section]'), function(b, n) {
+      var s = chart.sections[n];
+      b.classList.toggle('looped', reach ? n >= Math.min(reach.from, reach.to) && n <= Math.max(reach.from, reach.to) :
+        Boolean(part) && s[0] < part.end - .01 && s[1] > part.start + .01);
+    });
   }
   // Beat positions already include the lead-in. The same half-open interval
   // drives the timeline, the chart, rehearsal and the take.
-  function minute(beat) {
-    var t = Math.round(60 * beat / chart.bpm);
-    return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2);
-  }
   function boundary(i) { return i < drawn.lines.length ? drawn.lines[i] : chart.end; }
   function timeline() {
     if (band || !root || !drawn.lines.length) return;
     var box = id('passage'), start = drawn.lines[0], end = chart.end;
-    box.classList.toggle('open', wave);
+    box.classList.toggle('open', Boolean(part));
     var a = part ? part.start : start, b = part ? part.end : end;
     var data = chart.peaks, length = drawn.lines.length;
     function x(beat) { return 100 * (beat - start) / (end - start); }
@@ -340,8 +401,7 @@ var Song = (function() {
     var sections = chart.sections.map(function(s,n) {
       var repeated = chart.sections.slice(0,n).filter(function(other) { return other[2] === s[2]; }).length;
       if (s[0] > start) marks += '<i class="division" style="left:' + x(s[0]) + '%"></i>';
-      return choice(esc(s[2]) + (repeated ? ' ' + (repeated + 1) : '') + '<small>' + minute(s[0]) + '</small>',
-        wave && a === s[0] && b === s[1], 'data-act="section" data-value="' + n + '"');
+      return '<button data-act="section" data-value="' + n + '" data-beat="' + s[0] + '">' + esc(s[2]) + (repeated ? ' ' + (repeated + 1) : '') + '</button>';
     }).join('');
     var path = '';
     if (data && data.length) {
@@ -361,31 +421,20 @@ var Song = (function() {
       '" stroke="currentColor" stroke-width="' + (data && data.length ? 1.4 : 16) + '"/></svg>';
     var prev = id('sectionStrip'), scroll = prev ? prev.scrollLeft : 0;
     var had = box.contains(document.activeElement) && document.activeElement.dataset.act && JSON.stringify(document.activeElement.dataset);
-    var nudge = !part ? '' : [-1, 1].map(function(n) {
-      return '<button data-act="nudge" data-step="' + n + '">' + (n < 0 ? '−1' : '+1') + ' bar</button>';
-    }).join('');
-    // The parts by name are always there. A tapped one stays where it is, and its wave opens below.
-    var rest = wave ? '' : ' hidden';
-    box.innerHTML = '<div class="sections" id="sectionStrip">' +
-      '<button data-act="repeat" id="repeat" aria-label="Loop ' + (part ? 'these bars' : 'the song') + '">Loop</button>' +
-      choice('All', !wave, 'data-act="whole" aria-label="All of the song"') + sections + '</div>' +
-      '<div class="range-actions"' + rest + '><span class="range-title" id="rangeText"></span>' + nudge + '</div>' +
-      '<div class="rail-wave" id="railWave"' + rest + '>' + shape + marks + '<div class="picked-wave">' + shape + '</div>' +
-      '<div class="edge from" tabindex="0" role="slider" aria-label="First bar"></div>' +
-      '<div class="edge to" tabindex="0" role="slider" aria-label="Last bar"></div><i id="songNeedle"></i></div>';
+    function nudge(n, name) { return '<button data-act="nudge" data-step="' + n + '">' + icon(name) + '</button>'; }
+    // The parts by name are always there. What repeats has its bars below them, as a wave with two handles.
+    box.innerHTML = '<div class="sections" id="sectionStrip">' + sections + '</div>' +
+      '<div class="range" id="range"' + (part ? '' : ' hidden') + '>' + nudge(-1, 'minus') + '<div class="rail-wave" id="railWave">' + shape + marks +
+      '<div class="picked-wave">' + shape + '</div><div class="edge from" tabindex="0" role="slider" aria-label="First bar"></div>' +
+      '<div class="edge to" tabindex="0" role="slider" aria-label="Last bar"></div><i id="songNeedle"></i></div>' + nudge(1, 'plus') + '</div>';
     id('sectionStrip').scrollLeft = scroll;
+    markLoop();
     if (had) Array.prototype.some.call(box.querySelectorAll('button'), function(b) {
       if (JSON.stringify(b.dataset) !== had) return false;
       b.focus({preventScroll:true});
       return true;
     });
-    var current = id('sectionStrip').querySelector('[data-act=section][aria-pressed=true]');
-    if (current) {
-      var r = current.getBoundingClientRect(), frame = id('sectionStrip').getBoundingClientRect(), edge = frame.left + id('repeat').offsetWidth;  // Loop stays in front.
-      // Only a part that is out of sight moves the row. One that was tapped stays under the finger.
-      if (r.right <= edge || r.left >= frame.right) id('sectionStrip').scrollLeft += r.left - edge;
-    }
-    drawn.running = undefined;
+    drawn.running = drawn.nth = undefined;
     var rail = id('railWave'), from = rail.querySelector('.from'), to = rail.querySelector('.to');
     var left = barAt(a), right = barAt(b - .02) + 1, drag = null;
     function show() {
@@ -396,16 +445,13 @@ var Song = (function() {
         el.setAttribute('aria-valuemin',barNumber(k ? left : 0));
         el.setAttribute('aria-valuemax',barNumber(k ? length-1 : right-1));
         el.setAttribute('aria-valuenow',now);
-        el.setAttribute('aria-valuetext','bar ' + now + ', ' + plural(right-left,'bar') + ' chosen');
-        el.classList.toggle('last', Boolean(part) && edgeSide === (k ? 'to' : 'from'));
+        el.setAttribute('aria-valuetext','bar ' + now + ', ' + plural(right-left,'bar') + ' repeat');
+        el.classList.toggle('last', edgeSide === (k ? 'to' : 'from'));
       });
       Array.prototype.forEach.call(box.querySelectorAll('[data-act=nudge]'), function(b) {
         b.setAttribute('aria-label', (edgeSide === 'to' ? 'Last' : 'First') + ' bar one ' + (b.dataset.step < 0 ? 'earlier' : 'later'));
       });
-      drawn.range = (left === 0 && right === length ? 'Whole song' :
-        right - left === 1 ? 'Bar ' + barNumber(left) : 'Bars ' + barNumber(left) + '–' + barNumber(right-1)) +
-        ' / ' + minute(boundary(left)) + '–' + minute(boundary(right));
-      if (!drawn.running) id('rangeText').textContent = drawn.range;
+      drawn.range = right - left === 1 ? 'Bar ' + barNumber(left) : 'Bars ' + barNumber(left) + '–' + barNumber(right-1);
     }
     function select() {
       if (!rail.isConnected) return;
@@ -483,14 +529,14 @@ var Song = (function() {
     }
     if (had) (fader || box.querySelector('button')).focus({preventScroll:true});
   }
-  function preview(repeat) {
-    if (plays() || !chart || takePhase() !== 'idle' || Date.now() - previewed < 400) return;
+  function preview() {
+    if (plays() || !chart || !part || takePhase() !== 'idle' || Date.now() - previewed < 400) return;
     previewed = Date.now();  // The second tap of a double tap comes before Live plays.
     if (!app.state.can_rehearse) return notify('Close and reopen Ableton Live once, then tap Play. If this stays, open Third Hand on the PC.');
-    var chosen = part || {song:chart.rendition,start:drawn.lines[0],end:chart.end};
+    var chosen = part;
     function start() {
       if (!chart || chosen.song !== chart.rendition || !root || !root.isConnected || view !== 'chart') return;
-      perform({type:'play',part:chosen,loop:repeat});
+      perform({type:'play', part:chosen, loop:true});
     }
     if (viewing) Song.openThen(start); else start();
   }
@@ -506,6 +552,7 @@ var Song = (function() {
     chart.chords.forEach(function(c) { var l = label(c); seen[l] = 1; l.split(/(?=\/)/).forEach(function(p) { parts[p] = 1; }); });
     var stood = page.scrollTop;
     page.classList.remove('flow', 'big');
+    page.classList.toggle('open', sheet() && !plays());
     page.style.removeProperty('--above');
     var whole = widest(seen, id('probe')), piece = widest(parts, id('mapProbe'));
     var wide = hero.clientWidth, high = root.clientHeight, pad = 28;
@@ -523,7 +570,8 @@ var Song = (function() {
     if (size * whole > wide - pad) size = (wide - pad) / whole;  // Never cut off.
     chord.style.fontSize = size + 'px';
     chord.style.minHeight = chord.style.lineHeight = Math.round(size * 1.1) + 'px';
-    id('nextChord').style.fontSize = Math.max(20, Math.min(size * .55, (stack ? wide - pad : wide * .35 - pad) / whole)) + 'px';
+    var beside = band ? pad : pad + 26;  // The arrow in front of it.
+    id('nextChord').style.fontSize = Math.max(20, Math.min(size * .55, (stack ? wide - beside : wide * .35 - beside) / whole)) + 'px';
     var font = map.clientWidth > 700 ? 20 : 16, cols = 4;
     while (piece * font > map.clientWidth / cols - 14) {
       if (font > 13) font--; else if (cols > 1) { cols /= 2; font = 16; } else break;
@@ -531,14 +579,17 @@ var Song = (function() {
     map.style.fontSize = font + 'px';
     map.className = 'map' + (cols === 2 ? ' two' : cols === 1 ? ' one' : '') + (editing ? ' editing' : '');
     // No room for two rows of bars under the chord, or sideways for the chord itself: the whole chart scrolls and the chord stays on top.
-    var flow = side && !sheet() ? low < 48 : (sheet() ? id('panel') : map).clientHeight < (wave ? 80 : 110);
+    var flow = side && !sheet() ? low < 48 : (sheet() ? id('panel') : map).clientHeight < (part ? 80 : 110);
+    // While Live plays the chord stays above what More opened. Without the room for both it gives way, so that Close stays in sight.
+    drawn.alone = flow && !band && sheet();
+    if (drawn.alone) { page.classList.add('open'); flow = id('panel').clientHeight < 110; }
     page.classList.toggle('flow', flow);
     page.scrollTop = stood;
     // The chord sticks to the top there, and the tools to the bottom, or sideways beside the chord. Nothing with the focus hides behind them.
-    drawn.top = Math.max(hero.offsetHeight, side ? id('toolRow').offsetHeight : 0);
+    drawn.top = !band && sheet() ? page.querySelector('.title').offsetHeight : Math.max(hero.offsetHeight, side ? id('toolRow').offsetHeight : 0);
     drawn.below = side ? 0 : id('toolRow').offsetHeight;
     page.style.setProperty('--above', drawn.top + 'px');
-    page.style.setProperty('--below', drawn.below + 'px');
+    page.style.setProperty('--below', (band ? drawn.below : 48) + 'px');  // For a player Follow may lie there.
     drawn.probe = piece;
     drawn.bar = null;
   }
@@ -561,7 +612,7 @@ var Song = (function() {
   }
   function paint() {
     if (!root || !root.isConnected || !chart || document.hidden || id('songChart').hidden) return;
-    var live = !viewing && (shown() !== now.next || !now.next), t = live ? Clock.read() : 0;
+    var live = !viewing && (shown() !== now.next || !now.next), t = live ? Clock.read() : viewing ? place() : 0;
     // Live turns back at the end of a part that repeats. The phone hears of it a moment later, so it turns by itself.
     var turn = live && plays() && app.state.looping;
     // Without news the clock runs on for 0.6 seconds, so a page that stood still can come that far past the turn.
@@ -572,19 +623,14 @@ var Song = (function() {
       id('songNeedle').style.left = Math.min(100,Math.max(0,100*(t-start)/(chart.end-start))) + '%';
       if (drawn.running !== running) {
         drawn.running = running;
-        id('passage').classList.toggle('running',running);
         id('railWave').classList.toggle('monitor',running);
-        var row = id('passage').querySelectorAll('.sections button, .range-actions button');
+        var row = id('range').querySelectorAll('button');
         if (running && Array.prototype.indexOf.call(row, document.activeElement) >= 0) id('play').focus({preventScroll:true});  // That is Stop now.
         Array.prototype.forEach.call(row, function(el) { el.disabled = running; });
       }
-      var words = !running ? drawn.range : /^(playing|review)$/.test(takePhase()) ? 'Keep or redo the take first' :
-        Song.part() ? 'Stop to change the part' : 'Stop to choose a part';
-      if (id('rangeText').textContent !== words) id('rangeText').textContent = words;
-      id('repeat').disabled = running || !app.state.can_rehearse || !linked;
-      id('repeat').setAttribute('aria-pressed', String(Boolean(running && app.state.looping)));
     }
-    if (!band && takePhase() === 'idle' && !plays() && Song.part()) t = Song.part().start;
+    var rests = !band && part && takePhase() === 'idle' && !plays();
+    if (rests) t = part.start;  // Play starts there.
     var coming = live && now.active && now.active.coming;
     if (coming && t >= coming.beat) {
       var better = charts[chart.rendition + ' ' + coming.rev];
@@ -595,7 +641,7 @@ var Song = (function() {
     // Nothing counts before the song plays, so the chord it starts with shows.
     if (waits) { i = chart.chords.indexOf(chart.chords.filter(function(c) { return c[2] >= 0; })[0]); current = chart.chords[i]; }
     // After the count-in comes the first chord itself.
-    var next = chart.chords[current && !countIn ? i + 1 : i], part = chart.sections[first(chart.sections, t)];
+    var next = chart.chords[current && !countIn ? i + 1 : i], within = chart.sections[first(chart.sections, t)];
     var after = chart.sections[first(chart.sections, t) + 1], m = barAt(t), ends = next ? next[0] : 0;
     // After the last bar of a part that repeats comes its first one.
     var loop = live && plays() && !countIn && app.state.looping;
@@ -611,7 +657,7 @@ var Song = (function() {
       left = Math.ceil(before + Math.max(0, chart.start - t) / pulse - .05);
     }
     var big = counting && !waits ? left > 0 ? String(left) : label(current) : over ? '—' : label(current);
-    var here = waits ? 'Starts with' : counting ? 'Count-in' : over ? 'End' : (part ? part[2] + ' / ' : '') + 'Bar ' + barNumber(m);
+    var here = rests ? drawn.range : waits && band ? 'Starts with' : counting && !waits ? 'Count-in' : over ? 'End' : (within ? within[2] + ' / ' : '') + 'Bar ' + barNumber(m);
     if (bare()) {
       var instead = meanwhile();
       if (!countIn) { here = instead[0]; big = instead[1]; }
@@ -625,20 +671,22 @@ var Song = (function() {
     put('nextChord', nameHtml(label(next)));
     var maybe = unsure(next);
     if (drawn.maybe !== maybe) { drawn.maybe = maybe; id('nextChord').className = maybe ? 'maybe' : ''; }
-    var bars = after ? Math.ceil((after[0] - t) / chart.bar - .001) : 0;
-    setText('nextPart', counting && part ? part[2] : after ? after[2] + ' in ' + bars + (bars === 1 ? ' bar' : ' bars') : '');
+    var bars = after ? Math.ceil((after[0] - (waits ? Math.max(t, chart.start) : t)) / chart.bar - .001) : 0;
+    setText('nextPart', counting && within && (band || !waits) ? within[2] : after ? after[2] + ' in ' + bars + (bars === 1 ? ' bar' : ' bars') : '');
     var soon = Boolean(next && plays() && live && ends - t <= 1.5 * pulse);
     if (drawn.soon !== soon) { drawn.soon = soon; id('nextBox').classList.toggle('soon', soon); }
     var state = stateText(live);
     setText('songState', state);
-    if (!band) {  // Stop keeps its place in the bottom row, so the other song starts from up here.
-      id('songStart').hidden = Boolean(viewing) && !plays();  // Play below starts it.
-      var asks = plays() && sure === (viewing ? viewing.rendition : 'start');
-      setText('songStart', viewing ? asks ? 'Switch?' : 'Play this' : asks ? 'Restart?' : 'To start');
-      id('songStart').classList.toggle('call', Boolean(viewing));
-      id('songStart').setAttribute('aria-label', viewing ? asks ? 'Switch to this song?' : 'Play this song' : asks ? 'Restart the song?' : 'To the start of the song');
+    if (!band) {
+      if (drawn.usual !== USUAL.test(state)) id('songState').classList.toggle('say', drawn.usual = USUAL.test(state));
+      // Stop keeps its place in the line below, so another song than the one that plays starts from up here.
+      var other = Boolean(viewing) && plays(), asks = other && sure === viewing.rendition;
+      if (id('songStart').hidden === other) id('songStart').hidden = !other;
+      setText('songStart', asks ? 'Switch?' : 'Play this');
+      if (drawn.asks !== asks) { drawn.asks = asks; id('songStart').setAttribute('aria-label', asks ? 'Switch to this song?' : 'Play this song'); }
+      markPart(sectionAt(t));
     }
-    if (part && drawn.section !== part[2] && plays()) { drawn.section = part[2]; say(part[2]); }
+    if (within && drawn.section !== within[2] && plays()) { drawn.section = within[2]; say(within[2]); }
     var into = t < chart.start ? ((t - chart.start) % chart.bar + chart.bar) % chart.bar : t - drawn.lines[m];  // Lit in the count-in too.
     var beat = plays() && live ? Math.floor(into / pulse + .0001) % chart.pulse : -1;
     if (drawn.beat !== beat) {
@@ -655,14 +703,25 @@ var Song = (function() {
       if (follow) center(cell);
     }
   }
+  // The part he is in stands out in the row of parts and stays in sight. One that was tapped stays under the finger.
+  function markPart(n) {
+    if (drawn.nth === n) return;
+    drawn.nth = n;
+    var strip = id('sectionStrip'), old = strip.querySelector('[aria-current]'), cell = strip.children[n];
+    if (old) old.removeAttribute('aria-current');
+    if (!cell || bare()) return;
+    cell.setAttribute('aria-current', 'true');
+    var r = cell.getBoundingClientRect(), box = strip.getBoundingClientRect(), room = plays() ? r.width : 0;
+    if (r.right - room < box.left || r.left + room > box.right) strip.scrollLeft += r.left - box.left - 44;
+  }
   function center(cell) {
     if (sheet()) return;  // It hides the bars, and stays where the player reads.
     var box = id('map'), start = box.offsetTop;
     if (id('songChart').classList.contains('flow')) {
       box = id('songChart');
-      if (plays() || !wave && cell && cell !== id('bar0')) box.scrollTop = start + (cell ? cell.offsetTop : 0) - drawn.top;
-      // The title, as far as the whole first chord leaves it room. A part that was just opened stays where it was tapped.
-      else if (!wave) box.scrollTop = start + drawn.below - box.clientHeight;
+      if (plays() || !part && cell && cell !== id('bar0')) box.scrollTop = start + (cell ? cell.offsetTop : 0) - drawn.top;
+      // The title, as far as the whole first chord leaves it room. A part that was just chosen stays where it was held.
+      else if (!part) box.scrollTop = start + drawn.below - box.clientHeight;
     } else if (cell) {
       var head = cell.previousElementSibling, top = cell.offsetTop;
       while (head && head.offsetTop === cell.offsetTop) head = head.previousElementSibling;
@@ -693,9 +752,7 @@ var Song = (function() {
   function changed() {
     var muted = (chart.mute || []).length === 1 ? STEMS.filter(function(n) { return n.toLowerCase() === chart.mute[0]; })[0] : '';
     return [muted ? muted + ' off' : (chart.mute || []).length ? chart.mute.length + ' off' : '',
-      chart.shift ? 'Pitch ' + (chart.shift > 0 ? '+' : '−') + Math.abs(chart.shift) : '',
-      now.active && now.active.follows && now.active.rendition === chart.rendition && Math.abs(app.state.tempo - chart.bpm) >= .5 ?
-        Math.round(app.state.tempo) + ' BPM' : ''].filter(Boolean).join(', ');
+      chart.shift ? 'Pitch ' + (chart.shift > 0 ? '+' : '−') + Math.abs(chart.shift) : ''].filter(Boolean);
   }
   // Close takes the place of the name, so the button keeps its size under the finger.
   function tool(name, opens, text, more) {
@@ -705,16 +762,21 @@ var Song = (function() {
   }
   function tools() {
     if (!root || !chart) return;
-    var by = shift();
-    var html = (follow ? '' : '<button id="tFollow" data-act="follow" class="call">Follow</button>') +
-      tool('tShift', 'reading', bare() ? 'My view' : '<small>My view</small>In ' + readKey(by));
-    if (!band && editing) html += '<button id="tEdit" data-act="editing" aria-pressed="true">Done</button>';
-    if (!band) html += tool('tBalance', 'balance', 'Balance', ' aria-controls="balance"') +
-      tool('tSound', 'sound', changed() ? '<small>Song settings</small>' + changed() : 'Song settings');
-    put('tools', html);
+    facing();
+    // On the page of the band this row is always there. For a player it lies over the bars, and only while there is something to do.
+    put('tools', (follow || !band && sheet() ? '' : '<button id="tFollow" data-act="follow" class="call">Follow</button>') +
+      (band ? tool('tShift', 'reading', bare() ? 'My view' : '<small>My view</small>In ' + readKey(shift())) :
+        editing ? '<button id="tEdit" data-act="editing" class="call">Done</button>' : ''));
     id('map').hidden = sheet();
     id('panel').hidden = !sheet();
-    id('songChart').classList.toggle('open', sheet() && !plays());
+    id('songChart').classList.toggle('open', sheet() && (!plays() || Boolean(drawn.alone)));
+    if (drawn.played !== plays()) { drawn.played = plays(); if (sheet()) fit(); }
+    if (!band && drawn.sheet !== sheet()) {  // The same button closes what it has opened.
+      drawn.sheet = sheet();
+      id('songMore').innerHTML = icon(sheet() ? 'close' : 'more');
+      id('songMore').setAttribute('aria-label', sheet() ? 'Close' : 'More');
+      id('songMore').setAttribute('aria-expanded', String(sheet()));
+    }
     balance();
   }
   // It takes the place of the bars. Balance only lies over them.
@@ -745,9 +807,16 @@ var Song = (function() {
     panel = panel === name ? '' : name; edit = others = takes = null;
     if (!band) app.recordOpen = false;
     dock(); drawPanel(); tools(); fit(); paint(); reveal(drawn.place);
+    var box = id('panel').querySelector('.drawer');
+    if (!box) return;
+    // As much of what the line holds as there is room for, and never a part of it below the line, which stays on top.
+    var flows = id('songChart').classList.contains('flow'), page = id(flows ? 'songChart' : 'panel');
+    if (!flows) page.scrollTop = 0;
+    var seen = page.getBoundingClientRect(), most = id('panel').querySelector('.row.open').getBoundingClientRect().top - seen.top - (flows ? drawn.top : 0);
+    page.scrollTop += Math.max(0, Math.min(box.getBoundingClientRect().bottom - seen.bottom, most));
   }
 
-  // --- The panels: my view, more, one chord, the key ---
+  // --- The panels: the five lines behind More, and one chord ---
   function choice(name, on, data, off) { return '<button ' + data + ' aria-pressed="' + on + '"' + (off ? ' disabled' : '') + '>' + name + '</button>'; }
   function group(title, columns, buttons) { return (title ? '<h2>' + title + '</h2>' : '') + '<div class="acts ' + columns + '">' + buttons + '</div>'; }
   function stepper(title, value, act) {
@@ -757,13 +826,7 @@ var Song = (function() {
   function drawPanel() {
     if (!root || !chart) return;
     var html = '', k;
-    if (panel === 'reading') {
-      html = group('Instrument', 'four', INSTRUMENTS.map(function(n, i) { return choice(n[0], i === mine.instrument, 'data-act="instrument" data-value="' + i + '"'); }).join('')) +
-        stepper(band ? 'Capo for this song' : 'Shift or capo, changes only the chords', capo(), 'capo') +
-        (bare() ? '' : '<p class="note">Sounds in ' + readKey(0) + '. You read ' + readKey(shift()) + '.</p>') +
-        group('Chord names', 'three', STYLES.map(function(s) { return choice(s, s === mine.style, 'data-act="style" data-value="' + s + '"'); }).join(''));
-      if (!band) html += group('', 'one', choice('Match my keyboards', mine.match, 'data-act="match"'));
-    } else if (panel === 'edit') {
+    if (panel === 'edit') {
       var made = [0, 0, edit.root, edit.bass, edit.quality, 0], pulse = chart.bar / chart.pulse;
       html = '<div class="pick-head"><span><small>Bar ' + barNumber(barAt(edit.bar)) + ', beat ' + (Math.round((edit.from - edit.bar) / pulse) + 1) +
         '</small><b>' + nameHtml(label(made)) + '</b></span><button data-act="cancelEdit">Cancel</button><button data-act="saveEdit" class="primary">Save</button></div>';
@@ -777,50 +840,77 @@ var Song = (function() {
         group('', 'five', TYPES.map(function(q) { return choice(SUFFIX[q].replace('b', '♭') || 'major', edit.quality === q, 'data-act="quality" data-value="' + q + '"'); }).join('')) +
         group('Bass note', 'six', basses) +
         group('', 'two', '<button data-act="root" data-value="-1">No chord</button><button data-act="undo">Undo my edits here</button>');
-    } else if (panel === 'key') {
-      ['major', 'minor'].forEach(function(mode) {
-        var keys = '';
-        for (var p = 0; p < 12; p++) keys += choice(keyName(p, mode), chart.tonic === p && chart.mode === mode, 'data-act="key" data-value="' + p + '" data-mode="' + mode + '"');
-        html += group(mode === 'major' ? 'Sounding key, major' : 'Minor', 'six', keys);
-      });
-      html += group('', 'two', '<button data-act="key">Use the detected key</button><button data-act="sound">Back</button>');
-    } else if (panel === 'sound') {
-      var active = now.active && now.active.rendition === chart.rendition ? now.active : null;
-      var muted = wished().mute || chart.mute || [], pitch = wishedPitch(), meter = chart.meter.join('/'), factor = chart.factor || 1, line = rowOf(chart.rendition);
-      if (chart.full && chart.full !== chart.title) html += '<p class="note">' + esc(chart.full) + '</p>';
-      if (chart.timing) html += '<p class="note timing">' + Object.keys(chart.timing).map(function(k) {
-        return esc(PHASES[k] || k) + ' ' + Number(chart.timing[k]).toFixed(1) + 's';
-      }).join(' / ') + '</p>';
-      if (line || active) html += group('', line && active ? 'two' : 'one', (line ? '<button data-act="wrong" aria-expanded="' + Boolean(others) + '">Wrong song?</button>' : '') +
-        (active ? '<button data-act="close">Close song</button>' : ''));
-      if (others) html += otherRows();
-      if (!chart.draft) html += group('', 'one', button('editing', 'Edit chords'));
-      if (studio().stems !== false) html += group('Mute in the track', 'five', STEMS.map(function(n) {
-        return choice(n, muted.indexOf(n.toLowerCase()) >= 0, 'data-act="mute" data-value="' + n.toLowerCase() + '"');
-      }).join(''));
-      if (!chart.draft) html += group('Practice tempo', 'four',
-        '<button data-act="speed" data-value="slow">90%</button><button data-act="speed" data-value="-2">−2 BPM</button>' +
-        '<button data-act="speed" data-value="2">+2 BPM</button><button data-act="speed" data-value="original">Original</button>');
-      html += stepper('Track pitch, changes the sound', (pitch > 0 ? '+' : '') + pitch, 'pitch');
-      html += chart.draft ? '<p class="note">' + (bare() ? 'Its tempo, bars and key can be changed when the chords are there.' :
-        'Its chords, tempo, bars and key can be changed when Live stops.') + '</p>' :
-        group('BPM wrong?', 'three', choice('Half', false, 'data-act="factor" data-value="0.5"', factor <= .5) +
-          choice('Double', false, 'data-act="factor" data-value="2"', factor >= 2) +
-          choice('Steady tempo', chart.lock !== false, 'data-act="lock"')) +
-        group('Bar 1 in the wrong place?', 'two', '<button data-act="move" data-value="-1">Earlier</button><button data-act="move" data-value="1">Later</button>') +
-        group('Beats in a bar', 'three', ['3/4', '4/4', '6/8'].map(function(v) { return choice(v, meter === v, 'data-act="meter" data-value="' + v + '"'); }).join('')) +
-        group('', chart.tier === 'fast' && active ? 'three' : chart.tier === 'fast' || active ? 'two' : 'one', '<button data-act="keyPanel">Wrong key? ' + readKey(0) + '</button>' +
-          (chart.tier === 'fast' ? '<button data-act="refine">Refine to Pro chords</button>' : '') +
-          (active ? choice('Follow Live’s tempo', Boolean(active.follows), 'data-act="followTempo"') : ''));
-      var file = '/api/songs/file?r=' + chart.rendition + '&as=';
-      html += '<h2>Export</h2><div class="acts' + (chart.draft ? ' one' : '') + '"><a href="' + file + 'wav" download>Audio (WAV)</a>' + (chart.draft ? '' :
-        '<a href="' + file + 'chordpro" download>Chords (ChordPro)</a><a href="' + file + 'text" download>Chords (text)</a>') + '</div>';
-      if (library && library.local) html += group('', 'one', '<button data-act="reveal">Show file on this PC</button>');
-      var held = takes && takes.rendition === chart.rendition, asked_now = sure === 'gone:' + chart.rendition;
-      html += '<p class="note leaves"><span>' + LEAVES + ' ' + AGAIN + '</span>' + (held ? '<span>' + esc(takes.text) + '</span>' : '') + '</p>' +
-        group('', 'one', button('gone', held ? 'Delete anyway' : asked_now ? 'Delete?' : 'Delete song', chart.rendition, held || asked_now ? 'ask' : '', chart.title));
-    }
+    } else if (sheet()) html = band ? reading() : lines();
     put('panel', html);
+  }
+  // Behind More: five lines, and what a line holds opens below it. Its small words say what is set, or what is in there.
+  function lines() {
+    var shows = panel === 'key' ? 'correct' : panel;
+    return [['reading', 'My view', bare() ? 'Instrument and capo' : 'In ' + readKey(shift()), reading],
+      ['practice', 'Practice', practiced(), practice],
+      ['correct', 'Correct the chords', 'Chords, key, tempo, bar 1', mend],
+      ['recording', 'Recording', 'Start, count-in, takes'],
+      ['about', 'This song', 'Versions, export, delete', about]].map(function(l) {
+      var on = shows === l[0];
+      return '<div class="row' + (on ? ' open' : '') + '"><button class="pick" data-act="' + l[0] + '"' + (l[3] ? ' aria-expanded="' + on + '"' : '') + '><b>' + l[1] + '</b><small>' +
+        l[2] + '</small></button>' + (l[3] ? icon('open') : '') + '</div>' + (on ? '<div class="drawer">' + l[3]() + '</div>' : '');
+    }).join('');
+  }
+  function reading() {
+    return group('Instrument', 'four', INSTRUMENTS.map(function(n, i) { return choice(n[0], i === mine.instrument, 'data-act="instrument" data-value="' + i + '"'); }).join('')) +
+      stepper(band ? 'Capo for this song' : 'Shift or capo, changes only the chords', capo(), 'capo') +
+      (bare() ? '' : '<p class="note">Sounds in ' + readKey(0) + '. You read ' + readKey(shift()) + '.</p>') +
+      group('Chord names', 'three', STYLES.map(function(s) { return choice(s, s === mine.style, 'data-act="style" data-value="' + s + '"'); }).join('')) +
+      (band ? '' : group('', 'one', choice('Match my keyboards', mine.match, 'data-act="match"')));
+  }
+  function isActive() { return now.active && now.active.rendition === chart.rendition ? now.active : null; }
+  function practice() {
+    var muted = wished().mute || chart.mute || [], pitch = wishedPitch(), active = isActive();
+    return (chart.draft ? '' : group('Tempo', 'four',
+      '<button data-act="speed" data-value="slow">90%</button><button data-act="speed" data-value="-2">−2 BPM</button>' +
+      '<button data-act="speed" data-value="2">+2 BPM</button><button data-act="speed" data-value="original">Original</button>')) +
+      stepper('Track pitch, changes the sound', (pitch > 0 ? '+' : '') + pitch, 'pitch') +
+      (studio().stems === false ? '' : group('Mute in the track', 'five', STEMS.map(function(n) {
+        return choice(n, muted.indexOf(n.toLowerCase()) >= 0, 'data-act="mute" data-value="' + n.toLowerCase() + '"');
+      }).join(''))) +
+      (active && !chart.draft ? group('', 'one', choice('Follow Live’s tempo', Boolean(active.follows), 'data-act="followTempo"')) : '');
+  }
+  function mend() {
+    var meter = chart.meter.join('/'), factor = chart.factor || 1;
+    if (chart.draft) return '<p class="note">' + (bare() ? 'Its tempo, bars and key can be changed when the chords are there.' :
+      'Its chords, tempo, bars and key can be changed when Live stops.') + '</p>';
+    return group('', 'two', button('editing', 'Edit chords') + '<button data-act="keyPanel" aria-expanded="' + (panel === 'key') + '">Wrong key? ' + readKey(0) + '</button>') +
+      (panel === 'key' ? keys() : '') +
+      group('BPM wrong?', 'three', choice('Half', false, 'data-act="factor" data-value="0.5"', factor <= .5) +
+        choice('Double', false, 'data-act="factor" data-value="2"', factor >= 2) +
+        choice('Steady tempo', chart.lock !== false, 'data-act="lock"')) +
+      group('Bar 1 in the wrong place?', 'two', '<button data-act="move" data-value="-1">Earlier</button><button data-act="move" data-value="1">Later</button>') +
+      group('Beats in a bar', 'three', ['3/4', '4/4', '6/8'].map(function(v) { return choice(v, meter === v, 'data-act="meter" data-value="' + v + '"'); }).join('')) +
+      (chart.tier === 'fast' ? group('', 'one', '<button data-act="refine">Refine to Pro chords</button>') : '');
+  }
+  function keys() {
+    return ['major', 'minor'].map(function(mode) {
+      var row = '';
+      for (var p = 0; p < 12; p++) row += choice(keyName(p, mode), chart.tonic === p && chart.mode === mode, 'data-act="key" data-value="' + p + '" data-mode="' + mode + '"');
+      return group(mode === 'major' ? 'Sounding key, major' : 'Minor', 'six', row);
+    }).join('') + group('', 'one', '<button data-act="key">Use the detected key</button>');
+  }
+  function about() {
+    var line = rowOf(chart.rendition), active = isActive(), file = '/api/songs/file?r=' + chart.rendition + '&as=';
+    var held = takes && takes.rendition === chart.rendition, asked_now = sure === 'gone:' + chart.rendition;
+    return (chart.full && chart.full !== chart.title ? '<p class="note">' + esc(chart.full) + '</p>' : '') +
+      (chart.timing ? '<p class="note timing">' + Object.keys(chart.timing).map(function(k) {
+        return esc(PHASES[k] || k) + ' ' + Number(chart.timing[k]).toFixed(1) + 's';
+      }).join(' / ') + '</p>' : '') +
+      (line || active ? group('', line && active ? 'two' : 'one', (line ? '<button data-act="wrong" aria-expanded="' + Boolean(others) + '">Other versions</button>' : '') +
+        (active ? '<button data-act="close">Close song</button>' : '')) : '') +
+      (others ? otherRows() : '') +
+      '<h2>Export</h2><div class="acts' + (chart.draft ? ' one' : '') + '"><a href="' + file + 'wav" download>Audio (WAV)</a>' + (chart.draft ? '' :
+        '<a href="' + file + 'chordpro" download>Chords (ChordPro)</a><a href="' + file + 'text" download>Chords (text)</a>') + '</div>' +
+      (library && library.local ? group('', 'one', '<button data-act="reveal">Show file on this PC</button>') : '') +
+      '<p class="note leaves"><span>' + LEAVES + ' ' + AGAIN + '</span>' + (held ? '<span>' + esc(takes.text) + '</span>' : '') + '</p>' +
+      group('', 'one', '<button class="danger' + (held || asked_now ? ' ask' : '') + '" data-act="gone" data-value="' + esc(chart.rendition) + '">' + icon('trash') +
+        (held ? 'Delete anyway' : asked_now ? 'Delete?' : 'Delete song') + '</button>');
   }
   function pickBar(beat) {
     var c = chart.chords[first(chart.chords, beat)] || [0, 0, chart.tonic, chart.tonic, 'maj', 0];
@@ -923,30 +1013,38 @@ var Song = (function() {
     if (next.source === 'setlist') return play(next.item);
     post({do:'activate', id:next.id, agree:next.code});
   }
-  function tapBar(beat) {
-    if (linked && viewing && !plays()) return notify('Tap Play first. Then tap a bar to jump there.');
-    if (!linked || !now.active || shown() !== now.active) return;
+  // A tap on a bar or on the name of a part goes there. In a song that is only read, Play starts there later.
+  function tapBar(beat, cell) {
     var take = takePhase();
+    if (viewing) {
+      spot = {of:chart.rendition, beat:beat};
+      if (part) choosePart();
+      setFollow(true);
+      return paint();
+    }
+    if (!linked || !now.active || shown() !== now.active) return;
     if (take === 'recording' || take === 'countIn') return notify('Stop recording first.');
-    var cell = id('bar' + barAt(beat));
     if (plays() && asked === beat && Date.now() - askedAt < 400) return;  // A double tap is no answer.
     if (plays() && asked !== beat) {
       ask();
       asked = beat; askedAt = Date.now(); cell.classList.add('asked');
-      cell.dataset.was = cell.lastElementChild.innerHTML;
-      cell.lastElementChild.textContent = 'Jump?';
+      cell.style.minWidth = cell.offsetWidth + 'px';  // The parts beside it stay where they are.
+      cell.dataset.was = words(cell).innerHTML;
+      words(cell).textContent = 'Jump?';
       clearTimeout(askTimer); askTimer = setTimeout(ask, 2500);
       return;
     }
     ask();
+    if (part && !plays()) choosePart();  // He goes on from there, so nothing repeats.
     setFollow(true);
     post({do:'jump', rendition:chart.rendition, beat:beat});
   }
+  function words(cell) { return cell.lastElementChild || cell; }
   // Takes the question "Jump?" back.
   function ask() {
     asked = null;
     var old = root && root.querySelector('.asked');
-    if (old) { old.classList.remove('asked'); old.lastElementChild.innerHTML = old.dataset.was; }
+    if (old) { old.classList.remove('asked'); words(old).innerHTML = old.dataset.was; }
   }
   // Another song, or this one from the start, would cut off what plays, so that takes a second tap, and not the
   // second one of a double tap.
@@ -960,20 +1058,32 @@ var Song = (function() {
     sure = '';
     return true;
   }
+  // Play of a song asks first while another one plays. Two quick taps are a clear yes, and two on Stop bring the song back
+  // from its start.
+  function begin(key, go, stops) {
+    var count = taps('song' + key);
+    if (count === 1) began = '';
+    if (count > 2 || (count === 2 ? began === key : justTurned())) return;
+    if (count === 1 && stops) return takeCommand('stop');
+    if (count === 1 && !agreed(key)) return;
+    began = key; sure = '';
+    if (count === 1) go(); else app.asked.then(go);
+  }
+  // A line behind More opens, and the same tap closes it again.
+  function fold(name, back) { return function() { open(panel === name || name === 'correct' && panel === 'key' ? back : name); }; }
   var ACTS = {
     follow: function() { setFollow(true); },
     style: function(v) { mine.style = v; save(); },
-    reading: function() { open('reading'); },
-    sound: function() { open('sound'); },
-    keyPanel: function() { open('key'); },
-    balance: function() { open('balance'); },
+    more: function() { if (edit) closeEdit(); else open(sheet() ? panel : 'more'); },
+    reading: function() { open(band || panel !== 'reading' ? 'reading' : 'more'); },
+    practice: fold('practice', 'more'), correct: fold('correct', 'more'), about: fold('about', 'more'), keyPanel: fold('key', 'correct'),
+    recording: function() { recordSettings(true); },
     mixer: function() {
       id('tabMix').click();
       var fader = document.querySelector('[data-role=backing] [role=slider]');
       if (fader) fader.closest('.ch-strip').scrollIntoView({block:'nearest', inline:'nearest'});
       (fader || id('tabMix')).focus({preventScroll:true});
     },
-    repeat: function() { preview(true); },
     nudge: function(v, b) {
       var lines = drawn.lines, step = Number(b.dataset.step);
       var left = barAt(part.start), right = barAt(part.end - .02) + 1;
@@ -983,14 +1093,8 @@ var Song = (function() {
       var again = root.querySelector('[data-act=nudge][data-step="' + step + '"]');
       if (again) again.focus({preventScroll:true});
     },
-    editing: function() { editing = !editing; panel = ''; build(); land(editing ? id('map').querySelector('.bar') : id('tSound')); },
-    section: function(v) {
-      var s = chart.sections[v];
-      if (!wave) turned = performance.now();
-      wave = true;
-      choosePart(s[0], s[1]);
-    },
-    whole: function() { wave = false; choosePart(drawn.lines[0], chart.end); },
+    editing: function() { editing = !editing; panel = ''; build(); land(editing ? id('map').querySelector('.bar') : id('songMore')); },
+    section: function(v, b) { tapBar(chart.sections[v][0], b); },
     instrument: function(v) { mine.instrument = Number(v); save(); },
     match: function() { mine.match = !mine.match; save(); },
     capo: function(v, b) {
@@ -1062,24 +1166,41 @@ var Song = (function() {
     reveal: function(v) { send('/api/songs/pc', {do:'reveal', rendition:v || chart.rendition}); },
     // The list and its sheets
     back: function() { viewing = null; opened = ''; others = null; go('list'); pick(); },
-    menu: function() { go('menu'); },
-    row: function(v) {
-      var s = library.set.songs.filter(function(s) { return s.id === v; })[0];
-      if (s && s.state === 'offline') return openChart(isOn(s) ? now.active.rendition : s.rendition);
-      opened = opened === v ? '' : v; others = null;
-      if (opened) find(v);
+    // The same button takes back what is typed, opens the rest above the songs, and closes it.
+    menu: function() {
+      if (performance.now() - turned < 400) return;
+      turned = performance.now();
+      if (typed) { empty(); id('songInput').blur(); } else more = !more;
       list();
     },
+    // A song that is not here yet has no chart, so its row opens what can be done with it. One that failed also looks for others.
+    row: function(v) {
+      var s = songOf(v);
+      if (s && s.state === 'offline') return openChart(isOn(s) ? now.active.rendition : s.rendition);
+      if (opened === v) { opened = ''; return list(); }
+      openSong(v);
+      if (s && s.state === 'failed') find(v);
+    },
+    up: function(v) { moveSong(v, library.set.songs.indexOf(songOf(v)) - 1); },
+    down: function(v) { moveSong(v, library.set.songs.indexOf(songOf(v)) + 1); },
+    versions: function(v) { if (others) { others = null; return list(); } find(v); },
     get: function(v) { grab({item:v}); },
     idea: function(v) { grab({text:v}); },
     wrong: function() { if (others) { others = null; return drawPanel(); } find(rowOf(chart.rendition).id); },
     choice: function(v) { grab({item:opened || rowOf(chart.rendition).id, choice:v}); },
-    play: function(v) {
-      if (justTurned()) return;
-      if (agreed(v)) play(v);
+    play: function(v) { begin(v, function() { play(v); }); },
+    stop: function(v) { begin(v, function() { play(v); }, true); },
+    out: function(v) {
+      var at = library.set.songs.indexOf(songOf(v));
+      opened = '';
+      changeSet('remove', {item:v}).then(function(r) {
+        if (!r || !library.undo) return;
+        back = {at:at, no:library.undo.no, until:performance.now() + 9000};
+        setTimeout(list, 9050);
+        list();
+        if (root) land(root.querySelector('[data-act=undoSet]'));
+      });
     },
-    stop: function() { if (!justTurned()) takeCommand('stop'); },
-    out: function(v) { opened = ''; back = performance.now(); setTimeout(list, 9000); changeSet('remove', {item:v}); },
     cancel: function() { post({do:'cancel', id:now.next.id}); },
     activate: activate,
     offer: function(v) {
@@ -1112,7 +1233,7 @@ var Song = (function() {
     },
     putSong: function(v) { changeSet('move', {item:picked, to:Number(v)}); },
     outSong: function() { changeSet('remove', {item:picked}); },
-    undoSet: function() { back = 0; changeSet('undo', {no:library.undo.no}); },
+    undoSet: function() { back = null; changeSet('undo', {no:library.undo.no}); },
     nameSet: function() {
       naming = true; picked = '';
       empty(); go('edit');
@@ -1123,6 +1244,7 @@ var Song = (function() {
     keepName: function() { naming = false; empty(); go('edit'); if (root) land(root.querySelector('#lists button')); },
     deleteSet: function() { changeSet('delete').then(function(r) { if (r && view === 'edit') go('sets'); }); },
     pcPanel: function() { pc = null; go('pc'); loadPc(); },
+    recordSettings: function() { more = false; list(); app.recordOpen = true; updateTake(); },
     pc: function(v, b) {
       var i = v.indexOf(':'), what = i < 0 ? v : v.slice(0, i), body = {do:what};
       if (what === 'online') body.on = !pc.studio.online;
@@ -1146,11 +1268,17 @@ var Song = (function() {
   function loadPc() { request('/api/songs/pc').then(function(p) { pc = p; list(); }).catch(function() {}); }
 
   // --- The list, and the sheets that replace it ---
-  // of: the song, for a screen reader that hears only the button.
-  function button(act, name, value, cls, of) {
-    return '<button data-act="' + act + '"' + (value === undefined ? '' : ' data-value="' + esc(value) + '"') + (cls ? ' class="' + cls + '"' : '') +
-      (of ? ' aria-label="' + esc(name + ' ' + of) + '"' : '') + '>' + name + '</button>';
+  var SIGNS = {play:'<polygon points="6 4 19 12 6 20 6 4"/>', stop:'<rect x="5" y="5" width="14" height="14"/>', back:'<path d="M15 5l-7 7 7 7"/>',
+    arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>', minus:'<path d="M5 12h14"/>', plus:'<path d="M12 5v14M5 12h14"/>', open:'<path d="M6 9l6 6 6-6"/>',
+    get:'<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>', more:'<path d="M5 12h.01M12 12h.01M19 12h.01"/>', close:'<path d="M18 6L6 18M6 6l12 12"/>',
+    trash:'<path d="M3 6h18M19 6l-1 14H6L5 6M9 6V4h6v2M10 11v6M14 11v6"/>'};
+  function icon(name) { return '<svg class="sign ' + name + '" viewBox="0 0 24 24" aria-hidden="true">' + SIGNS[name] + '</svg>'; }
+  // of: the song, for a screen reader that hears only the button. A sign can stand for the name.
+  function button(act, name, value, cls, of, svg) {
+    return '<button data-act="' + act + '"' + (value === undefined ? '' : ' data-value="' + esc(value) + '"') + (cls ? ' class="' + cls + (svg ? ' mark' : '') + '"' : '') +
+      (of ? ' aria-label="' + esc(name + ' ' + of) + '"' : '') + '>' + (svg ? icon(svg) : name) + '</button>';
   }
+  function songOf(item) { return library && library.set.songs.filter(function(s) { return s.id === item; })[0]; }
   function status(s, on) {
     var next = now.next;
     if (next && next.phase === 'loading' && next.rendition && next.rendition === s.rendition) return 'Opening in Live';
@@ -1160,7 +1288,8 @@ var Song = (function() {
   // Which recording of the song it is. "Live" alone would read like Ableton Live.
   function recording(s) { return (s.kind || '').replace(/live$/i, '$& version'); }
   function facts(s) { return [recording(s), s.artist, pretty(s.key || ''), s.bpm ? Math.round(s.bpm) + '\u00a0BPM' : ''].filter(Boolean).join(', '); }
-  // One song: its name, one line that says what happens to it, and the one thing to do next.
+  // One song: its name, one line that says what happens to it and which one it is, and the one thing to do next as a sign. A word
+  // stands there only where somebody has to decide. What belongs to a song goes along when it is moved.
   function row(s) {
     var job = jobOf(s.id, s.rendition), ready = s.state === 'offline', far = '<span class="num' + (ready ? '' : ' percent') + '" data-work="percent"></span>';
     var on = isOn(s), act = '', meta = facts(s), stuck = '';
@@ -1170,18 +1299,23 @@ var Song = (function() {
       s = Object.assign({}, s, {why:''});
     }
     var text = job ? '<span data-work="text"></span>' + (ready ? ' ' + far : '') : esc(status(s, on));
+    var asked_now = plays() && sure === s.id;
     if (job && !ready) act = far;
-    else if (ready) act = on && plays() ? button('stop', 'Stop', s.id, 'do', s.title) : button('play', plays() && sure === s.id ? 'Switch?' : 'Play', s.id, 'do', s.title);
+    else if (ready) act = on && plays() ? button('stop', 'Stop', s.id, 'do', s.title, 'stop') : button('play', asked_now ? 'Switch?' : 'Play', s.id, 'do', s.title, asked_now ? '' : 'play');
     else if (s.offer === 'online') act = library.local ? button('offer', 'Turn on', 'online', 'do') : '';
     else if (s.state === 'failed' && !s.offer) act = opened === s.id ? '' : button('row', 'Versions', s.id, 'do', s.title);
-    else if (s.state !== 'waiting' && s.state !== 'working') act = button('get', s.state === 'failed' ? 'Try again' : 'Get', s.id, 'do', s.title);
+    else if (s.state !== 'waiting' && s.state !== 'working') act = s.state === 'failed' ? button('get', 'Try again', s.id, 'do', s.title) : button('get', 'Get', s.id, 'do', s.title, 'get');
     // What Live asks after Play stands right below the song.
     var ask = asks(s);
     if (ask) act = '';
-    return '<div class="row' + (on ? ' on' : '') + (s.why && !s.waits ? ' bad' : '') + '"' + (job ? ' data-job="' + esc(job.id) + '"' : '') + '><button class="pick" data-act="row" data-value="' + esc(s.id) + '"' +
-      (ready ? '' : ' aria-expanded="' + (opened === s.id) + '"') + '><b class="name">' + esc(s.title) + '</b><small>' +
-      esc(meta) + (meta && text ? '<br>' : '') + (text ? '<span class="state">' + text + '</span>' : '') + '</small></button>' + act +
-      (job ? '<i class="work" data-work="bar" role="progressbar" aria-label="' + esc(s.title) + '" aria-valuemin="0" aria-valuemax="100"></i>' : '') + '</div>' + stuck + (ask ? pending(now.next, true) : '') + (opened === s.id ? drawer(s) : '');
+    // Its pale name and the arrow say already that it is not here.
+    var quiet = !job && !s.why && s.state === 'missing';
+    return '<div class="item" data-song="' + esc(s.id) + '"><div class="row' + (on ? ' on' : '') + (s.why && !s.waits ? ' bad' : '') + (ready || job ? '' : ' away') + (opened === s.id ? ' open' : '') + '"' +
+      (job ? ' data-job="' + esc(job.id) + '"' : '') + '><button class="pick" data-act="row" data-value="' + esc(s.id) + '"' +
+      (ready && opened !== s.id ? '' : ' aria-expanded="' + (opened === s.id) + '"') + '><b class="name">' + esc(s.title) + '</b><small>' +
+      (text ? '<span class="state' + (quiet ? ' say' : '') + '">' + text + '</span> ' : '') + esc(meta) + '</small></button>' + act +
+      (job ? '<i class="work" data-work="bar" role="progressbar" aria-label="' + esc(s.title) + '" aria-valuemin="0" aria-valuemax="100"></i>' : '') + '</div>' +
+      stuck + (ask ? pending(now.next, true) : '') + (opened === s.id ? drawer(s) : '') + '</div>';
   }
   function question() { var next = now.next; return next && next.source === 'player' && next.phase !== 'loading' ? next : null; }
   function asks(s) { var next = question(); return Boolean(next && next.rendition && next.rendition === s.rendition); }
@@ -1191,10 +1325,30 @@ var Song = (function() {
         esc([c.artist, time(c.seconds)].filter(Boolean).join(', ')) + '</small></button></div>';
     }).join('') : '<p class="note">' + (studio().internet ? esc(studio().internet.split('. ')[0]) + '.' : 'Nothing else was found. Type it again with the artist, or paste a link.') + '</p>';
   }
+  // What can be done with one song, right below it.
   function drawer(s) {
-    var busy = Boolean(jobOf(s.id)) || s.state === 'waiting';
-    return '<div class="drawer">' + (others ? others.length || !busy ? otherRows() : '' : '<p class="note">Looking…</p>') +
-      group('', 'one', button('out', busy ? 'Stop and take out' : 'Take out of the list', s.id)) + '</div>';
+    var busy = Boolean(jobOf(s.id)) || s.state === 'waiting', at = library.set.songs.indexOf(s);
+    function step(act, name, off) { return '<button data-act="' + act + '" data-value="' + esc(s.id) + '"' + (off ? ' disabled' : '') + '>' + name + '</button>'; }
+    return '<div class="drawer">' + group('', 'three', step('up', 'Move up', at === 0) + step('down', 'Move down', at === library.set.songs.length - 1) +
+      '<button data-act="versions" data-value="' + esc(s.id) + '" aria-expanded="' + Boolean(others) + '">Other versions</button>') + (others ? otherRows() : '') +
+      group('', 'one', '<button class="danger" data-act="out" data-value="' + esc(s.id) + '">' + icon('trash') + (busy ? 'Stop and delete' : 'Delete from the list') + '</button>') + '</div>';
+  }
+  // A song that was held and let go where it was, or one without a chart.
+  function openSong(item) {
+    turned = performance.now();  // The second tap of a double one doesn't close it again.
+    opened = item; others = null; more = false;
+    list();
+    var box = root && root.querySelector('.drawer');
+    if (box) box.scrollIntoView({block:'nearest'});
+  }
+  // It takes its new place on the phone at once. The answer of the PC, or its refusal, brings the list as it is.
+  function moveSong(item, to) {
+    var rows = library.set.songs, s = songOf(item), from = rows.indexOf(s);
+    drawn.listsHtml = '';  // The rows on the page have changed places by hand.
+    if (!s || from === to || saving) return;
+    rows.splice(from, 1);
+    rows.splice(to, 0, s);
+    changeSet('move', {item:item, to:to});
   }
   // How far each song is that the PC works on. Only these few places change, so nothing moves under a finger.
   function paintWork() {
@@ -1210,7 +1364,7 @@ var Song = (function() {
         return false;
       });
       if (app.tab === 'song') result = '';
-      setText('tabSong', 'Songs' + (percent ? ' ' + percent + '%' : result ? ' ' + result : ''));
+      setText('songsWord', 'Songs' + (percent ? ' ' + percent + '%' : result ? ' ' + result : ''));
       tab.classList.toggle('failed', result === 'failed');
       tab.classList.toggle('busy', Boolean(w));
       tab.style.setProperty('--work', percent / 100);
@@ -1264,8 +1418,14 @@ var Song = (function() {
     id('songLoad').textContent = way[1];
     ready();
   }
-  // The button by the field stands out once there is something to send.
-  function ready() { id('songLoad').classList.toggle('primary', Boolean(id('songInput').value.trim())); }
+  // The button by the field comes once there is something to send, and the one beside it closes what is open.
+  function ready() {
+    var some = Boolean(id('songInput').value.trim()), shut = some || more;
+    id('songLoad').hidden = !some;
+    id('songMenu').setAttribute('aria-label', some ? 'Clear' : more ? 'Close' : 'More');
+    id('songMenu').setAttribute('aria-expanded', String(more));
+    put('songMenu', icon(shut ? 'close' : 'more'));
+  }
   function submit(text) {
     if (!text) return;
     if (naming || view === 'sets') id('songInput').blur();
@@ -1291,8 +1451,8 @@ var Song = (function() {
     if (!song) picked = '';  // The other phone took it out.
     var top = '<b>' + esc(set.name) + '</b>', done = button('editSet', 'Done');
     if (naming) return sheetTop(top, '', '', 'Type the new name.', button('keepName', 'Cancel')) + editRows(set, song);
-    return sheetTop(top, done, song && song.title, song ? 'Tap Put here at its new place.' : set.total ? 'Tap a song to move it or take it out.' : 'The list is empty.',
-      song ? button('outSong', 'Take out') : '') + editRows(set, song);
+    return sheetTop(top, done, song && song.title, song ? 'Tap Put here at its new place.' : set.total ? 'Tap a song to move or delete it.' : 'The list is empty.',
+      song ? button('outSong', 'Delete') : '') + editRows(set, song);
   }
   function editRows(set, song) {
     return set.songs.map(function(s, i) {
@@ -1301,26 +1461,25 @@ var Song = (function() {
     }).join('') + '<div class="head"><b>This list</b></div>' + group('', 'two', button('nameSet', 'Rename') + button('deleteSet', 'Delete list'));
   }
   function setsSheet() {
-    return sheetTop(button('menu', 'Back') + '<b>Lists</b>', '', '', 'Tap a list to open it.') + library.sets.slice().reverse().map(function(s) {
+    return sheetTop(button('back', 'Back') + '<b>Lists</b>', '', '', 'Tap a list to open it.') + library.sets.slice().reverse().map(function(s) {
       var on = s.id === library.set.id;
       return '<div class="row' + (on ? ' on' : '') + '"><button class="pick" data-act="openList" data-value="' + esc(s.id) + '"><b>' + esc(s.name) + '</b><small>' +
         '<span class="num">' + s.total + '</span> ' + (s.total === 1 ? 'song' : 'songs') + (on ? ', <span class="state">open now</span>' : '') + '</small></button></div>';
     }).join('');
   }
-  // Everything that is not needed for playing.
-  function menuSheet() {
-    var set = library.set, ready = set.songs.some(function(s) { return s.state === 'offline'; }), parts = (app.state.locators || []).length + (app.state.songs || []).length;
-    function item(act, name, more) { return '<div class="row"><button class="pick" data-act="' + act + '"><b>' + name + '</b><small>' + more + '</small></button></div>'; }
-    return sheetHead('Song list') + item('editSet', 'Edit the list', set.total ? 'Move songs or take them out' : 'Rename or delete it') +
-      item('sets', 'Lists', library.sets.length > 1 ? esc(set.name) + ' is open' : 'A list for each show') +
-      (set.missing ? item('prepare', 'Download what is missing', '<span class="num">' + set.missing + '</span> of <span class="num">' + set.total + '</span> songs') : '') +
-      (ready ? item('stage', 'Put all songs into Live', 'As muted tracks, so each one starts at once') + item('take', 'Copy the list to a USB drive', 'With the audio and the charts') : '') +
-      item('openSet', 'Open a list from a USB drive', 'The drive goes into the PC') +
-      (parts ? item('parts', 'Sections of this Live set', 'Locators, notes and saved parts') : '') +
-      (library.local ? item('pcPanel', 'This PC', 'Download tools, space and saved songs') : '');
+  // Everything that is not needed for playing, above the songs.
+  function moreRows() {
+    var box = id('moreRows');
+    box.hidden = !more || !library;
+    if (box.hidden) return put('moreRows', '');
+    var set = library.set, ready = set.songs.some(function(s) { return s.state === 'offline'; });
+    put('moreRows', group('', 'two', button('editSet', 'Edit the list') + button('sets', 'Lists') + (set.missing ? button('prepare', 'Download what is missing') : '') +
+      (ready ? button('stage', 'Put all songs into Live') + button('take', 'Copy to a USB drive') : '') + button('openSet', 'Open from a USB drive') +
+      ((app.state.locators || []).length + (app.state.songs || []).length ? button('parts', 'Sections of this Live set') : '') + button('recordSettings', 'Record settings') +
+      (library.local ? button('pcPanel', 'This PC') : '')));
   }
 
-  function sheetHead(title) { return '<div class="head sheet">' + button(title === 'Song list' ? 'back' : 'menu', 'Back') + '<b>' + title + '</b></div>'; }
+  function sheetHead(title) { return '<div class="head sheet">' + button('back', 'Back') + '<b>' + title + '</b></div>'; }
   function takeSheet() {
     var p = places, html = sheetHead('Copy to a USB drive');
     if (!p) return html + '<p class="note">Looking for drives on the PC…</p>';
@@ -1366,10 +1525,12 @@ var Song = (function() {
   }
   function list() {
     if (!root || band || id('songList').hidden) return;
+    if (Sortable.dragged) return;  // Nothing changes under a finger, see free below.
+    ready();
+    moreRows();
     if (view === 'take') return put('lists', takeSheet());
     if (view === 'open') return put('lists', openSheet());
     if (view === 'pc') return put('lists', pcSheet());
-    if (view === 'menu') return library && put('lists', menuSheet());
     if (onSets(view)) return library && put('lists', view === 'edit' ? editSheet() : setsSheet());
     var html = '', next = question(), live = now.live || {};
     if (next && !hits && library && library.set.songs.some(asks)) next = null;  // It stands below its song.
@@ -1378,6 +1539,7 @@ var Song = (function() {
     if (hits) html += results(); else if (library) html += songs();
     put('lists', html);
     paintWork();
+    if (!hits && library && library.set.total > 1 && !app.met.song) { met('song'); notify('Hold a song to move or delete it.'); }
   }
   // Only the place where a new song would come from says that the PC has no internet. What is saved needs none.
   function noNet() {
@@ -1402,9 +1564,11 @@ var Song = (function() {
     if (staged && staged.running) html += line('Putting songs into Live <span class="num">' + staged.done + ' of ' + staged.of + '</span>', button('stopStage', 'Stop'));
     if (work) html += line(esc(work.text || 'Copying ' + work.title) + (work.state === 'running' ? ' <span class="num">' + work.done + ' of ' + work.total + '</span>' : ''),
       work.state === 'running' || work.state === 'waiting' ? button('stopWork', 'Stop') : work.state === 'failed' && work.kind === 'open' ? button('openSet', 'Open a list') : '', work.state === 'failed' ? 'bad' : '');
-    if (library.undo && performance.now() - back < 9000 && back) html += line(esc(library.undo.text), button('undoSet', 'Undo'));
     if (library.sets.length > 1) html += '<div class="head"><b>' + esc(set.name) + '</b></div>';
-    return html + (set.songs.map(row).join('') || '<p class="note">Type a song on top. It downloads by itself, your open Live set lines up with it, and its chords show here.</p>');
+    var rows = set.songs.map(row);
+    // Undo stands in the place of a deleted song, so no other one moves under the finger.
+    if (back && library.undo && library.undo.no === back.no && performance.now() < back.until) rows.splice(back.at, 0, line(esc(library.undo.text), button('undoSet', 'Undo'), 'gone'));
+    return html + (rows.join('') || '<p class="note">Type a song on top. It downloads by itself, your open Live set lines up with it, and its chords show here.</p>');
   }
   // Beside Play and Record, only while there is something to do: the next song after the end of this one, or a new mix.
   function nextLine() {
@@ -1487,27 +1651,32 @@ var Song = (function() {
     band = Boolean(readonly);
     ws.innerHTML = '<div class="song' + (band ? ' band' : '') + '" id="song">' + (band ? '' :
       '<section id="songList" class="lists-view"><form id="songForm" class="find"><input id="songInput" aria-label="Song title or link" placeholder="Type a song" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">' +
-      '<button id="songLoad">Get</button><button id="songMenu" type="button" data-act="menu" aria-label="More">' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></form><div id="lists" class="lists"></div></section>') +
-      '<section id="songChart" class="chart" hidden><div class="title" id="title">' + (band ? '' : '<button id="songBack" data-act="back">Songs</button>') +
-      '<b class="name" id="songTitle"></b><span class="meta"><span id="songKind"></span><span class="num" id="songBpm"></span><span id="songKey"></span><span id="songFree">Free timing</span><span class="state" id="songState"></span></span>' +
-      (band ? '' : '<button id="songStart" aria-label="To the start of the song">To start</button>') + '</div>' +
+      '<button id="songLoad" class="primary" hidden>Get</button><button id="songMenu" type="button" data-act="menu" aria-controls="moreRows"></button></form>' +
+      '<div id="moreRows" class="more" role="group" aria-label="More" hidden></div><div id="lists" class="lists"></div></section>') +
+      '<section id="songChart" class="chart" hidden><div class="title" id="title">' + (band ?
+        '<b class="name" id="songTitle"></b><span class="meta"><span id="songKind"></span><span class="num" id="songBpm"></span><span id="songKey"></span><span id="songFree">Free timing</span><span class="state" id="songState"></span></span>' :
+        '<button id="songBack" data-act="back" aria-label="Songs">' + icon('back') + '</button><div class="who"><b class="name" id="songTitle"></b>' +
+        '<small><span class="state" id="songState"></span><span id="songKind"></span><span id="songFree">Free timing</span></small></div>' +
+        '<button id="songStart" class="primary" hidden>Play this</button><span class="meta"><span id="songKey"></span><span class="num" id="songBpm"></span></span>' +
+        '<button id="songMore" data-act="more" aria-controls="panel"></button>') + '</div>' +
       '<div class="over">' + (band ? '' : '<section id="passage" class="passage" aria-label="Song timeline"></section>') + '<div class="line bad" id="liveText" hidden></div><div class="beats" id="beats" aria-hidden="true"></div></div>' +
-      '<div class="hero" id="hero"><div><span id="where"></span><strong id="nowChord"></strong></div><div id="nextBox"><span>Up next</span><strong id="nextChord"></strong><span id="nextPart"></span></div></div>' +
+      '<div class="hero" id="hero"><div><span id="where"></span><strong id="nowChord"></strong></div><div id="nextBox">' + (band ? '<span>Up next</span><strong id="nextChord"></strong>' :
+        '<div class="then"><span class="say">Up next</span>' + icon('arrow') + '<strong id="nextChord"></strong></div>') + '<span id="nextPart"></span></div></div>' +
       '<div class="map" id="map"></div><div class="panel" id="panel" hidden></div><div class="tool-row" id="toolRow"><div class="tools" id="tools"></div>' +
       (band ? '' : '<div class="balance" id="balance" role="group" aria-label="Song balance" hidden></div>') + '</div></section>' +
       '<div class="probes" aria-hidden="true"><div id="probe" class="probe own"></div><div id="mapProbe" class="probe"></div></div>' +
       '<span id="say" class="say" role="status"></span></div>';
     root = id('song'); drawn = {};
+    root.onmousedown = function(e) { if (performance.now() - turned < 400) e.preventDefault(); };  // Else the second tap of a double one opens the keyboard.
     root.onclick = function(e) {
       var b = e.target.closest('button'), act = b && b.dataset.act;
-      // The second tap of a double tap must not hit a row of the page that just appeared.
-      if (performance.now() - turned < 400 && e.target.closest('#lists .row, .range-actions')) return;
+      // The second tap of a double tap must not hit something on the page that just appeared.
+      if (performance.now() - turned < 400 && e.target.closest('#lists .row, #sectionStrip, #map')) return;
       if (act && ACTS[act]) return ACTS[act](b.dataset.value, b);
       var cell = e.target.closest('.bar');
       if (!cell || band || (e.detail && performance.now() - pressed > 500)) return;  // A long press never jumps.
       if (editing) return pickBar(Number(cell.dataset.beat));
-      tapBar(Number(cell.dataset.beat));
+      tapBar(Number(cell.dataset.beat), cell);
     };
     // Following stops only when the player himself scrolls.
     var map = id('map');
@@ -1534,26 +1703,30 @@ var Song = (function() {
     map.onpointerdown = function() { pressed = touched = performance.now(); };
     map.onscroll = id('songChart').onscroll = function() { if (performance.now() - touched < 1000 && Math.abs(this.scrollTop - want) > 2) setFollow(false); };
     if (!band) {
+      if (sorter) sorter.destroy();
+      sorter = inHand(id('lists'), {item:'.item', handle:'.pick', open:function(el) { openSong(el.dataset.song); }, moved:function(el, to) { moveSong(el.dataset.song, to); }, free:list});
+      onHold(id('passage'), '[data-act=section]', holdPart, reachPart, leavePart);
+      // A held bar opens its chord, but never while the song goes on.
+      onHold(map, '.bar', function(cell) { if (!plays() && takePhase() === 'idle' && !chart.draft) pickBar(Number(cell.dataset.beat)); });
       id('nextLine').onclick = function(e) {
         var b = e.target.closest('button');
         if (b && ACTS[b.dataset.act]) ACTS[b.dataset.act](b.dataset.value, b);
       };
       id('songStart').onclick = function() {
         if (/^(recording|countIn)$/.test(takePhase())) return notify('Stop recording first.');
-        if (!agreed(viewing ? viewing.rendition : 'start')) return;
-        if (viewing) return Song.play();
-        setFollow(true); takeCommand('toStart');
+        if (viewing) begin(viewing.rendition, Song.play);
       };
       id('songForm').onsubmit = function(e) { e.preventDefault(); submit(id('songInput').value.trim()); };
       id('songInput').oninput = function() { unsent = ''; ready(); search(this.value.trim()); };
       refresh();
     }
     if (document.fonts && document.fonts.load) document.fonts.load('700 20px "Space Grotesk"').then(function() { fit(); paint(); });
-    empty(); picked = opened = ''; naming = false; viewing = others = null;
+    empty(); picked = opened = ''; naming = more = false; viewing = others = null;
     if (panel === 'balance') panel = '';
     view = band || now.active && (plays() || jump) && result !== 'failed' ? 'chart' : 'list';  // What failed is in the list.
     jump = false;
     pick(); go(view); transport();
+    turned = -400;  // The finger that opened the tab was not on any of this.
     if (chart) notice();
   }
   // Answers can overtake each other. Only a restarted PC counts from the beginning again.
@@ -1596,7 +1769,12 @@ var Song = (function() {
   setInterval(function() { if (root && root.isConnected) paint(); }, 50);
 
   return {
-    preview:preview, balance:balance,
+    preview:preview, balance:balance, open:open, loop:loop, canLoop:canLoop, loopText:partText,
+    shows: function(name) { return onChart() && panel === name; },
+    // What repeats now, or will with the next tap on Play.
+    loops: function() { return onChart() && (plays() && !viewing ? Boolean(app.state.looping) : Boolean(part)); },
+    // Back to the song that is on in Live.
+    show: function() { if (now.active) openChart(now.active.rendition); },
     // Another tab opened, or Panic: nothing starts by itself any more. Answers and timers that come later find no page.
     leave: function() { after = null; away(); },
     agreed: agreed, asks: function(v) { return plays() && sure === v; },
@@ -1612,20 +1790,36 @@ var Song = (function() {
     close: function() { if (panel) open(panel); },
     // From the keyboard, back to the button that opened it.
     escape: function() {
-      var button = {reading:'tShift', balance:'tBalance'}[panel] || 'tSound';
-      if (panel && root && root.isConnected) { open(panel); land(id(button)); }
+      var button = panel === 'balance' ? 'tBalance' : band ? 'tShift' : 'songMore';
+      if (!root || !root.isConnected) return;
+      if (view === 'chart') { if (edit) closeEdit(); else if (panel) { open(panel); land(id(button)); } }
+      else if (more) { more = false; list(); land(id('songMenu')); }
+      else if (opened) { var row = '.pick[data-value="' + opened + '"]'; opened = ''; list(); land(root.querySelector(row)); }
     },
     // What Record takes of the song, if it is not all of it: for the PC, and in words.
-    part: function() { return onChart() ? part : null; },
+    part: function() { return onChart() && !wholeSong() ? part : null; },
     partText: function() { return partText() + ', ' + plural(Math.round((part.end - part.start) * 60 / chart.bpm), 'second'); },
     partBars: partText,
     // The chart on the screen is not Live's song. Play then starts it, and Record opens it first.
     other: function() { return Boolean(viewing && view === 'chart'); },
-    play: function() { after = null; var line = rowOf(viewing.rendition); play(line ? line.id : viewing.rendition); },
+    play: function() {
+      var line = rowOf(viewing.rendition), of = viewing.rendition, beat = place();
+      after = null;
+      if (beat <= chart.start + .01) return play(line ? line.id : of);
+      return Song.openThen(function() { post({do:'jump', rendition:of, beat:beat}).then(function(r) { if (r) takeCommand('play'); }); });
+    },
+    // What a second tap on Play begins anew on a chart: the part that repeats, or the song that is only read. Else nothing.
+    again: function() {
+      var of = viewing && viewing.rendition, line = of && rowOf(of), turn = !of && plays() && app.state.looping;
+      var chosen = turn ? {song:chart.rendition, start:turn[0], end:turn[1]} : part;
+      if (!onChart() || of && plays() || !of && !Song.loops()) return null;
+      if (!of) return function() { fromStart({part:chosen, loop:true}); };
+      return function() { if (!chosen) app.asked.then(function() { after = null; play(line ? line.id : of); }); };
+    },
     openThen: function(then) {
       var line = rowOf(viewing.rendition), wait = after = {rendition:viewing.rendition, then:then};
       setTimeout(function() { if (after === wait && !wait.seen) after = null; }, 10000);
-      play(line ? line.id : viewing.rendition, 'stop').then(function(r) { if (!r) after = null; });
+      return play(line ? line.id : viewing.rendition, 'stop').then(function(r) { if (!r) after = null; return r; });
     },
     link: function(ok) { linked = ok; if (root) { ask(); paint(); } },
     onChart: onChart

@@ -595,7 +595,7 @@ class WindowTests(PageCase):
         self.assertNotIn("next", self.window(home, clicks=["late", "band"], sse_clients=0)[0])  # Another code, and nobody has tried it yet.
         seen, _ = self.window(home, clicks=["late", "next"], sse_clients=0)
         self.assertEqual((self.left(seen), self.calls), ({"noNet": "One moment…"}, [["/api/local/wifi-on", "{}"]]))
-        joined = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1}}
+        joined = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1, "waits": True}}
         self.assertEqual(self.window(joined, clicks=["late"])[0]["hint"], self.NO_DATA)  # Some phones prefer it to a Wi-Fi without internet.
         self.assertEqual(self.window({**joined, "wifi": self.ON}, clicks=["late"], later=joined)[0]["hint"], self.STAY)
 
@@ -637,7 +637,7 @@ class WindowTests(PageCase):
         self.assertEqual((seen["pinLabel"], seen["pin"], "Third Hand K7" in seen["byHand"]), ("Password", "abcdefgh2345", True))
         self.assertNotIn("addressLine", seen)
         self.assertNotIn("network", seen)
-        joined = {**there, "wifi": {**self.ON, "phones": 1}}
+        joined = {**there, "wifi": {**self.ON, "phones": 1, "waits": True}}
         for args in ((joined,), ({**there, "wifi": self.ON}, ["next"])):  # Windows says that a phone has joined, or the player does.
             seen, _ = self.window(*args)
             self.assertEqual((seen["title"], seen["hint"], seen["next"], self.code),
@@ -645,19 +645,24 @@ class WindowTests(PageCase):
             self.assertEqual((seen["address"], "addressLine" in seen, seen["pinLabel"]), (self.OWN["url"], True, "Controller PIN"))
             self.assertNotIn("network", seen)  # There is only one.
         seen, _ = self.window(joined, clicks=["next"])
-        self.assertEqual((seen["title"], self.code), ("Scan code 1 of 2", self.FIRST))
-        seen, _ = self.window(joined, clicks=["next"], later={"wifi": {**self.ON, "phones": 2}})
+        self.assertEqual((seen["title"], self.code), ("Another phone: code 1 of 2", self.FIRST))
+        seen, _ = self.window(joined, clicks=["next"], later={"wifi": {**self.ON, "phones": 2, "waits": True}})
         self.assertEqual(seen["title"], "Scan code 2 of 2")
+        # The phone inside has Third Hand now. The next one has to join first.
+        plays = {"wifi": {**self.ON, "phones": 1, "waits": False}}
+        for args, more in ((({**there, **plays},), {}), ((joined,), {"later": plays})):
+            seen, _ = self.window(*args, **more)
+            self.assertEqual((seen["title"], seen["next"], self.code), ("Another phone: code 1 of 2", "Show code 2", self.FIRST))
         seen, _ = self.window({**joined, "link": "blocked"})
         self.assertEqual(seen["hint"], "First allow phone connections, then scan.")
 
     def test_the_band_and_the_camera_phone_join_first_too(self):
         film = {"on": True, "firewall_ok": True, "ready": False, "here": False, "text": "", "folder": "", "addresses": [self.OWN["ip"]]}
-        there = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1}, "camera": film}
+        there = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1, "waits": True}, "camera": film}
         for who, picture in (("band", "/api/qr.svg?role=band" + self.SECOND), ("camera", "/api/qr.svg?role=camera&text=192.168.137.1")):
             seen, _ = self.window(there, clicks=[who])
-            self.assertEqual((seen["title"], self.code, "steps" in seen), ("Scan code 1 of 2", self.FIRST, False))
-            seen, _ = self.window(there, clicks=[who], later={"wifi": {**self.ON, "phones": 2}})
+            self.assertEqual((seen["title"], self.code, "steps" in seen), ("Another phone: code 1 of 2", self.FIRST, False))
+            seen, _ = self.window(there, clicks=[who], later={"wifi": {**self.ON, "phones": 2, "waits": True}})
             self.assertEqual((seen["title"], seen["hint"], self.code, "steps" in seen), ("Scan code 2 of 2", self.STAY, picture, who == "camera"))
             seen, _ = self.window(there, clicks=[who, "control"])
             self.assertEqual((seen["title"], self.code), ("Scan code 2 of 2", "/api/qr.svg?role=control" + self.SECOND))
@@ -995,7 +1000,7 @@ class PackagingTests(unittest.TestCase):
         key = server.page_key()
         self.assertRegex(key, "^[0-9a-f]{8}$")
         read = Path.read_bytes
-        for name in ("ui.html", "song.js", "song.css", "ways.js", "band.html"):
+        for name in ("ui.html", "song.js", "song.css", "ways.js", "sortable.js", "band.html"):
             with patch.object(Path, "read_bytes",
                               lambda path: read(path) + (b" " if path.name == name else b"")):
                 self.assertNotEqual(server.page_key(), key, name)

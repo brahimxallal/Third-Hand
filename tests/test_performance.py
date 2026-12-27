@@ -303,6 +303,124 @@ class PartTests(Take):
             self.p.perform({"type": "recordTake", "bars": 2, "part": {"song": "v1", "start": 0, "end": 8}})
 
 
+class FromStartTests(Take):
+    """Play tapped twice starts from the beginning. The first tap has acted already, and Live may not have told yet."""
+
+    def setUp(self):
+        super().setUp()
+        self.p.receive("/live/song/get/current_song_time", [200.0])  # In the second song, which begins at 160.
+
+    def live(self, playing):
+        """Live says whether it plays, and what the PC then asks of it."""
+        self.sent.clear()
+        self.rig.is_playing = playing
+        self.p.told()
+        return [(m[0], *m[2:]) for m in self.sent]
+
+    def again(self, **more):
+        self.sent.clear()
+        self.tap("play", **{"from": "start", **more})
+        return [(m[0], *m[2:]) for m in self.sent]
+
+    def test_live_stands_still(self):
+        self.assertEqual(self.again(), [("/stagerig/play", 160.0)])
+
+    def test_live_plays(self):
+        self.live(True)
+        self.assertEqual(self.again(), [("/stagerig/locate", 160.0)])
+
+    def test_the_first_tap_was_play(self):
+        self.tap("play")
+        self.assertEqual(self.again(), [])  # Live would lose a place that it hears before it has begun.
+        self.assertEqual(self.live(False), [])
+        self.assertEqual(self.live(True), [("/stagerig/locate", 160.0)])
+        self.assertEqual(self.live(True), [])
+
+    def test_the_first_tap_was_stop(self):
+        self.live(True)
+        self.tap("stop")
+        self.assertEqual(self.again(), [])
+        self.assertEqual(self.live(True), [])  # Sent before Live heard of the stop.
+        self.assertEqual(self.live(False), [("/stagerig/play", 160.0)])
+        self.assertEqual(self.live(True), [])
+
+    def test_one_tap_on_play_or_stop_stays_what_it_is(self):
+        self.tap("play")
+        self.assertEqual(self.live(True), [])
+        self.tap("stop")
+        self.assertEqual(self.live(False), [])
+        self.assertEqual(self.again(), [("/stagerig/play", 160.0)])
+
+    def test_a_second_tap_counts_for_a_moment_only(self):
+        self.tap("play")
+        self.again()
+        self.now += 4
+        self.assertEqual(self.live(True), [])  # Somebody presses Play in Live much later.
+        self.tap("stop")
+        self.now += 4
+        self.assertEqual(self.again(), [("/stagerig/play", 160.0)])  # Nothing was heard of the stop, and nothing hangs.
+
+    def test_a_stop_after_it_is_the_last_word(self):
+        self.tap("play")
+        self.again()
+        self.tap("stop")
+        self.assertEqual(self.live(True), [])
+        self.assertEqual(self.live(False), [])
+
+    def test_a_part_that_repeats_begins_again(self):
+        song = {"id": "v1", "song": "f.wav", "title": "Northbound", "start": 0.0, "end": 200.0}
+        self.rig.songs, self.rig.picture = Obj(live=Obj(span=lambda: song)), Obj(can_rehearse=True)
+        chosen = dict(part=dict(song="v1", start=64, end=96), loop=True)
+        begin = [("/stagerig/play", 64.0, 96.0, 1, "f.wav")]
+        self.assertEqual(self.again(**chosen), begin)
+        self.live(True)
+        self.assertEqual(self.p.snapshot()["looping"], [64, 96])
+        self.assertEqual(self.again(**chosen), [("/stagerig/locate", 64.0)])
+        self.tap("stop")
+        self.assertEqual(self.again(**chosen), [])
+        self.assertEqual(self.live(False), begin)
+
+    def test_a_prepared_song_begins_at_its_first_bar(self):
+        self.rig.songs = Obj(live=Obj(span=lambda: {"id": "v1", "song": "f.wav", "title": "Northbound", "start": 0.0, "end": 280.0}))
+        self.assertEqual(self.again(), [("/stagerig/play", 0.0)])
+
+    def test_a_take_goes_on(self):
+        self.stat("recording", self.record())
+        with self.assertRaisesRegex(ValueError, "Finish the take"):
+            self.again()
+
+    def test_a_first_tap_that_was_refused_holds_nothing_up(self):
+        self.tap("play")
+        self.again()
+        self.p.receive("/stagerig/play", [0, self.p._play_id, "Live didn't start."])
+        self.assertEqual(self.p.error, "Live didn't start.")
+        self.assertEqual(self.live(True), [])
+        self.live(False)
+        with self.assertRaisesRegex(ValueError, "Close and reopen"):
+            self.tap("play", part=dict(song="v1", start=64, end=96), loop=True)
+        self.assertEqual(self.again(), [("/stagerig/play", 160.0)])
+
+    def test_a_refusal_after_the_wait_is_told(self):
+        self.tap("play")
+        self.again()
+        self.p.receive("/live/song/get/record_mode", [1])  # Somebody presses Record in Live.
+        self.assertEqual(self.live(True), [])
+        self.assertIn("Finish the take", self.p.error)
+
+    def test_live_without_our_script(self):
+        self.p = Performance(self.rig)
+        self.p.receive("/live/song/get/current_song_time", [200.0])
+        there = ("/live/song/set/current_song_time", 0.0)
+        self.sent.clear()
+        self.tap("play", **{"from": "start"})
+        self.assertEqual(self.sent, [there, ("/live/song/continue_playing",)])
+        self.sent.clear()
+        self.rig.is_playing = True
+        self.p.told()
+        self.tap("play", **{"from": "start"})
+        self.assertEqual(self.sent, [there])
+
+
 class TakeTests(Take):
     def test_one_tap_records_the_song_and_keep_ends_the_take(self):
         state = self.p.snapshot()
@@ -601,6 +719,14 @@ class TakeTests(Take):
 
 
 class DemoTests(Clock):
+    def test_play_tapped_twice_starts_from_the_beginning(self):
+        self.tap("jumpLocator", index=2)
+        for first in ("play", "stop"):  # It stands still, then it plays.
+            self.tap(first)
+            self.tap("play", **{"from": "start"})
+            self.assertEqual((self.rig.is_playing, self.p.song_time), (True, 0.0))
+            self.p.song_time = 20.0
+
     def setUp(self):
         super().setUp()
         timer = patch("demo_take.threading.Timer")

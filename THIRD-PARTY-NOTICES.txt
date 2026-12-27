@@ -36,6 +36,9 @@ AbletonOSC, commit 0ca68214bd62c9b5cb641ca34006cfd70ba94430
   Its license file is copied into Live's folder with it.
 Feather icons, the signs for full screen, settings and Panic
   MIT License, Copyright (c) 2013-2023 Cole Bemis. https://github.com/feathericons/feather
+SortableJS 1.15.7, moves a held song or sound to another place
+  MIT License, Copyright (c) 2019 All contributors to Sortable.
+  https://github.com/SortableJS/Sortable
 Space Grotesk font
   SIL Open Font License 1.1, Copyright 2020 The Space Grotesk Project Authors.
   https://github.com/floriankarsten/space-grotesk
