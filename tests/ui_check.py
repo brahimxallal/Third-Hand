@@ -226,6 +226,16 @@ def stage(page, base):
     page.wait_for_selector('#metro[aria-pressed=true]')
     page.click("#metro")
     page.wait_for_selector('#metro[aria-pressed=false]')
+    # Two quick taps leave it as it was, also when Live takes a moment to answer.
+    rig, news = server.rig, server.rig._broadcast_now
+    rig._broadcast_now = lambda: None
+    page.click("#metro")
+    until(lambda: rig.performance.metronome)
+    page.click("#metro")
+    page.wait_for_timeout(200)
+    rig._broadcast_now = news
+    rig._schedule_broadcast()
+    assert not rig.performance.metronome, "A quick second tap on Click asks for the same again."
     page.evaluate("perform({type: 'jumpLocator', index: 2})")
     page.wait_for_function("app.state.song_time === 48")
     page.click("#toStart")
@@ -981,7 +991,9 @@ def cancelled(page):
 
 def parts_stay(page):
     """A part stays under the finger that taps it, also one that the edge of the screen cuts off. Two taps play from there."""
-    for width, height in ((320, 568), (390, 844)):
+    rig = server.rig
+    news = rig._broadcast_now
+    for width, height, at_once in ((320, 568, False), (390, 844, False), (320, 568, True), (390, 844, True)):
         page.set_viewport_size({"width": width, "height": height})
         drawn(page)
         name, x, y = page.evaluate("""() => {
@@ -991,8 +1003,11 @@ def parts_stay(page):
             const box = cut.getBoundingClientRect();
             strip.scrollLeft = box.left + box.width / 2 - end;  // The edge goes through its middle.
             return [cut.textContent, end - 8, box.top + box.height / 2]; }""")
+        if at_once:  # The PC collects what follows closely: the new place and that it plays from there.
+            rig._broadcast_now = lambda: rig.is_playing and news()
         page.mouse.dblclick(x, y)
         page.wait_for_function("name => $('sectionStrip').querySelector('[aria-current]').textContent === name && Clock.playing()", arg=name)
+        rig._broadcast_now = news
         assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).textContent", [x, y]) == name, f"{width}x{height}: {name} left the finger."
         tap(page, "#play")
         page.wait_for_function("!app.state.is_playing")
@@ -2834,6 +2849,7 @@ def stage_transport(browser, base):
     assert page.is_hidden("#recPanel") and page.is_hidden("#planLine"), "Record settings of Songs stand on Stage."
     tap(page, "#play")
     page.wait_for_function("Clock.playing()")
+    drawn(page)
     assert sent[-1] == {"type": "play"} and not page.evaluate("app.state.looping"), f"Stage plays a part: {sent[-1]}"
     assert page.locator("#dock button:visible").evaluate_all(NAMED) == ["Layer", "Queue", "Saved sounds", "Stop Northbound", "Record, stop first", "Camera Off"]
     assert page.is_disabled("#record")
@@ -3047,6 +3063,58 @@ def saved_sounds(browser, base):
 KEYBOARDS = "Array.from(document.querySelectorAll('.bus-col'), c => Array.from(c.querySelectorAll('.pad-name'), n => n.textContent).join(', '))"
 
 
+def news_waits(browser, base):
+    """News from the PC takes nothing away from under a finger: a hold still has it in hand, and a tap still counts. It shows right after."""
+    rig = server.rig
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    piano, clav = rig.raw_tracks[1], rig.raw_tracks[2]
+
+    def news(target):
+        """A finger is down, and somebody else turns a sound on or off."""
+        page.locator(target).evaluate("el => { window.mine = el; window.taken = 0; el.addEventListener('click', () => taken++); }")
+        finger = touch(page, target)
+        finger.down()
+        rig.perform({"type": "setParam", "track": 2, "param": "arm", "value": not clav["arm"]})
+        page.wait_for_function("on => app.state.tracks[2].arm === on", arg=clav["arm"])
+        drawn(page)
+        assert page.evaluate("mine.isConnected"), f"{target}: drawn again under the finger."
+        return finger
+
+    def shown():
+        page.wait_for_function("!app.redraw && !app.dragging && !mine.isConnected")
+        assert page.evaluate("app.state.tracks[2].arm") == clav["arm"]
+
+    for tab, name, button, done, what in (
+            ("#tabPerform", '.pad:has-text("Grand Piano")', '.pad:has-text("Grand Piano")', "#backdrop.open", "arm"),
+            ("#tabMix", '.ch-pick:has-text("Grand Piano")', '.ch-btn.solo[aria-label$="Grand Piano"]', '.ch-pick[aria-pressed="true"]', "solo")):
+        page.click(tab)
+        page.wait_for_selector(name)
+        finger = news(name)
+        page.wait_for_function("app.dragging > 0")
+        finger.up()
+        page.wait_for_selector(done)
+        shown()
+        if tab == "#tabPerform":
+            page.keyboard.press("Escape")
+            page.locator("#backdrop.open").wait_for(state="hidden")
+        before = piano[what]
+        news(button).up()
+        until(lambda: piano[what] is not before)
+        assert piano[what] is not before and page.evaluate("taken") == 1, f"{button}: the tap was lost."
+        shown()
+        rig.perform({"type": "setParam", "track": 1, "param": what, "value": before})
+    # A palm beside the buttons holds nothing back, and a touch that never ends does so only for a moment.
+    page.click("#tabPerform")
+    for place, most in (("#workspace", 500), ('#workspace [aria-label^="Octave down"]', 3000)):
+        page.evaluate("""place => { const el = document.querySelector(place); window.mine = document.querySelector('.pad');
+            el.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerId: 70})); }""", place)
+        rig.perform({"type": "setParam", "track": 2, "param": "arm", "value": not clav["arm"]})
+        page.wait_for_function("!mine.isConnected", timeout=most)
+    page.close()
+
+
 def own_order(browser, base):
     """Hold an instrument and it is in hand: taken along it finds a new place, also on the other keyboard, and let go where it was
     it gets a new name. Nothing plays by it. The same can be done with buttons, and the Mixer has the same order."""
@@ -3200,6 +3268,7 @@ def stage_alone(browser, base):
     # Everything a player changes while playing works right there.
     page.tap("#keyUp")
     page.wait_for_function("app.state.transpose === 1")
+    drawn(page)
     assert page.inner_text("#keyValue").split() == ["+1", "Transpose"]
     page.locator('.bus-bar button[aria-label^="Octave up"]').first.tap()
     page.wait_for_function("app.state.buses[0].octave === 1")
@@ -5518,15 +5587,23 @@ def channel_moment(browser, base):
             is_now(what, before)  # The click of the finger that left is no tap.
             page.locator(button).tap()
             is_now(what, not before)
-        # The next tap counts, however quickly it follows a hold.
+        # The next tap counts, however quickly it follows a hold or another tap. Live takes a moment to answer.
         page.evaluate(SILENT)
         finger = touch(page, button)
         finger.down()
         is_now(what, True)
-        finger.up()
-        page.locator(button).tap()
-        page.wait_for_timeout(300)
-        is_now(what, True)
+        news = rig._broadcast_now
+        for taps in (1, 2):
+            rig._broadcast_now = lambda: None
+            if taps == 1:
+                finger.up()
+            for _ in range(taps):
+                page.locator(button).tap()
+            page.wait_for_timeout(300)
+            rig._broadcast_now = news
+            rig._schedule_broadcast()
+            is_now(what, True)
+            page.wait_for_timeout(500)
         page.wait_for_timeout(450)
         page.locator(button).tap()
         is_now(what, False)
@@ -5922,11 +5999,11 @@ def first_taps(browser, base):
     settings(page)
     assert not page.is_visible("#from"), "Record settings offers a start that a chosen part doesn't use."
     page.click("#recClose")
-    page.evaluate("""() => { window.past = 0; (function look() {
-        var loop = app.state.looping;
-        if (loop && Clock.playing() && bar() >= loop[1]) past++;
-        requestAnimationFrame(look); })();
-        function bar() { var at = document.querySelector('.map .bar.at'); return at ? Number(at.dataset.beat) : -1; } }""")
+    # What the page draws counts. Between the PC's news and that, the old bar is still marked for a moment.
+    page.evaluate("""() => { window.past = 0; new MutationObserver(drawn => drawn.forEach(({target}) => {
+        const loop = app.state.looping;
+        if (loop && Clock.playing() && target.classList.contains('at') && Number(target.dataset.beat) >= loop[1]) past++;
+    })).observe($('map'), {subtree: true, attributes: true, attributeFilter: ['class']}); }""")
     tap(page, "#play")
     page.wait_for_function("Clock.playing() && app.state.looping")
     turns = page.evaluate("(app.state.looping[1] - app.state.looping[0]) * 60000 / app.state.tempo * 2.5")
@@ -7676,6 +7753,7 @@ def main():
         saved_sounds(browser, base)
         ways(browser, base)
         own_order(browser, base)
+        news_waits(browser, base)
         stage_alone(browser, base)
         code_without_live(browser, base)
         camera_sheet(browser, base)

@@ -1005,6 +1005,7 @@ var app = {
   queueMode: false,
   open: {},  // The channels whose sends and knobs are open, in both mixers.
   picked: {},  // The tracks whose faders move together, see takeAlong().
+  switched: {},  // What Solo, Mute and Click were last tapped to, see isOn().
   faders: {},  // The fader of each track in the Mixer
   leads: null,  // The one that a finger holds, and that takes the others along
   met: {},
@@ -1640,6 +1641,15 @@ function armButton(t) {
   button.sync();
   return button;
 }
+// Live takes a moment to answer. Until then the last tap counts, so a quick second one takes it back and doesn't ask for the same again.
+function isOn(what, live) {
+  var last = app.switched[what];
+  return last && Date.now() - last.at < 500 ? last.on : Boolean(live);
+}
+function setOn(what, on, intent) {
+  app.switched[what] = {on:on, at:Date.now()};
+  return perform(intent);
+}
 // Mute or Solo. It shows what Live has and changes that, also if another phone just did.
 function channelButton(t, param, label, on) {
   var id = chId(t), button = document.createElement('button');
@@ -1654,14 +1664,15 @@ function channelButton(t, param, label, on) {
     button.classList.toggle(on, Boolean(now[param]));
     button.setAttribute('aria-pressed', String(Boolean(now[param])));
   };
+  function turn(on) { return setOn(param + id, on, levelIntent(t, param, on)); }
   bindTap(button, function() {
     var now = findTrack(id);
-    if (now) { haptic(10); perform(levelIntent(t, param, !now[param])); }
+    if (now) { haptic(10); turn(!isOn(param + id, now[param])); }
   });
   // Held it counts for as long as the finger stays. What this returns puts it back, never before Live has heard of it.
   button.held = function() {
-    var now = findTrack(id), was = now && now[param], sent = now && perform(levelIntent(t, param, !was));
-    return function() { if (sent) sent.then(function() { perform(levelIntent(t, param, was)); }); };
+    var now = findTrack(id), was = now && isOn(param + id, now[param]), sent = now && turn(!was);
+    return function() { if (sent) sent.then(function() { turn(was); }); };
   };
   button.sync();
   return button;
@@ -1719,6 +1730,19 @@ function updateLevels() {
 // and back brings the balance back. One that was silent has no distance: it stays silent, and moves nobody when it comes up.
 var HOLD = 450;
 
+// The news waits while a finger is on a button, so that a hold can begin and a tap still finds its button. It ends with the click, which
+// comes just after the finger has left. A touch without an end counts for two seconds.
+var touching = {};
+function busy() { return app.dragging > 0 || Object.keys(touching).length > 0; }
+function keepFor(id, stays) {
+  clearTimeout(touching[id]);
+  touching[id] = setTimeout(function() { delete touching[id]; if (app.redraw && !busy()) { app.stale = true; redraw(); } }, stays);
+}
+$('workspace').addEventListener('pointerdown', function(e) { if (e.target.closest('button,[role=slider]')) keepFor(e.pointerId, 2000); }, true);
+['pointerup', 'pointercancel'].forEach(function(name) {
+  document.addEventListener(name, function(e) { if (touching[e.pointerId]) keepFor(e.pointerId, 60); }, true);
+});
+document.addEventListener('click', function() { Object.keys(touching).forEach(function(id) { keepFor(id, 0); }); });
 // What has waited for the last finger comes now.
 function handsFree() {
   if (app.dragging) return;
@@ -3838,7 +3862,7 @@ $('toStart').onclick = function() {
   updateTake();
   setTimeout(updateTake, 2550);  // The question ends by itself.
 };
-$('metro').onclick = function() { perform({type:'metronome', on:!app.state.metronome}); };
+$('metro').onclick = function() { var on = !isOn('click', app.state.metronome); setOn('click', on, {type:'metronome', on:on}); };
 $('click').onclick = function() { if (!justChanged()) { haptic(10); $('metro').onclick(); } };
 $('from').onchange = function() { setTakePref('from', this.value); };
 $('bars').onchange = function() { setTakePref('bars', Number(this.value)); };
@@ -4262,7 +4286,7 @@ function draw() {
     if (layout !== app.viewSignature) {
       // A new screen must never replace a pad, input or slider under the finger. The other controls still follow.
       // They show something else than was drawn by then, so the next news is drawn also if it is the old state again.
-      if (app.dragging) { app.redraw = true; app.viewSignature = null; updateLevels(); }
+      if (busy()) { app.redraw = true; app.viewSignature = null; updateLevels(); }
       else {
         app.viewSignature = layout;
         app.levelSignature = levels;

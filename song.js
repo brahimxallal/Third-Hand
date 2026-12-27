@@ -712,7 +712,8 @@ var Song = (function() {
     if (old) old.removeAttribute('aria-current');
     if (!cell || bare()) return;
     cell.setAttribute('aria-current', 'true');
-    var r = cell.getBoundingClientRect(), box = strip.getBoundingClientRect(), room = plays() ? r.width : 0;
+    var r = cell.getBoundingClientRect(), box = strip.getBoundingClientRect(), room = plays() && cell !== drawn.tapped ? r.width : 0;
+    drawn.tapped = null;
     if (r.right - room < box.left || r.left + room > box.right) strip.scrollLeft += r.left - box.left - 44;
   }
   function center(cell) {
@@ -1102,7 +1103,7 @@ var Song = (function() {
       if (again) again.focus({preventScroll:true});
     },
     editing: function() { editing = !editing; panel = ''; build(); land(editing ? id('map').querySelector('.bar') : id('songMore')); },
-    section: function(v, b, e) { tapBar(chart.sections[v][0], b, e); },
+    section: function(v, b, e) { drawn.tapped = b; tapBar(chart.sections[v][0], b, e); },
     instrument: function(v) { mine.instrument = Number(v); save(); },
     match: function() { mine.match = !mine.match; save(); },
     capo: function(v, b) {
