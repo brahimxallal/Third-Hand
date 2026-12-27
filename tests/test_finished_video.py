@@ -944,7 +944,12 @@ class Desk(unittest.TestCase):
 
     def result(self, key="k1"):
         """The plan and the sound in the finished file."""
-        return json.loads((self.videos / f"{key} cover.mp4").read_text())
+        for _ in range(50):
+            try:
+                return json.loads((self.videos / f"{key} cover.mp4").read_text())
+            except PermissionError:  # Windows opens no file for anybody in the moment in which another one takes its place.
+                time.sleep(.02)
+        self.fail("Nobody can read the finished video.")
 
     def todo(self, *what):
         (self.folder / "todo.txt").write_text("\n".join(what))

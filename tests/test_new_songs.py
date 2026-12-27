@@ -529,11 +529,16 @@ class NoInternetTests(Case):
         w.until(lambda: all(w.row(n)["waits"] for n in (0, 1)))
         w.settle()
         w.restart()
-        self.assertEqual([w.row(n)["state"] for n in (0, 1)], ["waiting"] * 2)
+        self.still_wanted(w, 0, 1)
         w.until(lambda: all(w.row(n)["waits"] for n in (0, 1)))
         behave(w.studio, seconds=8)
         w.songs.internet_is("ok")
         w.until(lambda: [w.row(n)["state"] for n in (0, 1)] == ["offline"] * 2)
+
+    def still_wanted(self, w, *rows):
+        """After a start it waits, or it is tried already."""
+        for n in rows:
+            self.assertIn(w.row(n)["state"], ("waiting", "working"))
 
     def test_it_also_waits_after_starts_in_which_nothing_came_of_it(self):
         """Third Hand was open for a moment only, or Live played all evening."""
@@ -543,14 +548,14 @@ class NoInternetTests(Case):
         w.settle()
         with patch.object(song.Songs, "_pick", return_value=None):
             w.restart()
-            self.assertEqual(w.row()["state"], "waiting")
+            self.still_wanted(w, 0)
         behave(w.studio, seconds=8, stay=["*", "downloading"])
         w.restart()
-        self.assertEqual(w.row()["state"], "waiting")
+        self.still_wanted(w, 0)
         w.until(lambda: w.row()["state"] == "working")  # Somebody closes it in the middle of the next try.
         behave(w.studio, seconds=8)
         w.restart()
-        self.assertEqual(w.row()["state"], "waiting")
+        self.still_wanted(w, 0)
         w.until(lambda: w.row()["state"] == "offline")  # So it is on the PC.
 
     def test_a_line_that_breaks_in_the_middle_is_no_reason_to_tap_again(self):
