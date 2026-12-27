@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111214">
+<title>Third Hand</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#111214; color:#f3f2ee; color-scheme:dark; font:16px/1.45 "Space Grotesk","Segoe UI",system-ui,sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px }
+main { width:100%; max-width:440px }
+h1 { font-size:30px; line-height:1.1; letter-spacing:-.045em; margin:0 0 8px }
+p { margin:0; color:#b6bcc6; font-size:15px }
+#open { display:flex; align-items:center; justify-content:center; min-height:60px; margin-top:24px; background:#f5b700; color:#111214; font-weight:700; font-size:18px; text-decoration:none }
+#open[hidden] { display:none }
+#open:hover { text-decoration:underline; text-underline-offset:4px }
+#open:focus-visible { outline:3px solid #4ba3fb; outline-offset:2px }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Third Hand isn’t running</h1>
+  <p id="how" role="status">Open it with its icon. This window goes on by itself.</p>
+  <a id="open" href="thirdhand:open" hidden>Open Third Hand</a>
+</main>
+<script>
+// away.js shows this page at the address of Third Hand while nobody answers there. So it needs no other file.
+var installed = 'INSTALLED' === 'yes';  // Only Setup tells Windows what thirdhand: opens.
+var places = 'PLACES';  // Where Third Hand is when another program has this address.
+var link = document.getElementById('open'), late;
+function say(title, how) {
+  document.getElementById('title').textContent = title;
+  document.getElementById('how').textContent = how;
+}
+link.onclick = function() {
+  say('Third Hand is starting…', 'If this window asks, click Open. It then goes on by itself.');
+  clearTimeout(late);
+  late = setTimeout(function() { say('Third Hand isn’t running', 'It didn’t start. Click the button once more, or open it with its icon.'); }, 20000);
+};
+if (installed) {
+  link.hidden = false;
+  say('Third Hand isn’t running', 'Click the button, and this window goes on by itself.');
+  // Whoever opens this window wants Third Hand. A window that has lost it waits for a click, because Setup may be working on it.
+  if (performance.getEntriesByType('navigation')[0].type === 'navigate') addEventListener('load', function() { link.click(); });
+}
+function look() {
+  fetch('/api/health', {cache:'no-store'}).then(function(r) { return r.json(); }).then(function(health) {
+    if (health.app !== 'StageRig') throw health;  // Another program has this address.
+    location.reload();
+  }).catch(function() { setTimeout(look, 500); });
+}
+look();
+places.forEach(function look(place) {
+  fetch(place + '/api/here?role=control&ask=0000000000000000', {cache:'no-store'}).then(function(r) { return r.json(); }).then(function(said) {
+    if (!said.answer) throw said;
+    location.replace(place + location.pathname);
+  }).catch(function() { setTimeout(function() { look(place); }, 500); });
+});
+</script>
+</body>
+</html>

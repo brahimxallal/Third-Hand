@@ -4,6 +4,7 @@ import contextlib
 import errno
 import gzip
 import hashlib
+import hmac
 import html
 import http.server
 import ipaddress
@@ -41,12 +42,13 @@ from demo_take import DemoCamera, DemoLive  # demo
 from hardware import HardwareProfiler
 from jobs import JobStore
 from library import atomic_write_json, own_folder
-from new_version import ALONE, BUSY, CLOSED, IDLE, NewVersion
+from new_version import ALONE, BUSY, CLOSED, IDLE, NewVersion, download_name as own_file
 from own_wifi import WHY as WIFI_WHY
 from own_wifi import OwnWifi
 from performance import Performance
 from qr_svg import qr_svg
 from song import Songs
+from studio_device import studio_root
 
 VERSION = "3.0.0"
 RELEASE = VERSION + " beta 1"
@@ -89,6 +91,9 @@ os.makedirs(RUNTIME_DIR, exist_ok=True)
 
 HOST = "0.0.0.0"
 HTTP_PORT = int(os.environ.get("STAGERIG_PORT", "8765"))
+# Where another program has a port, Third Hand takes the one that is so much further. Windows can keep whole blocks of them for itself, so
+# they are far apart. Setup looks at the same ones, see ThirdHand.iss.
+FURTHER = 0, 10000, 20000
 OSC_HOST = os.environ.get("STAGERIG_OSC_HOST", "127.0.0.1")
 OSC_SEND_PORT = int(os.environ.get("STAGERIG_OSC_SEND", "11000"))
 OSC_RECV_PORT = int(os.environ.get("STAGERIG_OSC_RECV", "11001"))
@@ -99,7 +104,7 @@ HOME = os.path.expanduser("~")
 # As it is, in quotes inside a message of Python, and as web pages write it.
 HOMES = [name for name in {HOME, HOME.replace("\\", "\\\\"), HOME.replace("\\", "/")} if len(name) > 3]
 # Addresses that can hold a key: the end of a long one, everything after "?", and the code of a pairing link.
-KEYED = re.compile(r"(https?://[^\s?#'\"]{1,80})[^\s'\"]*|(/pair/)[^\s/?'\"]+")
+KEYED = re.compile(r"(https?://[^\s?#'\"]{1,80})[^\s'\"]*|(/pair/|/move/\w*/\w*/)[^\s/?'\"]+")
 
 
 def known_codes() -> list:
@@ -266,10 +271,16 @@ def check_firewall_ok(port: int) -> bool:
 def ensure_firewall(program="", by_hand=False) -> bool:
     """Let phones in: to the Stage, to the camera's page, and to its video, which MediaMTX takes over UDP. program is the path of
     mediamtx.exe, and it may not start before this. Windows asks the user once for all of it, see Firewall.ask()."""
-    ok = DEMO or network.firewall.ask(((HTTP_PORT, 6, ""), (camera_port(), 6, ""), (camera_port(), 17, program)), by_hand,
+    ok = DEMO or network.firewall.ask(((HTTP_PORT, 6, ""), (camera_port(), 6, ""), (HTTP_PORT + 2, 17, program)), by_hand,
                                       rig.is_playing or rig.is_recording())
     open_to_phones()
     return ok
+
+
+def places(port: int) -> list:
+    """Where the Third Hand with this port can be on this PC. The demo has the next one. Whoever has chosen another port gets that one only."""
+    usual = port % 10000
+    return [usual + further for further in FURTHER] if usual in (8765, 8766) else [port]
 
 
 def cached_endpoints(port: int) -> list:
@@ -464,9 +475,18 @@ def stamp(message: Message) -> str:
 def page_key() -> str:
     """Changes with the pages, so that an open one knows when to load itself again."""
     digest = hashlib.sha256()
-    for name in ("ui.html", "song.js", "song.css", "band.html"):
+    for name in ("ui.html", "song.js", "song.css", "ways.js", "band.html"):
         digest.update(Path(ASSET_DIR, name).read_bytes())
     return digest.hexdigest()[:8]
+
+
+def away_script() -> bytes:
+    """away.js with the page inside that it shows, so that a browser always has both from the same Third Hand."""
+    page = Path(ASSET_DIR, "away.html").read_text(encoding="utf-8")
+    if own_file() == "ThirdHand-Setup.exe":
+        page = page.replace("'INSTALLED'", "'yes'")
+    page = page.replace("'PLACES'", json.dumps([f"http://127.0.0.1:{port}" for port in places(HTTP_PORT) if port != HTTP_PORT]))
+    return Path(ASSET_DIR, "away.js").read_text(encoding="utf-8").replace("'AWAY.HTML'", json.dumps(page)).encode("utf-8")
 
 
 def download_name(chart, extension: str) -> str:
@@ -1291,6 +1311,7 @@ class RigController:
         self._log_script()
         self._log_guard()
         self._save_keys()
+        self._show_code()
         if ("live_running" in (self.osc_install.get("status"), *self.osc_install.get("others", ()))
                 and not ableton_setup.live_running()):
             # At once: somebody who is asked to close and reopen Live may take only a few seconds for it.
@@ -1329,6 +1350,15 @@ class RigController:
                 self.osc_install = ensure_ableton_osc_installed()
         if tick % 9 == 0 and self.connected:
             self._refresh_routings_and_devices()
+
+    def _show_code(self) -> None:
+        """Live has opened Third Hand, so nobody sees a window. Where phones have no way to this PC yet, the one with the code comes by
+        itself, but never over somebody who plays or has a phone here."""
+        if self.is_playing or self.sse_clients:
+            own_wifi.settle()
+        elif self.connected and own_wifi.calls():
+            obs.log("window-shown", reason="no network")
+            show_window()
 
     def ask_levels(self) -> None:
         """Live tells how loud its tracks are for three seconds more, if a phone shows it."""
@@ -1908,7 +1938,7 @@ class RigController:
         if (live and music or time.monotonic() - self.touched < 60 or self._songs_at_work()
                 or self.camera and self.camera.busy()):
             return BUSY
-        if live or HTTP_PORT != 8765:  # Setup finds Third Hand only on its usual port.
+        if live or HTTP_PORT not in places(8765):  # Setup finds Third Hand nowhere else.
             return IDLE
         with self.sse_lock:
             return CLOSED if self.sse_clients or self.camera and self.camera.here() else ALONE
@@ -2008,7 +2038,14 @@ def may_go_online():
     return library.setting("online") if library and library.opened else None
 
 
-network = ConnectivityMonitor(obs.log, network_changed, may_go_online, note=Path(RUNTIME_DIR, "firewall-asked"))
+def internet_changed() -> None:
+    """YouTube answers now, or it doesn't any more. The Songs tab says it where a new song would come from, and what waits goes on."""
+    if rig and rig.songs:
+        rig.songs.internet_is(network.status, network.why())
+
+
+network = ConnectivityMonitor(obs.log, network_changed, may_go_online, note=Path(RUNTIME_DIR, "firewall-asked"),
+                              kept=Path(RUNTIME_DIR, "phones-at.json"), internet=internet_changed)
 
 
 def plays_in_own_wifi() -> bool:
@@ -2021,7 +2058,34 @@ def plays_in_own_wifi() -> bool:
     return plays or bool(rig.camera and rig.camera.here() and rig.camera.at in own)
 
 
-own_wifi = OwnWifi(Path(RUNTIME_DIR, "own-wifi.json"), obs.log, lambda: network.likely(), lambda: plays_in_own_wifi())
+own_wifi = OwnWifi(Path(RUNTIME_DIR, "own-wifi.json"), obs.log, lambda: network.likely(), lambda: plays_in_own_wifi(), lambda: network.knows_way())
+
+
+def show_window() -> None:
+    """stagerig_app.py puts the window on the screen here."""
+
+
+def _not_with_live() -> Path:
+    """While this file is there, Live doesn't open Third Hand, see Together in stagerig_bridge.py. Uninstalling takes it away."""
+    return studio_root() / "runtime" / "not-with-live"
+
+
+def with_live():
+    """Whether Live opens Third Hand. None if it can't: only Setup tells Windows where Third Hand is."""
+    return not _not_with_live().exists() if own_file() == "ThirdHand-Setup.exe" else None
+
+
+def turn_with_live(on: bool) -> dict:
+    try:
+        if on:
+            _not_with_live().unlink(missing_ok=True)
+        else:
+            _not_with_live().parent.mkdir(parents=True, exist_ok=True)
+            _not_with_live().touch()
+    except OSError:
+        return {"ok": False, "error": "Windows doesn’t let Third Hand save that."}
+    obs.log("with-live", reason="on" if on else "off")
+    return {"ok": True}
 
 
 def way_to_songs() -> str:
@@ -2051,6 +2115,23 @@ ICON_SVG = (
     b'<rect x="108" y="108" width="56" height="8" fill="#C23E0A"/>'
     b'</svg>'
 )
+
+
+# Where a phone arrives that found this PC in another network, see ways.js. What its browser kept for the page belongs to the old address,
+# so the page has brought it along.
+MOVED = b"""<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Third Hand</title>
+<style>html { background:#111214 }</style>
+<script>
+var came = {};
+try { came = JSON.parse(decodeURIComponent(location.hash.slice(1))) || {}; } catch (e) {}
+try {
+  Object.keys(came.keep || {}).forEach(function(key) { if (/^(stagerig_|passage\\/)/.test(key)) localStorage.setItem(key, came.keep[key]); });
+  sessionStorage.setItem('stagerig_open', JSON.stringify(came.open || {}));
+} catch (e) {}
+location.replace(came.to === '/band' ? '/band' : '/');
+</script>
+"""
 
 
 class PinError(Refused):
@@ -2165,6 +2246,10 @@ class StageHTTPServer(PlainServer):
                 self.pin_pause = min(3600, self.pin_pause * 2)
             raise PinError("Wrong PIN. Compare it with the one on the PC or on the player's phone.")
 
+    def sign(self, role, word, ask) -> str:
+        """What only the Third Hand with this code can say. Nobody finds the code in it, and a new code ends it."""
+        return hmac.new(self.pairing[role].encode(), f"{word} {ask}".encode(), "sha256").hexdigest()[:32]
+
     def rotate_pairing(self):
         self.new_pins()
         self.pairing = {role: secrets.token_urlsafe(18) for role in ("control", "band")}
@@ -2179,6 +2264,7 @@ class StageHTTPServer(PlainServer):
                 obs.log("pairing-session-only", level="warn")
 
 
+ASK = re.compile("[0-9a-f]{16}")  # The question of a page that looks for this PC.
 UNKNOWN = "Reload this page."  # It asks for something that this Third Hand does not have, so one of the two is older.
 # The commands that need an Idempotency-Key, and the older name of each. There is one way to carry them out.
 STRICT = {"/api/record/start": "recordTake", "/api/take/redo": "retake", "/api/take/stop": "stopTake",
@@ -2385,6 +2471,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _send_pairing_cookie(self, role):
         self.send_header("Set-Cookie", f"stagerig={self.server.pairing[role]}; "
                                        "HttpOnly; SameSite=Lax; Max-Age=31536000; Path=/")
+
+    def _ways_here(self):
+        """What an open page needs to find this PC again without another scan, see ways.js. ask: a question, answer: what only this Third Hand
+        says to it, go: what lets the page in then. The code that pairs phones is not in it.
+
+        None if the phone was unpaired just now: the new code must not sign anything for it."""
+        role, ask, sign = self._role(), secrets.token_hex(8), self.server.sign
+        if not role:
+            return None
+        ways = {"ways": network.addresses(HTTP_PORT, socket.gethostname()), "role": role, "ask": ask, "answer": sign(role, "here", ask),
+                "go": sign(role, "move", ask)}
+        return ways if self._role() == role else None
+
+    def _here(self, query):
+        """Whether this is the Third Hand that a page has lost. The page asks from its old address, so it needs the header."""
+        asked = urllib.parse.parse_qs(query)
+        role, ask = (asked.get(key, [""])[0] for key in ("role", "ask"))
+        if role not in self.server.pairing or not ASK.fullmatch(ask):
+            raise Refused(api.UNREADABLE, "bad_request")
+        self._send_json({"answer": self.server.sign(role, "here", ask)}, headers=(("Access-Control-Allow-Origin", "*"),))
+
+    def _move(self, proof):
+        """A page that found this PC at another address. A browser keeps its cookie for one address only."""
+        role, ask, go = [*proof.split("/", 2), "", ""][:3]
+        if role in self.server.pairing and ASK.fullmatch(ask) and secrets.compare_digest(go.encode(), self.server.sign(role, "move", ask).encode()):
+            obs.log("phone-paired", reason="moved", role=role)
+            self._send_bytes(MOVED, "text/html; charset=utf-8", pair=role)
+        else:
+            self._send_pair_page()
 
     def _send_pair_page(self):
         self._send_bytes(Path(ASSET_DIR, "pair.html").read_bytes(), "text/html; charset=utf-8", 403)
@@ -2714,8 +2829,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _events(self, songs=False, band=False, gone=lambda: False):
         """What one phone hears, until it is unpaired or gone. The stream and the WebSocket say the same."""
-        q = rig.subscribe(songs, band, self.connection.getsockname()[0])
+        here = self.connection.getsockname()[0]
+        q, turn, phone = rig.subscribe(songs, band, here), None, not self._is_local_pc()
         allowed = ("control", "band") if band else ("control",)
+        if phone:
+            network.met(here)
         try:
             while self._role() in allowed and not gone():
                 try:
@@ -2726,6 +2844,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if self._role() not in allowed:
                     break
                 yield stamp(message)
+                if phone and turn != network.turn:
+                    turn, ways = network.turn, self._ways_here()
+                    if ways:
+                        yield sse_event("ways", ways)
         finally:
             with rig.sse_lock:
                 rig.sse_clients.discard(q)
@@ -2843,6 +2965,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/pair/"):
             self._pair(path[6:])
             return
+        if path.startswith("/move/"):
+            self._move(path[6:])
+            return
+        if path == "/api/here":
+            self._here(parsed.query)
+            return
         if path == "/camera-setup":
             self._send_setup()
             return
@@ -2852,7 +2980,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         role = self._role()
         if self._get_songs(path, parsed.query, role):
             return
-        if path in ("/api/network", "/api/qr.svg", "/connect") and not self._is_local_pc():
+        if path in ("/api/network", "/api/qr.svg", "/connect", "/away.js") and not self._is_local_pc():
             if path == "/connect":
                 self._send_bytes(b"Open the pairing window on the Third Hand PC.", "text/plain", 403)
             else:
@@ -2884,9 +3012,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(CONNECT_PATH, "rb") as f:
                 self._send_bytes(f.read(), "text/html; charset=utf-8")
             return
+        if path == "/away.js":
+            self._send_bytes(away_script(), "text/javascript; charset=utf-8")
+            return
         if path == "/api/network":
             eps, link, film = cached_endpoints(HTTP_PORT), phone_way(), None if DEMO else camera_window()
-            shut = link == "blocked" or bool(film and film["on"] and not film["firewall_ok"])
+            wifi = None if DEMO else own_wifi.page()
+            # The Wi-Fi of this PC is on its way: Windows asks now, because its question darkens the screen and then come the codes.
+            shut = (link == "blocked" or bool(film and film["on"] and not film["firewall_ok"])
+                    or bool(wifi and (wifi["soon"] or wifi["starting"]) and link == "no_network" and not check_firewall_ok(HTTP_PORT)))
             self._send_json({
                 "hostname": socket.gethostname(),
                 "mdns_url": f"http://{socket.gethostname().lower()}.local:{HTTP_PORT}",
@@ -2899,7 +3033,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "pins": self.server.show_pins(),
                 "versions": rig.versions and rig.versions.page(),
                 "camera": film,
-                "wifi": None if DEMO else own_wifi.page(),
+                "wifi": wifi,
+                "with_live": with_live(),
             })
             return
         if path == "/api/qr.svg":
@@ -2961,8 +3096,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._refuse("This font is not here.", 404)
             return
-        if path == "/awake.js":
-            self._send_bytes(Path(ASSET_DIR, "awake.js").read_bytes(), "text/javascript; charset=utf-8")
+        if path in ("/awake.js", "/ways.js"):
+            self._send_bytes(Path(ASSET_DIR, path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             return
         if path == "/manifest.json":
             self._send_bytes(MANIFEST_JSON, "application/manifest+json")
@@ -3108,6 +3243,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if action == "versions-now":
                 self._done(rig.versions.now())
+                return
+            if action in ("with-live-on", "with-live-off"):
+                self._done(turn_with_live(action == "with-live-on"))
                 return
             if action == "wifi-on":
                 ensure_firewall(by_hand=True)  # First, because the question of Windows darkens the screen, and then come the codes.
@@ -3421,7 +3559,9 @@ camera_lock = threading.Lock()  # For turning it on and off.
 
 
 def camera_port() -> int:
-    return HTTP_PORT + 2  # The next one belongs to the demo.
+    """For its page. The next one belongs to the demo."""
+    web = camera_srv
+    return web.server_port if web else HTTP_PORT + 2
 
 
 def camera_addresses() -> list:
@@ -3432,6 +3572,11 @@ def camera_addresses() -> list:
 def camera_on() -> dict:
     with camera_lock:
         return _camera_on()
+
+
+def _taken(error) -> bool:
+    """Whether a port belongs to another program, or to Windows. The same errors about a file are something else."""
+    return error.errno in (errno.EADDRINUSE, errno.EACCES) and not error.filename
 
 
 def _camera_on() -> dict:
@@ -3445,14 +3590,20 @@ def _camera_on() -> dict:
     # The tracker of a video, and who fetches the package for its sound.
     camera.covers.jobs, camera.covers.tools = jobs, getattr(rig.songs, "studio", None)
     camera.whip = Whip(camera, Path(RUNTIME_DIR, "mediamtx"), lambda: camera.covers.tools, camera_addresses,
-                       lambda program: ensure_firewall(program=program), camera_port())
+                       lambda program: ensure_firewall(program=program), HTTP_PORT + 2)
     camera.stage = lambda: {"countIn": "count_in", "recording": "recording"}.get(
         "countIn" if rig.performance._film_wait else rig.performance.take, "")
     try:
         from certificates import Certificates  # Here, because it needs cryptography, and nothing else does.
 
         camera.open()
-        camera_srv = CameraServer((HOST, camera_port()), camera, Certificates(camera.folder, obs.log))
+        certificates, ports = Certificates(camera.folder, obs.log), [camera_port() + further for further in FURTHER]
+        while not camera_srv:
+            try:
+                camera_srv = CameraServer((HOST, ports.pop(0)), camera, certificates)
+            except OSError as e:
+                if not ports or not _taken(e):
+                    raise
     except ImportError as e:
         obs.record_error("camera-on", e)
         return {"ok": False, "error": "This copy of Third Hand can't film, because a part of it is missing. Install Third Hand again."}
@@ -3460,7 +3611,7 @@ def _camera_on() -> dict:
         obs.record_error("camera-on", e)
         for part in (camera.whip, camera.covers):
             part.close()  # They have begun to look after their work. That the player wants the camera on stays as it is saved.
-        if e.errno in (errno.EADDRINUSE, errno.EACCES) and not e.filename:
+        if _taken(e):
             return {"ok": False, "error": "Another program is using the connection that the camera needs. Close other programs or restart "
                                           "the PC, then turn on the camera again."}
         return {"ok": False, "error": "This PC did not let Third Hand save what the camera needs. Make room on its disk, then turn on the "

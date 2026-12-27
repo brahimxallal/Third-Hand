@@ -157,11 +157,43 @@ class WaysTests(unittest.TestCase):
         mixer = cable("10.0.0.5", gateway=False)
         for adapters, kinds in (([wifi("192.168.1.20", gateway=False)], ["wifi"]), ([cable("192.168.1.20")], ["ethernet"]), ([hotspot()], ["hotspot"]),
                                 ([mixer, bluetooth()], ["bluetooth"]), ([mixer, tunnel("100.101.1.1"), switch("192.168.1.20")], [])):
-            net = monitor(*adapters)
-            net.ways()
+            net = monitor(*adapters)  # Nobody has looked yet. An empty answer would open the Wi-Fi of the PC at every start.
             self.assertEqual(net.likely(), kinds)
         net.used("10.0.0.5", "10.0.0.9")
         self.assertEqual(net.likely(), ["ethernet"])  # A phone came in on this way.
+
+    def test_a_phone_can_come_back_at_every_address_where_one_was(self):
+        """Also after a restart, and in the Wi-Fi that this PC opens itself."""
+        with tempfile.TemporaryDirectory() as folder:
+            kept = Path(folder, "phones-at.json")
+
+            def pc(way):
+                net = monitor(way, kept=kept)
+                net.ways()
+                return net
+
+            net = pc(wifi("192.168.1.20"))
+            own = "http://192.168.137.1:1"
+            self.assertEqual(net.addresses(1, "PC-1"), ["http://192.168.1.20:1", own, "http://pc-1.local:1"])
+            self.assertFalse(net.knows_way())
+            turn = net.turn
+            net.met("192.168.1.20")
+            self.assertTrue(net.knows_way())
+            self.assertEqual(net.turn, turn)  # That one was there already, so no page has to hear anything.
+            for i in range(10):
+                net.met(f"10.0.0.{i}")
+            net.met("10.0.0.7")
+            net.met("127.0.0.1")
+            net.met("192.168.137.1")
+            self.assertGreater(net.turn, turn)
+            there = ["http://192.168.1.20:1", *(f"http://10.0.0.{i}:1" for i in (7, 9, 8, 6, 5, 4)), own]
+            self.assertEqual(net.addresses(1, "no name"), there)
+            later = pc(hotspot())
+            self.assertEqual(later.addresses(1, ""), [own, *(way for way in there[1:-1])])
+            self.assertFalse(later.knows_way())  # A phone in the own Wi-Fi of the PC proves nothing about other networks.
+            for damaged in ("", "[", '{"a": 1}', '["../x", 5, "10.0.0.300"]'):
+                kept.write_text(damaged, encoding="ascii")
+                self.assertEqual(pc(wifi("192.168.1.20")).addresses(1, ""), ["http://192.168.1.20:1", own], damaged)
 
     def test_a_phone_that_came_in_proves_every_rule_wrong(self):
         net = monitor(switch("172.29.80.1", prefix=20))
@@ -756,6 +788,16 @@ class InternetTests(unittest.TestCase):
         self.assertTrue(until(lambda: net.status == "ok"))
         self.assertEqual([call.kwargs["reason"] for call in net._log.call_args_list], ["offline", "RuntimeError: odd", "unknown", "ok"])
 
+    def test_whoever_waits_for_the_internet_hears_when_it_comes_and_goes(self):
+        told = []
+        net = monitor(ask=Mock(side_effect=["offline", "offline", "ok", "ok", "login"] + ["login"] * 1000), internet=lambda: told.append(net.status))
+        net.BAD, net.GOOD = (.01,), .01
+        net.start()
+        self.addCleanup(net.close)
+        self.assertTrue(until(lambda: len(told) == 3))
+        self.assertEqual(told, ["offline", "ok", "login"])
+        self.assertLessEqual(max(connectivity.ConnectivityMonitor.BAD), 60)  # Somebody may wait for a song.
+
     def test_the_demo_never_asks(self):
         ask = Mock(return_value="ok")
         net = monitor(ask=ask)
@@ -922,7 +964,7 @@ class StartTests(test_pages.PageCase):
         with patch.object(server, "network", net), patch.object(net, "start"), patch.object(server, "DEMO", demo), \
                 patch.object(server, "PhoneDoor", opened), \
                 patch.object(server, "HOST", "127.0.0.2"), patch.object(server, "HTTP_PORT", 0), patch.object(server, "http_srv", None), \
-                patch.object(server, "RigController", return_value=self.rig), patch.object(server, "jobs"), \
+                patch.object(server, "RigController", return_value=self.rig), patch.object(server, "jobs"), patch.object(server, "own_wifi"), \
                 patch.object(server, "hardware"), patch.object(server.Camera, "was_on", return_value=False), \
                 patch.object(threading, "excepthook"), patch.object(server, "RUNTIME_DIR", self.folder):
             run = threading.Thread(target=server.run_server, args=(0,), daemon=True)

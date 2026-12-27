@@ -3,13 +3,16 @@
 Needs `pip install playwright` and Chrome. Set STAGERIG_BROWSER to "chromium" after `playwright install chromium`,
 or to the path of another Chromium-based browser.
 """
+import contextlib
 import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1081,6 +1084,7 @@ def songs(browser, base):
     page.fill("#songInput", "")
 
     typed(page)
+    no_internet(page)
 
     page.click('.pick[data-value="i_6"]')  # A long title and long chord names. Reading a chart changes nothing in Live.
     page.wait_for_selector(".map .bar")
@@ -1905,6 +1909,59 @@ AT_WORK = """row => { if (!row || !row.dataset.job) return null;
     const line = getComputedStyle(row.querySelector('.work'), '::before'), words = row.querySelector('.state').textContent;
     return {words: words.replace(/ ?\\d+%$/, ''), percent: parseInt(row.textContent.match(/(\\d+)%/), 10) || 0,
         line: new DOMMatrix(line.transform).a * parseFloat(line.width) / row.offsetWidth * 100}; }"""
+
+
+def no_internet(page):
+    """Only the place where a new song comes from says it. What is saved stays as it was, and what waits goes on by itself."""
+    songs, lists = server.rig.songs, page.locator("#lists")
+    calm = "No internet\nTap Get. It comes once the PC is online."
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.click("#tabSong")
+    if page.locator("#songBack").is_visible():
+        page.click("#songBack")
+    page.locator("#lists .row", has_text="Harbour Lights").wait_for()
+    before = lists.inner_text()
+    songs.internet_is("offline")
+    page.wait_for_function("Song.internet()")
+    assert lists.inner_text() == before, lists.inner_text()
+    page.locator("#lists .pick", has_text="Harbour Lights").click()
+    page.wait_for_selector(".map .bar")
+    chords = page.evaluate("[$('nowChord').textContent].concat([].map.call(document.querySelectorAll('.map .bar'), function(bar) { return bar.textContent; }))")
+    assert len(chords) > 9 and all(re.search("[A-G]", chord) for chord in chords[:9]), chords[:9]
+    page.click("#songBack")
+
+    page.fill("#songInput", "harbour")
+    lists.get_by_text("No internet").wait_for()
+    assert lists.inner_text().startswith("Harbour Lights") and lists.inner_text().endswith(calm), lists.inner_text()
+    page.fill("#songInput", "tape hiss")
+    page.wait_for_function("!document.querySelector('#lists .row')")
+    assert lists.inner_text() == calm, lists.inner_text()
+    for theme in ("light", "dark"):
+        page.evaluate("applyTheme('%s')" % theme)
+        check(page, "no-internet-" + theme)
+        check(page, "no-internet-small-" + theme, 320, 568)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.click("#songLoad")
+    row = page.locator("#lists .row", has_text="tape hiss")
+    row.get_by_text("Waits for internet", exact=True).wait_for()
+    assert row.locator("button").count() == 1 and "bad" not in row.get_attribute("class"), row.inner_html()
+    check(page, "waits-for-internet")
+
+    page.fill("#songInput", "second one")
+    lists.get_by_text("No internet").wait_for()
+    songs.internet_is("ok")
+    page.locator("#lists .row", has_text="second one acoustic").wait_for()  # Nobody has touched the phone.
+    assert page.input_value("#songInput") == "second one" and lists.get_by_text("No internet").count() == 0
+    page.fill("#songInput", "")
+    row.get_by_text("Play", exact=True).wait_for(timeout=8000)
+
+    login = "This network wants a login first. Open any website on the PC and log in there."
+    songs.internet_is("login", login)
+    page.fill("#songInput", "third one")
+    page.wait_for_function("document.getElementById('lists').innerText === %r" % login.replace(". ", "\n", 1).replace("\n", "\n"))
+    songs.internet_is("ok")
+    page.fill("#songInput", "")
+    page.wait_for_function("!Song.internet()")
 
 
 def typed(page):
@@ -5472,9 +5529,34 @@ def new_version(page, base):
     page.unroute_all()
 
 
+def with_live(page, base):
+    """Third Hand opens with Live, if Setup has put it on this PC. The window says so last, and one click turns it off."""
+    page.goto(base + "/connect")
+    page.get_by_text("Other ways to connect, and repairs").click()
+    page.wait_for_function("$('clients').textContent")
+    assert page.locator("#together").is_hidden(), "A copy without Setup promises something it can't do."
+    told = {"on": True}
+
+    def turn(route):
+        told["on"] = route.request.url.endswith("-on")
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/network", lambda route: route.fulfill(json=dict(route.fetch().json(), with_live=told["on"])))
+    page.route("**/api/local/with-live-*", turn)
+    page.evaluate("refresh()")
+    page.get_by_text("Third Hand opens by itself when you open Live.").wait_for()
+    check(page, "with-live", 964, 721)
+    check(page, "with-live-narrow")
+    page.get_by_text("Don’t open with Live", exact=True).click()
+    page.get_by_text("Third Hand doesn’t open with Live.").wait_for()
+    page.get_by_text("Open with Live", exact=True).click()
+    page.get_by_text("Third Hand opens by itself when you open Live.").wait_for()
+    page.unroute_all()
+
+
 def own_wifi(page, base):
-    """Where no Wi-Fi is, one click makes one, and two codes bring a phone in. The second one comes by itself."""
-    off = {"on": False, "starting": False, "name": "", "password": "", "phones": 0, "reason": "", "why": ""}
+    """Where no Wi-Fi is, one comes by itself or with a click, and two codes bring a phone in. The second one comes by itself."""
+    off = {"on": False, "starting": False, "soon": False, "known": True, "name": "", "password": "", "phones": 0, "reason": "", "why": ""}
     on = {**off, "on": True, "name": "Third Hand K7", "password": "abcdefgh2345"}
     own = {"kind": "hotspot", "label": "Wi-Fi of this PC", "ip": "192.168.137.1", "url": "http://192.168.137.1:8765", "priority": 1}
     home = {"kind": "wifi", "label": "Wi-Fi", "ip": "192.168.1.20", "url": "http://192.168.1.20:8765", "priority": 0}
@@ -5491,8 +5573,21 @@ def own_wifi(page, base):
     page.route("**/api/local/wifi-*", click)
     page.route("**/api/qr.svg*", lambda route: route.fulfill(body=server.qr_svg(route.request.url), content_type="image/svg+xml"))
     page.set_viewport_size({"width": 964, "height": 721})
+    told["wifi"] = {**off, "soon": True}
     page.goto(base + "/connect")
-    page.get_by_text("No Wi-Fi here?").wait_for()
+    page.get_by_text("Phone link almost ready").wait_for()
+    place = page.locator("#noNet").bounding_box()
+    assert page.locator(".pair button:visible").all_inner_texts() == ["Controller", "Band view"], "Somebody in a hurry is asked something."
+    check(page, "wifi-wait", 964, 721)
+    check(page, "wifi-wait-narrow")
+    page.set_viewport_size({"width": 964, "height": 721})
+    told["wifi"] = on
+    page.get_by_text("Scan code 1 of 2").wait_for(timeout=3000)  # Nobody clicked.
+    assert page.locator("#code").bounding_box() == place, "The code is somewhere else than its place."
+    # He turned it off. One click brings it back.
+    told["wifi"] = off
+    page.evaluate("refresh()")
+    page.locator("#wifiOn", has_text="Show the code").wait_for()
     check(page, "wifi-offer", 964, 721)
     check(page, "wifi-offer-narrow")
     # A mixer on a cable is no way for a phone. Whoever knows better gets the code with one more click.
@@ -5506,22 +5601,23 @@ def own_wifi(page, base):
     page.click("#next")
     page.get_by_text("Scan with your phone").wait_for()
     assert page.locator("#code").is_visible() and page.locator("#wifiOn").is_hidden()
-    told.update(endpoints=[], link="no_network")
+    told.update(endpoints=[], link="no_network", wifi={**off, "reason": "off", "why": "Wi-Fi is turned off on this PC."})
     page.evaluate("refresh()")
-    page.get_by_text("No Wi-Fi here?").wait_for()
-    why = "Wi-Fi is turned off on this PC. Turn it on, then try again."
-    answers.append((409, {"wifi": {**off, "reason": "off", "why": why}}))
+    page.locator("#wifiOn", has_text="Turn on Wi-Fi").wait_for()
+    check(page, "wifi-off", 964, 721)
+    why = "Third Hand can't turn on the Wi-Fi of this PC. Turn it on in the settings of Windows."
+    answers.append((409, {"wifi": {**off, "reason": "locked", "why": why}}))
     page.click("#wifiOn")
     page.locator("#wifiOn", has_text="Try again").wait_for()
-    assert page.locator("body").inner_text().count(why) == 1, "The same reason is shown twice."
+    assert page.locator("#wifiFix").is_visible() and page.locator("body").inner_text().count(why) == 1, "The same reason is shown twice."
     check(page, "wifi-reason", 964, 721)
     page.set_viewport_size({"width": 964, "height": 721})
     answers.append((200, {"wifi": on}))
     page.click("#wifiOn")
-    page.get_by_text("Step 1 of 2: join the Wi-Fi").wait_for()
+    page.get_by_text("Scan code 1 of 2").wait_for()
     assert "role=wifi" in page.locator("#code").get_attribute("src") and page.locator("#next").is_hidden()
     told.update(endpoints=[own], link="ready")
-    page.locator("#next", has_text="Already joined").wait_for(timeout=3000)
+    page.locator("#next", has_text="Show code 2").wait_for(timeout=3000)
     check(page, "wifi-join", 964, 721)
     check(page, "wifi-join-narrow")
     page.click("#manual summary")
@@ -5530,33 +5626,174 @@ def own_wifi(page, base):
     check(page, "wifi-by-hand-narrow")
     page.click("#manual summary")
     told["wifi"] = {**on, "phones": 1}
-    page.get_by_text("Step 2 of 2: open Third Hand").wait_for(timeout=3000)  # Nobody has to click for it.
+    page.get_by_text("Scan code 2 of 2").wait_for(timeout=3000)  # Nobody has to click for it.
     assert "role=control" in page.locator("#code").get_attribute("src")
     check(page, "wifi-open", 964, 721)
     page.click("#next")
-    page.get_by_text("Step 1 of 2: join the Wi-Fi").wait_for()
+    page.get_by_text("Scan code 1 of 2").wait_for()
     page.click("#next")
     page.click("#band")
-    page.get_by_text("Step 1 of 2: join the Wi-Fi").wait_for()
+    page.get_by_text("Scan code 1 of 2").wait_for()
     page.click("#next")
-    page.get_by_text("Step 2 of 2: open the band view").wait_for()
+    page.get_by_text("Scan code 2 of 2").wait_for()
+    assert "role=band" in page.locator("#code").get_attribute("src")
     answers.append((200, {"wifi": off, "endpoints": [home]}))
     page.click("#wifiOff")
     page.get_by_text("Share with your band").wait_for()
-    assert page.locator("#wifiText").is_hidden() and page.locator("#next").is_hidden()
+    assert page.locator("#wifiOff").is_hidden() and page.locator("#next").is_hidden()
     page.click("#control")
-    # A Wi-Fi that keeps the devices apart: the same button is under the other ways.
+    # A Wi-Fi that keeps the devices apart: help comes when the code didn't, and is under the other ways all the time.
+    page.evaluate("stuck = true; guests = 0; showCode()")
+    page.locator("#next", has_text="Page doesn’t open?").wait_for()
     page.get_by_text("Other ways to connect").click()
     check(page, "wifi-other-ways", 964, 1100)
     answers.append((200, {"wifi": on, "endpoints": [home, own]}))
     page.set_viewport_size({"width": 964, "height": 721})
     page.click("#wifiOnToo")
-    page.get_by_text("Step 1 of 2: join the Wi-Fi").wait_for()
+    page.get_by_text("Scan code 1 of 2").wait_for()
     assert page.evaluate("scrollY") == 0, "The code is out of sight."
     page.select_option("#network", home["url"])
     page.get_by_text("Scan with your phone").wait_for()
     assert page.locator("#next").is_hidden() and asked == ["wifi-on", "wifi-on", "wifi-off", "wifi-on"], asked
+    # At home, with a phone connected: it can get to know the Wi-Fi for the stage.
+    page.route("**/api/health", lambda route: route.fulfill(json=dict(route.fetch().json(), demo=False, platform="Windows", sse_clients=1)))
+    told.update(endpoints=[home], wifi={**off, "known": False})
+    page.evaluate("refresh()")
+    page.locator("#stageOn", has_text="Get ready for a stage").wait_for()
+    check(page, "wifi-stage", 964, 721)
+    check(page, "wifi-stage-narrow")
     page.unroute_all()
+
+
+def never_dead(browser):
+    """The window's address answers only while Third Hand runs. Without it the window shows how to open it, and goes on by itself."""
+    with socket.socket() as probe, socket.socket() as second:
+        probe.bind(("127.0.0.1", 0))
+        second.bind(("127.0.0.1", 0))
+        port, other = probe.getsockname()[1], second.getsockname()[1]
+
+    @contextlib.contextmanager
+    def runs(port=port):  # As a program of its own, because its end also ends every connection.
+        code = (f"import server; server.own_file = lambda: 'ThirdHand-Setup.exe'; server.places = lambda _: [{base[17:]}, {other}]; "
+                f"server.DEMO = True; server.run_server({port})")
+        pc = subprocess.Popen([sys.executable, "-c", code], cwd=Path(server.__file__).parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                with socket.socket() as probe:
+                    if not probe.connect_ex(("127.0.0.1", port)):
+                        break
+                time.sleep(.05)
+            yield
+        finally:
+            pc.kill()
+            pc.wait()
+
+    base = f"http://127.0.0.1:{port}"
+    context = browser.new_context(viewport={"width": 964, "height": 721}, reduced_motion="reduce")
+    window = watch(context.new_page())
+    with runs():
+        window.goto(base + "/connect")
+        window.evaluate("navigator.serviceWorker.ready")
+    for path in ("/connect", "/"):  # An icon on the taskbar, and the Stage as a bookmark.
+        page = context.new_page()
+        page.goto(base + path)
+        page.get_by_text("Third Hand is starting…").wait_for()  # It has asked for it by itself.
+        assert page.get_by_text("Open Third Hand", exact=True).get_attribute("href") == "thirdhand:open"
+        check(page, "away" + path.replace("/", "-").rstrip("-"), 964, 721)
+        check(page, "away-narrow")
+        with runs():
+            page.get_by_text("Third Hand is starting…").wait_for(state="hidden", timeout=9000)
+            assert page.url == base + path, page.url
+        page.close()
+    # The window from before has lost Third Hand, and gets the same page after a moment. Setup may be at work, so it waits for a click.
+    window.get_by_text("Third Hand isn’t running").wait_for(timeout=20000)
+    with runs():
+        window.get_by_text("Open Stage").wait_for(timeout=9000)
+    window.get_by_text("Third Hand isn’t running").wait_for(timeout=20000)
+    # Another program has the port now, and Third Hand its next one. The window from before finds it, and so does the icon on the taskbar.
+    stranger = ThreadingHTTPServer(("127.0.0.1", port), Stranger)
+    threading.Thread(target=stranger.serve_forever, daemon=True).start()
+    with runs(other):
+        for page in (window, context.new_page()):
+            if page is not window:
+                page.goto(base + "/connect")
+            page.get_by_text("Open Stage").wait_for(timeout=9000)
+            assert page.url == f"http://127.0.0.1:{other}/connect", page.url
+        page.goto(base + "/")
+        assert page.locator("h1").inner_text() == "Something else", "Nobody can open the pages of the other program."
+    stranger.shutdown()
+    stranger.server_close()
+    context.close()
+
+
+class Stranger(BaseHTTPRequestHandler):
+    """Another program on this PC."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"<h1>Something else</h1>")
+
+    def log_message(self, *_):
+        pass
+
+
+def another_network(browser):
+    """The PC gets another address, like in another network. Every open page finds it there by itself, with all that was open and typed."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.2", 0))
+        port = probe.getsockname()[1]
+
+    @contextlib.contextmanager
+    def pc(at):
+        code = f"""if True:
+            import server
+            server.DEMO, server.secrets.token_urlsafe = True, lambda size: "The-code-of-this-one-" + "x" * size
+            server.network.addresses = lambda *_: ["http://127.0.0.2:{port}", "http://127.0.0.3:{port}"]
+            bind = server.StageHTTPServer.server_bind
+            def here(self):
+                self.server_address = ("{at}", {port})
+                bind(self)
+            server.StageHTTPServer.server_bind = here
+            server.run_server({port})"""
+        one = subprocess.Popen([sys.executable, "-c", code], cwd=Path(server.__file__).parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                with socket.socket() as probe:
+                    if not probe.connect_ex((at, port)):
+                        break
+                time.sleep(.05)
+            yield
+        finally:
+            one.kill()
+            one.wait()
+
+    link = f"http://127.0.0.2:{port}/pair/The-code-of-this-one-" + "x" * 18
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+    page, asleep = watch(context.new_page()), context.new_page()
+    with pc("127.0.0.2"):
+        page.goto(link)
+        page.evaluate("localStorage.setItem('passage/kept', 'here')")
+        page.click("#tabSong")
+        page.fill("#songInput", "harbour")
+        page.locator(".row", has_text="Harbour Lights").first.wait_for()
+        asleep.goto(link)
+        asleep.click("#tabMix")
+    page.wait_for_function("app.linkDown")
+    begun = time.monotonic()
+    with pc("127.0.0.3"):
+        for one in (page, asleep):
+            one.wait_for_url(f"http://127.0.0.3:{port}/", timeout=15000)
+        page.locator(".row", has_text="Harbour Lights").first.wait_for()
+        assert page.input_value("#songInput") == "harbour"
+        assert page.evaluate("[app.tab, localStorage['passage/kept']]") == ["song", "here"]
+        assert asleep.locator("#tabMix[aria-pressed=true]").count() == 1
+        print("  another network: back after", round(time.monotonic() - begun, 1), "s")
+        page.reload()  # What was open counts for the way over, and not for ever.
+        page.wait_for_selector(".pad")
+        check(page, "another-network")
+    context.close()
 
 
 def one_error(page, base):
@@ -5843,7 +6080,10 @@ def main():
         dead_link(browser, port, server.http_srv.pairing)
         pairing(page, base)
         new_version(page, base)
+        with_live(page, base)
         own_wifi(page, base)
+        never_dead(browser)
+        another_network(browser)
         band_after_update(browser, base)
         double_taps(page, base)
         in_sight(page, base)

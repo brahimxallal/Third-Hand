@@ -45,9 +45,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible 
 #pin { font-size:26px; font-weight:500; letter-spacing:.08em; user-select:all }
 #pinLabel { font-weight:600; font-size:14px }
 #noNet { padding:44px 0 0 }
-#wifiOffer p { margin-top:16px }
+#noNet.wait { display:grid; place-items:center; width:min(240px,100%); aspect-ratio:1; margin:20px auto 12px; padding:0; background:white; color:#4d4d49 }  /* Where the code comes. */
 #wifiFix:not([hidden]) + #wifiOn { background:transparent; color:inherit }
 #code[hidden] ~ #title { margin-top:24px }
+#hint:empty { display:none }
 #version,.mono { font:500 12px "IBM Plex Mono",monospace; font-variant-numeric:tabular-nums; letter-spacing:0 }
 #version { color:#b6bcc6 }
 #camera { min-width:0 }
@@ -55,7 +56,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible 
 #steps li, #first li { margin-top:6px }
 #first { margin:8px 0 0; padding-left:22px; font-size:15px }
 #camOn,#camOff,#next { margin-top:16px }
-#wifiOffer .actions { justify-content:center; margin-top:16px }
+#wifiOffer { justify-content:center; margin-top:16px }
 #camOn,#wifiOn,#wifiFix { background:#141517; color:#fff; border-color:#141517 }
 #camLines { list-style:none; margin:10px 0 0; padding:0; font-size:14px; color:#b6bcc6 }
 #camVideo { display:block; width:100%; max-height:300px; margin-top:12px; background:#000 }
@@ -84,7 +85,7 @@ details .actions { margin-bottom:14px }
   header,footer { padding:12px }
   main { padding:12px }
   #version { display:none }
-  #code { width:min(204px,100%) }
+  #code, #noNet.wait { width:min(204px,100%) }
 }
 </style>
 </head>
@@ -102,13 +103,10 @@ details .actions { margin-bottom:14px }
         <button id="camera" aria-pressed="false" hidden>Camera</button>
       </div>
       <img id="code" width="240" height="240" alt="Scan to control Third Hand" hidden>
-      <h2 id="noNet">Looking for a network…</h2>
-      <h2 id="title" aria-live="polite">Scan with your phone</h2>
-      <p id="hint" aria-live="polite">Join the same network as this PC. Keep this code private.</p>
-      <div id="wifiOffer" hidden>
-        <div class="actions"><button id="wifiFix" hidden></button><button id="wifiOn"></button></div>
-        <p>If there is a Wi-Fi, connect this PC to it. This window changes by itself.</p>
-      </div>
+      <h2 id="noNet" class="wait">One moment…</h2>
+      <h2 id="title" aria-live="polite" hidden></h2>
+      <p id="hint" aria-live="polite"></p>
+      <div id="wifiOffer" class="actions" hidden><button id="wifiFix" hidden></button><button id="wifiOn"></button></div>
       <button id="next" hidden></button>
       <select id="network" aria-label="Connection for this code" hidden></select>
       <ol id="steps" hidden>
@@ -138,7 +136,7 @@ details .actions { margin-bottom:14px }
         <button id="fix" hidden>Check again</button></div>
       <div class="row" id="netRow"><h2 id="route">Network</h2><p id="netStatus"></p><p id="internet" hidden></p>
         <button id="allow" hidden>Allow phone connections</button>
-        <p id="wifiText" hidden></p>
+        <button id="stageOn" hidden>Get ready for a stage</button>
         <button id="wifiOff" hidden>Turn off this Wi-Fi</button></div>
       <div class="row" id="camRow" hidden><h2>Camera phone</h2><p id="camText"></p><p id="camNote"></p>
         <ul id="camLines"></ul>
@@ -161,8 +159,8 @@ details .actions { margin-bottom:14px }
   <details>
     <summary>Other ways to connect, and repairs</summary>
     <div id="wifiMore" hidden>
-      <p>If phones can’t reach this PC in your Wi-Fi, this PC can make its own. It needs no internet and no router.</p>
-      <div class="actions"><button id="wifiOnToo"></button></div>
+      <p>If the page doesn’t open on the phone in your Wi-Fi, use one that this PC makes.</p>
+      <div class="actions"><button id="wifiOnToo">Use a Wi-Fi of this PC</button></div>
     </div>
     <p>Phones also reach this PC over the hotspot of a phone. Turn it on, then connect this PC to it by Wi-Fi, USB cable or Bluetooth. For cable and Bluetooth, an Android phone has a switch of its own, called tethering.</p>
     <p>Bluetooth is the slowest way. Pair the phone first. In Windows 11, open the phone in the Bluetooth settings, click Join next to Personal Area Network and choose Access point. In Windows 10, open Bluetooth devices, click the phone with the right mouse button and choose Connect using, then Access point.</p>
@@ -170,6 +168,10 @@ details .actions { margin-bottom:14px }
       <button data-action="bt-settings">Pair Bluetooth</button>
       <button data-action="bt-pan">Bluetooth devices</button>
       <button data-action="hotspot-settings">PC hotspot</button>
+    </div>
+    <div id="together" hidden>
+      <p id="togetherHow"></p>
+      <div class="actions"><button id="togetherTurn"></button></div>
     </div>
     <p class="mono" id="diagnostics"></p>
     <div class="actions">
@@ -183,13 +185,17 @@ details .actions { margin-bottom:14px }
 <script>
 var $ = function(id) { return document.getElementById(id); };
 var role = 'control', network = [], pins = {}, cam = {}, camList = '', link = '', busy = false, stopped = false, changed = false, looks = true, release = '', timer;
+// away: the part in the browser that has a page for the time without Third Hand, see away.js. lost: questions in a row without an answer.
+var away = null, lost = 0, installing = false;
 var asked = false, asking = false;  // Whether this window has let Windows ask by itself, and whether the question is there now.
-// The Wi-Fi that this PC can make itself. own: what the light side shows of it, 'offer', 'join' or 'open'. step: what the player chose of the
-// last two. mine: it was made with a click here, and its address isn't there yet. inside: how many phones were in it a moment ago.
+// The Wi-Fi that this PC can make itself. own: what the light side shows of it, see wifiStep(). step: what the player chose of 'join' and
+// 'open'. mine: it was made with a click here, and its address isn't there yet. inside: how many phones were in it a moment ago.
 // tries: how often it is tried when the player is back from the settings of Windows. picked: the way whose code the player wants to see.
 var wifi = {none: true}, own = '', step = '', opening = false, mine = false, inside = 0, tries = 0, picked = '', soon;
-var NO_DATA = 'If the page doesn’t open, turn off mobile data on the phone.';  // Some phones prefer it to a Wi-Fi without internet.
-var NO_NET = 'Connect this PC to a Wi-Fi, or turn on the hotspot of your phone. This window changes by itself.';
+// stuck: the same code has been there for 20 seconds. guests and before: how many phones are here now, and were when it came.
+var stuck = false, late, guests = 0, before = 0, allowed = true;
+var STAY = 'If the phone asks, stay connected.', NO_DATA = 'If the page doesn’t open, turn off mobile data on the phone.';  // The Wi-Fi of the PC has no internet.
+var NO_NET = 'Connect this PC to a network, and the code comes by itself.';
 var FIRST_ALLOW = 'First allow phone connections, then scan.';
 // What a refusal says to the player. A Third Hand from before this page sends the sentence alone.
 function errorText(data, fallback) {
@@ -203,7 +209,18 @@ function say(id, text) {
 function picture(alt, query) {
   var src = '/api/qr.svg?role=' + query;
   $('code').alt = alt;
-  if ($('code').getAttribute('src') !== src) $('code').src = src;
+  if ($('code').getAttribute('src') === src) return;
+  $('code').src = src;
+  stuck = false;
+  before = guests;
+  clearTimeout(late);
+  late = setTimeout(function() { stuck = true; showCode(); }, 20000);
+}
+// Where the code belongs while there is none. waits: it comes in a moment.
+function noCode(text, waits) {
+  $('noNet').hidden = !text;
+  $('noNet').classList.toggle('wait', waits);
+  if (text) say('noNet', text);
 }
 function showCode() {
   var film = role === 'camera', band = role === 'band', lan = cam.addresses || [], url = $('network').value;
@@ -211,8 +228,8 @@ function showCode() {
   var chosen = (url.match(/\/\/([\d.]+):/) || [])[1], here = film && lan.indexOf(chosen) < 0 ? lan[0] : chosen;
   var way = network.filter(function(ep) { return ep.ip === here; })[0] || {};
   own = wifiStep(film, here, way);
-  if (own !== 'offer') tries = 0;  // There is a way now.
-  var first = own === 'offer' || own === 'join';
+  if (own !== 'offer' && own !== 'wait') tries = 0;  // There is a way now.
+  var first = own && own !== 'open';
   $('control').setAttribute('aria-pressed', role === 'control');
   $('band').setAttribute('aria-pressed', band);
   $('camera').setAttribute('aria-pressed', film);
@@ -220,58 +237,57 @@ function showCode() {
   $('camOff').hidden = !film || !cam.on;
   $('camOn').hidden = !film || cam.on;
   showWifi(here, way);
-  if (first) return showFirst(own === 'join');
+  if (first) return showFirst();
   if (film) return showCamera(here, way.kind === 'bluetooth');
-  $('noNet').hidden = !!url;
+  noCode(url ? '' : 'No network yet', false);
   $('network').hidden = !url || own && network.length < 2;
   $('code').hidden = !url;
   $('title').hidden = !url;
-  say('title', own ? 'Step 2 of 2: open ' + (band ? 'the band view' : 'Third Hand') : band ? 'Share with your band' : 'Scan with your phone');
-  var how = own ? 'Scan this one too. ' + NO_DATA : 'Join the same network as this PC.';
-  say('hint', !url ? NO_NET : link === 'blocked' ? FIRST_ALLOW : band ? 'Read-only cues, chords and beat. ' + how : how + ' Keep this code private.');
+  if (url) picture(band ? 'Read-only band QR code' : 'Controller QR code', role + '&text=' + encodeURIComponent(url));
+  say('title', own ? 'Scan code 2 of 2' : band ? 'Share with your band' : 'Scan with your phone');
+  var how = 'Join the same network as this PC.';
+  say('hint', !url ? NO_NET : link === 'blocked' ? FIRST_ALLOW : own ? secondHint() : band ? 'Read-only cues, chords and beat. ' + how : how + ' Keep this code private.');
   $('manual').hidden = !url;
   $('byHand').textContent = 'Type this address in the phone’s browser, then enter the PIN.';
   $('addressLine').hidden = false;
   $('address').textContent = url;
   $('pinLabel').textContent = role === 'band' ? 'Band view PIN' : 'Controller PIN';
   $('pin').textContent = (pins[role] || '').replace(/(...)(...)/, '$1 $2');
-  if (url) picture(band ? 'Read-only band QR code' : 'Controller QR code', role + '&text=' + encodeURIComponent(url));
 }
-// Where no Wi-Fi is, this PC can make one. A phone then needs two codes: the first one joins the Wi-Fi, the second one opens Third Hand.
+function secondHint() { return stuck && guests <= before ? NO_DATA : STAY; }
+// '' is the usual code. Where phones have no other way, this PC makes a Wi-Fi by itself: 'wait', then 'join' with the code that joins it, then
+// 'open' with the code that opens Third Hand. 'offer': it takes a click. Nobody in a hurry wants to read about any of this, only to scan.
 function wifiStep(film, here, way) {
   if (film && (!cam.on || cam.here)) return '';
-  if (!wifi.on) return wifi.none || here && likely(way) ? '' : 'offer';
+  if (opening) return 'wait';
+  if (!wifi.on) return wifi.none || here && likely(way) ? '' : wifi.starting || wifi.soon ? 'wait' : 'offer';
   if (mine || !here || !likely(way)) return 'join';
   return way.kind !== 'hotspot' ? '' : step || (wifi.phones ? 'open' : 'join');
 }
 // From 4 on a phone is seldom there: a mixer hangs on a cable without a router, and a VPN needs internet. See connectivity.py.
 function likely(way) { return way.priority < 4 || way.url === picked; }
 function showWifi(here, way) {
-  var working = opening || wifi.starting || false, fix = {off: 'Open Wi-Fi settings', busy: 'Open hotspot settings'}[wifi.reason];
+  var fix = {locked: 'Open Wi-Fi settings', busy: 'Open hotspot settings'}[wifi.reason], inIt = own === 'join' || own === 'open';
+  var helps = !own && stuck && !guests && role !== 'camera' && network.length && !wifi.none && !wifi.on;
   $('wifiOffer').hidden = own !== 'offer';
-  $('wifiMore').hidden = wifi.none || wifi.on || !network.length || own === 'offer';
-  ['wifiOn', 'wifiOnToo'].forEach(function(id) {
-    $(id).disabled = working;
-    $(id).textContent = working ? 'Making the Wi-Fi…' : wifi.why ? 'Try again' : 'Make a Wi-Fi for phones';
-  });
-  $('wifiFix').hidden = working || !fix;
+  $('wifiOn').textContent = wifi.reason === 'off' ? 'Turn on Wi-Fi' : wifi.why ? 'Try again' : 'Show the code';
+  $('wifiFix').hidden = !fix;
   $('wifiFix').textContent = fix;
-  $('next').hidden = own === 'offer' ? !here || working : !own || mine || way.kind !== 'hotspot';
-  $('next').textContent = own === 'offer' ? 'Show the code for ' + way.label : own === 'join' ? 'Already joined' : 'Join another phone';
-  $('wifiText').hidden = $('wifiOff').hidden = !wifi.on;
-  $('wifiText').textContent = 'Its name is ' + wifi.name + '. ' + (!wifi.phones ? 'No phone is in it yet.' :
-    wifi.phones === 1 ? '1 phone is in it.' : wifi.phones + ' phones are in it.');
+  $('wifiMore').hidden = wifi.none || wifi.on || !network.length || own === 'offer' || own === 'wait';
+  $('next').hidden = own === 'offer' ? !here : inIt ? mine || way.kind !== 'hotspot' : !helps;
+  $('next').textContent = own === 'offer' ? 'Show the code for ' + way.label : inIt ? 'Show code ' + (own === 'join' ? 2 : 1) : 'Page doesn’t open?';
+  $('wifiOff').hidden = !wifi.on;
 }
-// What comes before the usual code: the offer, or the code that joins.
-function showFirst(join) {
-  $('noNet').hidden = join;
+// What comes before the usual code: its empty place, what is in the way, or the code that joins.
+function showFirst() {
+  var join = own === 'join', off = wifi.reason === 'off';
+  noCode(join ? '' : own === 'wait' ? 'One moment…' : off || wifi.reason === 'locked' ? 'Wi-Fi is off' : 'No network yet', own === 'wait');
   $('title').hidden = $('code').hidden = $('manual').hidden = !join;
   $('network').hidden = !join || network.length < 2;
-  say('hint', join ? 'Scan this with your phone. The Wi-Fi has no internet, and that is fine. If the phone asks, stay connected.' :
-    opening || wifi.starting ? 'It takes a few seconds. If Windows asks, click Yes.' :
-    wifi.why || 'This PC can make its own. It needs no internet and no router.');
+  say('hint', join ? 'Tap Join on the phone, and the next code comes by itself.' :
+    own === 'wait' ? (allowed ? '' : 'If Windows asks, click Yes.') : off ? '' : wifi.why || '');
   if (!join) return;
-  say('title', 'Step 1 of 2: join the Wi-Fi');
+  say('title', 'Scan code 1 of 2');
   picture('Code that joins the Wi-Fi', 'wifi&text=' + encodeURIComponent(wifi.name));
   $('byHand').textContent = 'Choose ' + wifi.name + ' in the Wi-Fi settings of the phone and type this password. If the phone doesn’t find it, use the hotspot of the phone instead.';
   $('addressLine').hidden = true;
@@ -281,13 +297,13 @@ function showFirst(join) {
 // The camera phone gets an address of its own, because browsers want a secure page for a camera.
 function showCamera(here, slow) {
   $('manual').hidden = $('network').hidden = true;
-  $('noNet').hidden = !cam.on || !!here;
-  $('title').hidden = false;
-  say('title', !cam.on ? 'Film with a second phone' : cam.here ? 'The camera phone is here' : own ? 'Step 2 of 2: scan with the phone that films' : 'Scan with the phone that films');
-  say('hint', !cam.on ? 'Put an iPhone on a stand. It films every take by itself, and the video comes to this PC. There is nothing to install, and nothing goes online.' :
-    !here ? NO_NET : link === 'blocked' ? FIRST_ALLOW : !cam.firewall_ok ? 'First allow the camera phone, then scan.' : slow ? 'Over Bluetooth a video needs a long time to get here. A Wi-Fi or a hotspot is faster.' : own ? NO_DATA : '');
-  $('code').hidden = !cam.on || !here;
+  noCode(!cam.on || here ? '' : 'No network yet', false);
   if (here) picture('Camera QR code', 'camera&text=' + encodeURIComponent(here));
+  $('title').hidden = false;
+  say('title', !cam.on ? 'Film with a second phone' : cam.here ? 'The camera phone is here' : own ? 'Scan code 2 of 2' : 'Scan with the phone that films');
+  say('hint', !cam.on ? 'Put an iPhone on a stand. It films every take by itself, and the video comes to this PC. There is nothing to install, and nothing goes online.' :
+    !here ? NO_NET : link === 'blocked' ? FIRST_ALLOW : !cam.firewall_ok ? 'First allow the camera phone, then scan.' : slow ? 'Over Bluetooth a video needs a long time to get here. A Wi-Fi or a hotspot is faster.' : own ? secondHint() : '');
+  $('code').hidden = !cam.on || !here;
 }
 function showFilm() {
   $('camRow').hidden = !cam.on;
@@ -338,11 +354,11 @@ function updateNetwork(net) {
   if (mine) list.forEach(function(ep) {
     if (ep.kind === 'hotspot') { $('network').value = ep.url; mine = false; }
   });
-  $('noNet').textContent = wifi.none ? 'No network yet' : 'No Wi-Fi here?';
   if (net.ask && !asked) letIn(true);
   showCode();
   showFilm();
   showVersions(net.versions);
+  showTogether(net.with_live);
 }
 // Windows has to let phones in. once: this window asks by itself, and after a no only a click brings the question back.
 function letIn(once) {
@@ -350,9 +366,17 @@ function letIn(once) {
   action('firewall', once ? {once: true} : {});
 }
 function ways() {
-  return network.map(function(ep) { return ep.label; }).filter(function(name, i, all) { return all.indexOf(name) === i; }).join(', ');
+  return network.map(function(ep) { return ep.kind === 'hotspot' && wifi.on ? 'Wi-Fi ' + wifi.name : ep.label; }).filter(function(name, i, all) { return all.indexOf(name) === i; }).join(', ');
+}
+// on: true or false. Without Setup there is no choice, so nothing is shown.
+function showTogether(on) {
+  $('together').hidden = on !== true && on !== false;
+  $('togetherHow').textContent = on ? 'Third Hand opens by itself when you open Live.' : 'Third Hand doesn’t open with Live.';
+  $('togetherTurn').textContent = on ? 'Don’t open with Live' : 'Open with Live';
+  $('togetherTurn').onclick = function() { action(on ? 'with-live-off' : 'with-live-on'); };
 }
 function showVersions(v) {
+  installing = Boolean(v) && v.state === 'installing';
   $('versions').hidden = !v;
   $('newRow').hidden = !v || !v.release;
   if (!v) return;
@@ -384,6 +408,8 @@ function display(h) {
   changed = osc.status === 'custom_script' || osc.status === 'linked_script';  // The player's own, which stays.
   if (release && release !== h.release) location.reload();  // This page belongs to the version before.
   release = h.release;
+  guests = h.sse_clients;
+  allowed = h.firewall_ok;
   $('version').textContent = 'v' + h.release;
   var headline = h.demo ? 'Demo rig' : on ? (h.tracks ? 'Ready to play' : 'Live connected') :
       waits ? 'Close Live to finish' : !osc.ok ? 'Check AbletonOSC' : 'Waiting for Live';
@@ -413,17 +439,20 @@ function display(h) {
   var partly = h.phone_link.firewall === 'partly', down = h.phone_link.status === 'down';
   var any = network.some(function(way) { return wifi.none || likely(way); });
   $('netRow').classList.toggle('ok', any && h.firewall_ok && !down);
-  $('route').textContent = !network.length ? 'No network yet' : !any ? 'No network for phones yet' : down ? 'Phones can’t connect' : h.firewall_ok ? 'Phone link ready' :
-      asking ? 'Windows asks now' : partly ? 'Phones can’t connect everywhere' : 'Phones can’t connect yet';
-  $('netStatus').textContent = !any ? '' : down ? 'Quit Third Hand and open it again.' : h.firewall_ok ? ways() :
-      asking ? 'Click Yes, so phones can connect.' :
-      (partly ? 'Windows lets them in only in some networks.' : 'Windows keeps them out.') + ' Click the button, then Yes.';
+  var asks = asking && !h.firewall_ok, coming = own === 'wait';
+  $('route').textContent = asks ? 'Windows asks now' : coming ? 'Phone link almost ready' : !network.length ? 'No network yet' :
+      !any ? 'No network for phones yet' : down ? 'Phones can’t connect' : h.firewall_ok ? 'Phone link ready' :
+      partly ? 'Phones can’t connect everywhere' : 'Phones can’t connect yet';
+  $('netStatus').textContent = asks ? 'Click Yes, so phones can connect.' : coming || !any ? '' : down ? 'Quit Third Hand and open it again.' :
+      h.firewall_ok ? ways() : (partly ? 'Windows lets them in only in some networks.' : 'Windows keeps them out.') + ' Click the button, then Yes.';
   $('allow').hidden = h.firewall_ok || asking;
   // Songs come from the internet, and only these can be put right on the PC. A stage without internet is no trouble.
   $('internet').hidden = ['login', 'clock', 'certificate'].indexOf(h.internet_probe.status) < 0;
   $('internet').textContent = 'New songs: ' + h.internet_probe.text;
   $('windows').hidden = h.demo || h.platform !== 'Windows';
   $('repair').hidden = $('rescan').hidden = h.demo;
+  // First a phone has to be here at all. After that the way for places without Wi-Fi is worth a click, until a phone knows it.
+  $('stageOn').hidden = coming || !any || !h.sse_clients || wifi.none || wifi.on || wifi.known;
   $('clients').textContent = h.sse_clients + (h.sse_clients === 1 ? ' controller connected' : ' controllers connected');
   $('diagnostics').textContent = [osc.path && 'AbletonOSC is in ' + osc.path, h.internet_probe.text,
       h.last_live_error && 'Live said: ' + h.last_live_error.message].filter(Boolean).join('\n');
@@ -434,13 +463,16 @@ function refresh() {
   Promise.all(['/api/network','/api/health'].map(function(url) {
     return fetch(url).then(function(r) { return r.json(); });
   })).then(function(res) {
+    lost = 0;
     if (!stopped) { updateNetwork(res[0]); display(res[1]); }
   }).catch(function() {
-    if (!stopped) $('headline').textContent = 'Reconnecting…';
+    if (stopped) return;
+    $('headline').textContent = 'Reconnecting…';
+    if (++lost > 2 && away && away.active && !installing) location.reload();  // That page has the button which opens Third Hand.
   }).then(function() {
     busy = false;
     clearTimeout(soon);
-    if (own === 'join') soon = setTimeout(refresh, 1000);  // The second code comes as soon as the phone is in.
+    if (own === 'wait' || own === 'join') soon = setTimeout(refresh, 700);  // The first code comes as soon as it can, and the second one as soon as the phone is in.
   });
 }
 function action(name, more) {
@@ -449,10 +481,9 @@ function action(name, more) {
     .then(function(r) { return r.json(); }).then(function(result) {
       if (name === 'firewall') asking = false;
       if (name === 'wifi-on') {
-        if (!result.ok && own === 'offer' && --tries > 0) return setTimeout(makeWifi, 2000);  // A radio that was just turned on needs a moment.
+        if (!result.ok && own === 'wait' && --tries > 0) return setTimeout(makeWifi, 2000);  // A radio that was just turned on needs a moment.
         opening = false;
         mine = result.ok;
-        scrollTo(0, 0);
       }
       if (name === 'shutdown' && result.ok) {
         stopped = true;
@@ -461,8 +492,8 @@ function action(name, more) {
         return;
       }
       if (name==='forget' && result.ok) { $('code').removeAttribute('src'); showCode(); }
-      // The AbletonOSC row already explains its own problems, and so does the offer of a Wi-Fi.
-      var explained = name === 'detect' || name === 'install-osc' || name === 'wifi-on' && own === 'offer';
+      // The AbletonOSC row already explains its own problems, and so does the light side where no other code is.
+      var explained = name === 'detect' || name === 'install-osc' || name === 'wifi-on' && !network.some(likely);
       $('feedback').textContent = result.ok ? (result.backup ? 'Your own AbletonOSC is now in the folder Third Hand Backups of your User Library.' : '') :
         explained ? '' : errorText(result, 'That did not work. Try again.');
       refresh();
@@ -475,12 +506,13 @@ $('band').onclick = function() { choose('band'); };
 $('camera').onclick = function() { choose('camera'); };
 $('next').onclick = function() {
   if (own === 'offer') picked = $('network').value;
-  else step = own === 'join' ? 'open' : 'join';
+  else if (own) step = own === 'join' ? 'open' : 'join';
+  else return makeWifi();
   showCode();
 };
-function makeWifi() { opening = true; picked = ''; showCode(); action('wifi-on'); }
-$('wifiOn').onclick = $('wifiOnToo').onclick = function() { tries = 0; makeWifi(); };
-$('wifiFix').onclick = function() { tries = 5; action(wifi.reason === 'off' ? 'wifi-settings' : 'hotspot-settings'); };
+function makeWifi() { opening = true; picked = ''; showCode(); scrollTo(0, 0); action('wifi-on'); }
+$('wifiOn').onclick = $('wifiOnToo').onclick = $('stageOn').onclick = function() { tries = 0; makeWifi(); };
+$('wifiFix').onclick = function() { tries = 5; action(wifi.reason === 'locked' ? 'wifi-settings' : 'hotspot-settings'); };
 addEventListener('focus', function() { if (tries > 0 && own === 'offer' && !opening) makeWifi(); });
 $('wifiOff').onclick = function() { mine = false; action('wifi-off'); };
 $('camOn').onclick = function() { action('camera-on'); };
@@ -515,6 +547,7 @@ $('versionsTurn').onclick = function() { action(looks ? 'versions-off' : 'versio
 $('newNow').onclick = function() { action('versions-now'); };
 $('quit').onclick = function() { action('shutdown', {window: true}); };
 document.querySelectorAll('[data-action]').forEach(function(b) { b.onclick = function() { action(b.dataset.action); }; });
+if (navigator.serviceWorker) navigator.serviceWorker.register('/away.js', {updateViaCache:'none'}).then(function(part) { away = part; }, function() {});
 refresh();
 timer = setInterval(refresh, 4000);
 document.addEventListener('visibilitychange', refresh);

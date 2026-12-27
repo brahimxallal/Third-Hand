@@ -7,6 +7,7 @@ https://learn.microsoft.com/samples/microsoft/windows-classic-samples/wifi-direc
 import contextlib
 import functools
 import json
+import math
 import os
 import re
 import secrets
@@ -19,7 +20,8 @@ LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # Nobody mixes up a 1 with an l, or
 # What the player reads if it doesn't work.
 WHY = {
     "none": "This PC has no Wi-Fi of its own. Use the hotspot of your phone instead.",
-    "off": "Wi-Fi is turned off on this PC. Turn it on, then try again.",
+    "off": "Wi-Fi is turned off on this PC.",
+    "locked": "Third Hand can't turn on the Wi-Fi of this PC. Turn it on in the settings of Windows.",
     "busy": "Something else is using the Wi-Fi card, usually the hotspot of Windows. Turn that off, then try again.",
     "failed": "This PC can't open a Wi-Fi. Use the hotspot of your phone instead.",
     "missing": "A part of Third Hand is missing. Install Third Hand again. Your saved rig stays.",
@@ -28,6 +30,16 @@ WHY = {
 
 def _word(length):
     return "".join(secrets.choice(LETTERS) for _ in range(length))
+
+
+def turn_on():
+    """Turns on the Wi-Fi card of this PC, as the button in the taskbar does. False: Windows doesn't let us, or there is none.
+    https://learn.microsoft.com/uwp/api/windows.devices.radios.radio"""
+    import winrt.windows.devices.radios as radios
+
+    yes, cards = radios.RadioAccessStatus.ALLOWED, [card for card in radios.Radio.get_radios_async().get() if card.kind == radios.RadioKind.WI_FI]
+    return (bool(cards) and radios.Radio.request_access_async().get() == yes
+            and any([card.set_state_async(radios.RadioState.ON).get() == yes for card in cards]))
 
 
 class WindowsWifi:
@@ -113,44 +125,54 @@ class WindowsWifi:
 
 
 class OwnWifi:
-    """Opens it on a click. Who used it before gets it back without one, in a place where phones have no other way to this PC."""
+    """Opens it by itself in a place where phones have no other way to this PC, and anywhere on a click."""
 
     PATIENCE = 20  # Seconds for Windows to say whether it works.
-    PAUSE = 5  # Seconds between two looks at the other ways.
-    ALONE = 20  # Seconds without another way until it opens by itself. A PC that has just started still looks for its Wi-Fi.
-    AGAIN = 30  # Seconds until it is tried again by itself.
+    PAUSE = 2  # Seconds between two looks at the other ways.
+    # Seconds without any way until it opens by itself. When Third Hand starts it takes none: nobody on a stage wants to wait.
+    ALONE = 10  # After another way was there. That one often comes back.
+    WAKE = 5  # After the PC has slept. This can be another place, or its usual Wi-Fi takes a moment.
+    SLEPT = 60  # Seconds between two looks that mean the PC has slept.
+    AGAIN, SOON = 30, 5  # Seconds until it is tried again by itself, and when only the Wi-Fi card is off.
+    TRIES, MOMENT = 8, 1  # How often, and after how many seconds, a card is tried that was just turned on.
+    GLANCE = 10  # Seconds since the window asked. Then somebody has it open and wants the code.
+    COMES = 20  # Seconds in which a phone that knows it is back by itself.
     REST = 600  # Seconds that one in which somebody played stays beside another network. Between two songs a phone sleeps.
     LAST = 3  # Seconds that Third Hand waits at its end. What a card doesn't let go until then ends with the program.
 
-    def __init__(self, path, log, ways, plays, make=WindowsWifi, card=has_wifi_card, clock=time.monotonic):
+    def __init__(self, path, log, ways, plays, elsewhere, make=WindowsWifi, card=has_wifi_card, clock=time.monotonic, radio=turn_on):
         """path: where name and password are kept, so that phones know it again. ways: ConnectivityMonitor.likely. plays: whether
-        somebody plays in it now."""
-        self._path, self._log, self._ways, self._plays = path, log, ways, plays
-        self._make, self._card, self.clock = make, card, clock
+        somebody plays in it now. elsewhere: ConnectivityMonitor.knows_way."""
+        self._path, self._log, self._ways, self._plays, self._elsewhere = path, log, ways, plays, elsewhere
+        self._make, self._card, self.clock, self._radio = make, card, clock, radio
         self.name = self.password = self.why = ""
-        self.state, self.phones, self.wanted = "off", 0, False  # Or "starting", or "on". wanted: he used it, and didn't end it.
-        self._wifi, self._turn, self._by_itself, self._alone, self._again, self._watching = None, 0, False, None, 0.0, False
-        self._played = None  # When somebody last played in it.
-        self._one, self._count = threading.Lock(), threading.Lock()  # One change at a time, and what Windows says meanwhile.
-        self._said, self._closed, self._noted = threading.Event(), threading.Event(), set()
+        self.state, self.phones, self.known = "off", 0, False  # Or "starting", or "on". known: a phone was in it, so it knows the password.
+        self._no = False  # He turned it off. That counts until another way was there: at home it says nothing about the next stage.
+        self._wifi, self._turn, self._by_itself, self._alone, self._again, self._kept = None, 0, False, None, 0.0, ""
+        self._wait, self._looked = 0, clock()  # Seconds that it waits for another way, and the last look.
+        self._played = self._shown = -math.inf  # When somebody last played in it, and when the window last asked.
+        self._guest, self._ended = False, -math.inf  # Whether a phone was in it since it was opened, and when Windows ended it.
+        self._new = True  # Nobody was here with a phone or the window since Third Hand started or the PC woke up.
+        self._one, self._count = threading.Lock(), threading.RLock()  # One change at a time, and what Windows says meanwhile.
+        self._said, self._closed, self._wake, self._noted = threading.Event(), threading.Event(), threading.Event(), set()
 
     def start(self):
         try:
             kept = json.loads(self._path.read_text(encoding="ascii"))
             if re.fullmatch(r"Third Hand [A-Z2-9]{2}", kept["name"]) and re.fullmatch(r"[a-z2-9]{12}", kept["password"]):
-                self.name, self.password, self.wanted = kept["name"], kept["password"], kept["on"] is True
+                self.name, self.password, self.known = kept["name"], kept["password"], kept.get("known") is True
+                self._kept = self.name
             else:
                 self._log("own-wifi-renewed", level="warn", reason="the saved file is damaged")
         except FileNotFoundError:
             pass  # Nobody has used it yet.
         except (OSError, ValueError, TypeError, KeyError) as error:
             self._log("own-wifi-renewed", level="warn", reason=type(error).__name__)  # Its message could name the password.
-        if self.wanted:
-            self._look_after()
+        threading.Thread(target=self._watch, name="own-wifi", daemon=True).start()
 
     def close(self):
-        self._closed.set()
-        self._said.set()  # Nobody waits for Windows any more.
+        for event in (self._closed, self._wake, self._said):  # Nobody waits for Windows any more.
+            event.set()
         last = threading.Thread(target=self._end, name="own-wifi-end", daemon=True)
         last.start()
         last.join(self.LAST)
@@ -161,12 +183,28 @@ class OwnWifi:
 
     def page(self):
         """What the window on this PC shows. Nobody else may see it, because the password is in it. None: there is no Wi-Fi card."""
-        state = self.state
+        before, self._shown, state, self._new = self._shown, self.clock(), self.state, False
         if state == "off" and not self._card():
             return None
+        if self._shown - before > self.GLANCE:
+            self._wake.set()  # Somebody has just opened the window.
         on = state == "on"
-        return {"on": on, "starting": state == "starting", "name": self.name if on else "", "password": self.password if on else "",
+        return {"on": on, "starting": state == "starting" and not self.why, "soon": state == "off" and not self._no and not self.why,
+                "known": self.known,
+                "name": self.name if on else "", "password": self.password if on else "",
                 "phones": self.phones, "reason": self.why, "why": WHY.get(self.why, "")}
+
+    def calls(self):
+        """Whether the window with the code should come by itself: once in a new place, if phones have no other way there."""
+        waits = self.COMES if self.known else self.ALONE
+        if not self._new or self._alone is None or self.clock() - self._alone < waits or not self._card():
+            return False
+        self._new = False
+        return True
+
+    def settle(self):
+        """Somebody is here already, with a phone or without one."""
+        self._new = False
 
     def code(self):
         """What a phone's camera has to read to join. Nothing in name and password needs a backslash."""
@@ -178,35 +216,58 @@ class OwnWifi:
             if self.state == "on":
                 self._by_itself = self._by_itself and by_itself
                 return ""
-            self._drop()  # One that Windows has ended.
             if not self.name:
                 self._new_key()
-            self.state, self.why = "starting", ""
-            self._said.clear()
-            told = functools.partial(self._told, self._turn)
-            try:
-                self._wifi = self._make(self.name, self.password, told)
-                if not self._said.wait(self.PATIENCE):
-                    told("failed")
-            except Exception as error:  # Windows has many of them, and for the player each one means the same.
-                self._note("own-wifi-error", f"{type(error).__name__}: {error}")
-                told("missing" if isinstance(error, ImportError) else "failed")
+            if not by_itself:
+                self.why = ""  # Until then the window goes on showing why it didn't work by itself.
+            self._try()
+            if self.why == "off" and not by_itself:  # What somebody turned off is turned on by a click, and never by itself.
+                self._turn_on()
             if self.state != "on":
-                self._drop()
                 return self.why or "failed"
-            self._by_itself = by_itself
-            if not self.wanted:
-                self._remember(True)
-            self._look_after()
+            # A click makes it stay only beside a network through which no phone comes in.
+            ready = self._elsewhere()
+            self._by_itself, self._no = by_itself or ready or self._alone is not None, False
+            if ready:  # For a stage. Now somebody goes and gets the phone.
+                self._played = self.clock()
+            if self._kept != self.name:
+                self._remember()
             return ""
 
+    def _try(self):
+        self._drop()  # One that Windows has ended.
+        self.state = "starting"
+        self._said.clear()
+        told = functools.partial(self._told, self._turn)
+        try:
+            self._wifi = self._make(self.name, self.password, told)
+            if not self._said.wait(self.PATIENCE):
+                told("failed")
+        except Exception as error:  # Windows has many of them, and for the player each one means the same.
+            self._note("own-wifi-error", f"{type(error).__name__}: {error}")
+            told("missing" if isinstance(error, ImportError) else "failed")
+        if self.state != "on":
+            self._drop()
+
+    def _turn_on(self):
+        try:
+            on = self._radio()
+        except Exception as error:
+            on = False
+            self._note("own-wifi-error", f"{type(error).__name__}: {error}")
+        for _ in range(self.TRIES if on else 0):
+            self.state, self.why = "starting", ""
+            self._closed.wait(self.MOMENT)
+            self._try()
+            if self.why != "off":
+                return
+        self.why = "locked"
+
     def shut(self):
-        """By hand. From now on it doesn't come by itself any more."""
+        """By hand. In this place it doesn't come by itself any more."""
         with self._one:
             self._drop()
-            self.why = ""
-            if self.wanted:
-                self._remember(False)
+            self.why, self._no, self._guest, self._new = "", True, False, False
         self._note("own-wifi", "turned off")
 
     def forget(self):
@@ -217,52 +278,61 @@ class OwnWifi:
             on, by_itself = self.state == "on", self._by_itself
             self._drop()
             self._new_key()
-            self._remember(self.wanted)
+            self.known = self._guest = False
+            self._remember()
         if on:
             self.open(by_itself)
 
     def look(self):
-        """Opens it where phones have had no other way for a while. One that came like this goes as soon as nobody needs it."""
+        """Opens it where phones have had no other way for a while, if the window is open or a phone knows it. One that came like this
+        goes as soon as nobody needs it. Beside another network it stays or comes back for a phone that was in it, until phones come in there."""
         others = any(kind != "hotspot" or self.state != "on" for kind in self._ways())
-        now = self.clock()
+        now, before = self.clock(), self._looked
+        self._looked = now
         if self.state == "on" and self._plays():
             self._played = now
         if others:
-            self._alone = None
-            if self.state == "on" and self._by_itself and (self._played is None or now - self._played >= self.REST):
+            self._alone, self._wait, self._no, self._new = None, self.ALONE, False, False
+        elif self._alone is None or now - before > self.SLEPT:
+            self._new = self._new or now - before > self.SLEPT
+            self._alone, self._wait = now, self.WAKE if now - before > self.SLEPT else self._wait
+        waits = self._guest and not self._elsewhere()  # A phone would stay behind.
+        if self.state == "on":
+            needed = waits if others else self.known or now - self._shown < self.REST
+            if self._by_itself and not needed and now - self._played >= self.REST:
                 with self._one:
                     self._drop()
+                    self._guest = False
                 self._note("own-wifi", "not needed any more")
-        elif self._alone is None:
-            self._alone = now
-        elif (self.wanted and self.state == "off" and now - self._alone >= self.ALONE and now >= self._again
-              and self.open(by_itself=True)):
-            self._again = now + self.AGAIN
-
-    def _look_after(self):
-        if not self._watching:
-            self._watching = True
-            threading.Thread(target=self._watch, name="own-wifi", daemon=True).start()
+        elif self.state == "off" and now >= self._again and (
+                waits and self.ALONE <= now - self._ended <= self.REST if others else
+                not self._no and (self.known or now - self._shown < self.GLANCE) and now - self._alone >= self._wait):
+            if not self._card() or self.open(by_itself=True):
+                self._again = now + (self.SOON if self.why == "off" else self.AGAIN)
 
     def _watch(self):
-        while not self._closed.wait(self.PAUSE):
+        while not self._closed.is_set():
             try:
                 self.look()
             except Exception as error:  # Nothing may end this thread.
                 self._note("own-wifi-error", f"{type(error).__name__}: {error}")
+            self._wake.wait(self.PAUSE)
+            if not self._closed.is_set():
+                self._wake.clear()
 
     def _new_key(self):
         self.name, self.password = "Third Hand " + _word(2).upper(), _word(12)
 
-    def _remember(self, wanted):
-        self.wanted = wanted
+    def _remember(self):
         part = self._path.with_suffix(".tmp")
-        try:
-            with open(part, "w", encoding="ascii", opener=lambda p, f: os.open(p, f, 0o600)) as out:
-                json.dump({"name": self.name, "password": self.password, "on": wanted}, out)
-            os.replace(part, self._path)
-        except OSError as error:  # Then it has another password next time.
-            self._log("own-wifi-not-saved", level="warn", reason=type(error).__name__)
+        with self._count:
+            try:
+                with open(part, "w", encoding="ascii", opener=lambda p, f: os.open(p, f, 0o600)) as out:
+                    json.dump({"name": self.name, "password": self.password, "known": self.known}, out)
+                os.replace(part, self._path)
+                self._kept = self.name
+            except OSError as error:  # Then it has another password next time.
+                self._log("own-wifi-not-saved", level="warn", reason=type(error).__name__)
 
     def _told(self, turn, what):
         with self._count:
@@ -270,10 +340,16 @@ class OwnWifi:
                 return
             if what in ("joined", "left"):
                 self.phones = max(0, self.phones + (1 if what == "joined" else -1))
+                self._guest = True
+                if what == "joined" and not self.known:
+                    self.known = True
+                    self._remember()
                 return
             if what == "on":
                 self.state, self.why = "on", ""
             else:
+                if self.state == "on":
+                    self._ended = self.clock()
                 self.state, self.phones, self.why = "off", 0, what if what == "missing" or self._card() else "none"
         self._note("own-wifi", self.why or "on")
         self._said.set()

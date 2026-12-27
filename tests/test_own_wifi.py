@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -15,24 +16,26 @@ from unittest.mock import Mock, patch
 
 import server
 import test_pages
-from own_wifi import WHY, OwnWifi, WindowsWifi
+from own_wifi import WHY, OwnWifi, WindowsWifi, turn_on
 from test_connectivity import bluetooth, cable, hotspot, tunnel, until, wifi
-from test_pages import monitor
+from test_pages import ROOT, monitor
 
 
 class Card:
-    """A Wi-Fi card that answers what the test wants."""
+    """A Wi-Fi card that answers what the test wants. says: a list is one answer after the other."""
 
     def __init__(self, says="on"):
         self.says, self.opened = says, []
+        self.radio = Mock(return_value=True)  # Whether Windows turns it on.
 
     def __call__(self, name, password, told):
         one = types.SimpleNamespace(name=name, password=password, told=told, close=Mock())
         self.opened.append(one)
-        if isinstance(self.says, Exception):
-            raise self.says
-        if self.says:
-            told(self.says)
+        says = self.says.pop(0) if isinstance(self.says, list) else self.says
+        if isinstance(says, Exception):
+            raise says
+        if says:
+            told(says)
         return one
 
 
@@ -42,38 +45,46 @@ class Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name, "own-wifi.json")
         self.now, self.log, self.ways, self.plays, self.card = 1000.0, Mock(), [], False, Card()
+        self.elsewhere = False  # Whether a phone was in the other network of this PC before.
 
     def pc(self, card=True):
         """Third Hand has just started on this PC."""
         self.card.opened.clear()
-        one = OwnWifi(self.path, self.log, self.likely, lambda: self.plays, self.card, lambda: card, lambda: self.now)
-        one.PATIENCE = .05
-        one.start()
+        one = OwnWifi(self.path, self.log, self.likely, lambda: self.plays, lambda: self.elsewhere, self.card, lambda: card, lambda: self.now,
+                      self.card.radio)
+        one.PATIENCE, one.MOMENT = .05, 0
+        with patch("own_wifi.threading.Thread"):  # Here the test looks after it.
+            one.start()
         self.addCleanup(one.close)
         return one
 
     def likely(self):
-        net = monitor(*self.ways)
-        net.ways()
-        return net.likely()
+        return monitor(*self.ways).likely()
 
     def used_before(self):
         one = self.pc()
         one.open()
+        self.card.opened[0].told("joined")
         one.close()
         return self.pc()
 
-    def alone(self, pc, seconds):
-        """The time goes by, and nobody can reach this PC."""
-        pc.look()
-        self.now += seconds
-        pc.look()
+    def alone(self, pc, seconds, window=True):
+        """The time goes by, and nobody can reach this PC. window: somebody looks at the one on the PC."""
+        end = self.now + seconds
+        while True:
+            if window:
+                pc.page()
+            pc.look()
+            if self.now >= end:
+                break
+            self.now = min(end, self.now + pc.PAUSE)
 
 
 class OwnWifiTests(Case):
     def test_one_click_opens_it_with_a_name_and_a_password_of_its_own(self):
         pc = self.pc()
-        self.assertEqual(pc.page(), {"on": False, "starting": False, "name": "", "password": "", "phones": 0, "reason": "", "why": ""})
+        self.assertEqual(pc.page(), {"on": False, "starting": False, "soon": True, "known": False, "name": "", "password": "", "phones": 0,
+                                     "reason": "", "why": ""})
         self.assertEqual(pc.open(), "")
         page = pc.page()
         self.assertTrue(page["on"])
@@ -109,13 +120,12 @@ class OwnWifiTests(Case):
         self.assertEqual(len(found), 20)
 
     def test_a_damaged_file_means_a_new_password_and_no_word_about_what_was_in_it(self):
-        good = {"name": "Third Hand K7", "password": "abcdefgh2345", "on": True}
+        good = {"name": "Third Hand K7", "password": "abcdefgh2345", "known": True}
         for text in ("", "[]", "{", json.dumps({**good, "password": "secret"}), json.dumps({**good, "name": "secret;P:x"}), json.dumps({**good, "name": 7})):
             with self.subTest(text):
                 self.path.write_text(text, encoding="utf-8")
                 pc = self.pc()
-                self.alone(pc, 1000)  # It doesn't know any more that it was used, so nothing opens by itself.
-                self.assertEqual((pc.name, self.card.opened), ("", []))
+                self.assertEqual((pc.name, pc.page()["known"]), ("", False))
                 self.assertEqual(pc.open(), "")
                 self.assertNotIn("secret", str(self.log.mock_calls))
 
@@ -129,7 +139,8 @@ class OwnWifiTests(Case):
         self.assertEqual(seen, [1, 2, 1, 0, 0, 1])
 
     def test_what_is_in_the_way_is_a_plain_sentence(self):
-        for says, card, reason in (("off", True, "off"), ("busy", True, "busy"), ("failed", True, "failed"), ("", True, "failed"),
+        self.card.radio.return_value = False
+        for says, card, reason in (("off", True, "locked"), ("busy", True, "busy"), ("failed", True, "failed"), ("", True, "failed"),
                                    (OSError("0x80070005"), True, "failed"), (ImportError("winrt"), True, "missing"),
                                    ("off", False, "none"), ("failed", False, "none"), (OSError("odd"), False, "none")):
             with self.subTest(says=says, card=card):
@@ -142,40 +153,143 @@ class OwnWifiTests(Case):
                     self.assertEqual((page["on"], page["starting"], page["reason"], page["why"]), (False, False, reason, WHY[reason]))
                 else:
                     self.assertIsNone(page)  # Then the window doesn't offer it.
-                self.assertFalse(self.path.exists())  # And it never comes by itself.
+                self.assertFalse(self.path.exists())  # A password that nobody ever used.
                 if not isinstance(says, Exception):
                     self.card.opened[0].close.assert_called_once_with()
 
+    def test_a_click_turns_on_a_wifi_card_that_is_off(self):
+        """Many musicians turn it off for the sound. By itself nothing turns it on again, but whoever clicks wants the code."""
+        self.card.says, seen = ["off", "off", "off", "on"], []
+        pc = self.pc()
+        pc._make = lambda *more: seen.append(pc.page()["starting"]) or self.card(*more)
+        self.assertEqual((pc.open(), pc.page()["on"], len(self.card.opened), seen), ("", True, 4, [True] * 4))
+        self.card.radio.assert_called_once_with()
+        for radio, tries in ((False, 1), (OSError("odd"), 1), (True, 1 + OwnWifi.TRIES)):  # A switch on the PC, or a rule of the company.
+            self.card.says, self.card.radio.side_effect = "off", [radio]
+            pc = self.pc()
+            self.assertEqual((pc.open(), pc.page()["reason"], len(self.card.opened)), ("locked", "locked", tries), radio)
+        self.card.radio.reset_mock()
+        pc = self.pc()
+        self.alone(pc, 100)
+        self.assertEqual((pc.page()["reason"], self.card.radio.called), ("off", False))
+
     def test_the_next_click_can_work(self):
-        self.card.says = "off"
+        self.card.says, self.card.radio.return_value = "off", False
         pc = self.pc()
         pc.open()
         self.card.says = "on"
         self.assertEqual((pc.open(), pc.page()["why"]), ("", ""))
+        self.assertEqual(self.pc().name, pc.name)  # And the phone that joins now finds the same Wi-Fi next time.
 
     def test_it_ends_with_one_click_and_stays_away(self):
         pc = self.pc()
         pc.open()
         pc.shut()
         self.card.opened[0].close.assert_called_once_with()
-        self.assertFalse(pc.page()["on"])
-        self.assertEqual(pc.page()["password"], "")
+        self.assertEqual([pc.page()[part] for part in ("on", "soon", "password")], [False, False, ""])
         self.alone(pc, 1000)
         self.assertEqual(len(self.card.opened), 1)
-        self.alone(self.pc(), 1000)
-        self.assertEqual(self.card.opened, [])
 
-    def test_where_no_network_is_it_comes_by_itself_if_it_was_used_before(self):
+    def test_a_no_counts_for_this_place_and_not_for_the_next_stage(self):
+        """Who tries it at home and turns it off has it on the stage all the same, also if Third Hand ran all the time."""
+        self.ways = [wifi("192.168.1.20")]
+        pc = self.pc()
+        pc.open()
+        pc.shut()
+        pc.look()
+        self.ways = []
+        self.alone(pc, pc.ALONE)
+        self.assertTrue(pc.page()["on"])
+        pc.shut()
+        self.alone(self.pc(), 0)
+        self.assertEqual(len(self.card.opened), 1)
+
+    def test_on_a_stage_without_a_network_it_comes_by_itself_right_at_the_start(self):
+        pc = self.pc()
+        pc.look()
+        self.assertEqual((self.card.opened, pc.page()["soon"]), ([], True))
+        pc.look()  # Now the window is there.
+        self.assertEqual((pc.page()["on"], pc.page()["soon"]), (True, False))
+
+    def test_a_pc_that_wakes_up_gets_a_moment_to_find_its_usual_wifi(self):
+        """It was closed at home and is opened on the stage. Nobody there waits as long as for a router that starts again."""
+        self.ways = [wifi("192.168.1.20")]
+        pc = self.pc()
+        pc.look()
+        self.ways = []
+        self.now += 3600
+        self.alone(pc, pc.WAKE - 1)
+        self.assertEqual(self.card.opened, [])
+        self.now += 1
+        pc.look()
+        self.assertTrue(pc.page()["on"])
+        self.assertLessEqual(pc.WAKE, 5)
+
+    def test_the_window_does_not_have_to_wait_for_the_next_look(self):
+        looked = threading.Semaphore(0)
+        pc = OwnWifi(self.path, self.log, lambda: looked.release() or [], bool, bool, self.card, lambda: True)
+        pc.PAUSE = 60
+        pc.start()
+        self.addCleanup(pc.close)
+        self.assertTrue(looked.acquire(timeout=5))
+        pc.page()
+        self.assertTrue(until(lambda: pc.state == "on"))
+
+    def test_without_the_window_it_comes_only_for_a_phone_that_knows_it(self):
+        """Live opens Third Hand too, for example in a train. Nobody there has asked for a Wi-Fi."""
+        self.alone(self.pc(), 1000, window=False)
+        self.assertEqual(self.card.opened, [])
+        pc = self.pc()
+        self.alone(pc, 1000)
+        self.assertTrue(pc.page()["on"])
         pc = self.used_before()
+        self.alone(pc, 0, window=False)
+        self.assertTrue(pc.page()["on"])
+
+    def test_one_that_no_phone_joined_goes_after_the_window_is_closed(self):
+        pc = self.pc()
+        self.alone(pc, 0)
+        self.alone(pc, pc.REST - 1, window=False)
+        self.assertEqual(pc.state, "on")
+        self.alone(pc, 1, window=False)
+        self.assertEqual(pc.state, "off")
+
+    def test_where_another_way_was_it_waits_longer(self):
+        """A router that starts again, or a PC on its way from room to room."""
+        self.ways = [wifi("192.168.1.20")]
+        pc = self.pc()
+        pc.look()
+        self.ways = []
         self.alone(pc, pc.ALONE - 1)
-        self.assertEqual(self.card.opened, [])  # The PC may still be looking for its Wi-Fi.
+        self.assertEqual(self.card.opened, [])
         self.now += 1
         pc.look()
         self.assertTrue(pc.page()["on"])
 
-    def test_it_never_comes_by_itself_if_nobody_wanted_it_before(self):
-        self.alone(self.pc(), 1000)
-        self.assertEqual(self.card.opened, [])
+    def test_without_a_wifi_card_nothing_is_tried(self):
+        card = [False]
+        pc = self.pc()
+        pc._card = lambda: card[0]
+        self.alone(pc, 1000)
+        self.assertEqual((self.card.opened, pc.page()), ([], None))
+        card[0] = True  # Somebody plugs one in.
+        self.alone(pc, pc.AGAIN)
+        self.assertTrue(pc.page()["on"])
+
+    def test_it_remembers_that_a_phone_was_in_it(self):
+        """Before the first gig the window offers to try it once. After that the phone knows the password."""
+        pc = self.pc()
+        pc.open()
+        self.assertFalse(pc.page()["known"])
+        self.card.opened[0].told("joined")
+        self.assertTrue(pc.page()["known"])
+        pc.close()
+        pc = self.pc()
+        self.assertTrue(pc.page()["known"])
+        pc.open()
+        pc.forget()  # The new password is one that no phone knows.
+        self.assertFalse(pc.page()["known"])
+        self.assertFalse(self.pc().page()["known"])
 
     def test_it_stays_away_while_phones_have_another_way(self):
         for way in (wifi("192.168.1.20"), cable("10.0.0.5"), bluetooth(), hotspot()):
@@ -191,12 +305,13 @@ class OwnWifiTests(Case):
                 self.assertEqual(len(self.card.opened), 1)
 
     def test_a_short_gap_is_no_reason(self):
-        pc = self.used_before()
-        self.alone(pc, pc.ALONE - 1)
         self.ways = [wifi("192.168.1.20")]
-        pc.look()
-        self.ways = []
-        self.alone(pc, pc.ALONE - 1)
+        pc = self.used_before()
+        for _ in range(3):
+            self.ways = [wifi("192.168.1.20")]
+            pc.look()
+            self.ways = []
+            self.alone(pc, pc.ALONE - 1)
         self.assertEqual(self.card.opened, [])
 
     def test_one_that_came_by_itself_goes_as_soon_as_nobody_needs_it(self):
@@ -207,7 +322,7 @@ class OwnWifiTests(Case):
         self.assertTrue(pc.page()["on"])
         # A phone that only sits in it goes back into the Wi-Fi of the house, which has internet.
         self.card.opened[0].told("joined")
-        self.ways = [hotspot(), wifi("192.168.1.20")]
+        self.ways, self.elsewhere = [hotspot(), wifi("192.168.1.20")], True
         pc.look()
         self.assertFalse(pc.page()["on"])
         self.card.opened[0].close.assert_called_once_with()
@@ -218,7 +333,7 @@ class OwnWifiTests(Case):
     def test_one_in_which_somebody_plays_stays_also_between_two_songs(self):
         pc = self.used_before()
         self.alone(pc, pc.ALONE)
-        self.ways, self.plays = [hotspot(), wifi("192.168.1.20")], True
+        self.ways, self.elsewhere, self.plays = [hotspot(), wifi("192.168.1.20")], True, True
         pc.look()
         self.plays = False  # The phone sleeps in a pocket.
         self.now += pc.REST - 1
@@ -228,34 +343,99 @@ class OwnWifiTests(Case):
         pc.look()
         self.assertFalse(pc.page()["on"])
 
-    def test_one_that_was_clicked_stays_beside_another_network(self):
+    def test_it_stays_for_a_phone_that_has_no_other_way(self):
+        """He joins the Wi-Fi of the house with the PC to get a new song. The phone doesn't know that one."""
+        pc = self.used_before()
+        self.alone(pc, 0)
+        self.card.opened[0].told("joined")
+        self.ways = [hotspot(), wifi("192.168.1.20")]
+        self.alone(pc, 5000, window=False)
+        self.card.opened[0].told("left")  # Asleep in the break.
+        self.alone(pc, 5000, window=False)
+        self.assertTrue(pc.page()["on"])
+        self.elsewhere = True  # It came in through the Wi-Fi of the house.
+        pc.look()
+        self.assertFalse(pc.page()["on"])
+
+    def test_it_comes_back_for_a_phone_that_was_in_it(self):
+        """Not every Wi-Fi card can do both, and Windows ends it when the PC joins another network. Perhaps it only had to change the channel."""
+        for elsewhere, says, tried in ((True, "on", 1), (False, "on", 2), (False, "busy", 1 + OwnWifi.REST // OwnWifi.AGAIN)):
+            with self.subTest(elsewhere=elsewhere, says=says):
+                self.ways, self.elsewhere, self.card.says = [], False, "on"
+                pc = self.used_before()
+                self.alone(pc, 0)
+                self.card.opened[0].told("joined")
+                self.card.opened[0].told("failed")
+                self.ways = [wifi("192.168.1.20")]
+                self.alone(pc, pc.ALONE - 1)  # Perhaps the phone comes in there by itself.
+                self.assertEqual(len(self.card.opened), 1)
+                self.elsewhere, self.card.says = elsewhere, says
+                self.alone(pc, 5000)
+                self.assertEqual((len(self.card.opened), pc.page()["on"]), (tried, says == "on" and not elsewhere))
+
+    def test_turned_off_by_hand_it_comes_back_for_nobody(self):
+        pc = self.used_before()
+        self.alone(pc, 0)
+        self.card.opened[0].told("joined")
+        pc.shut()
+        self.ways = [wifi("192.168.1.20")]
+        self.alone(pc, 1000)
+        self.assertEqual(len(self.card.opened), 1)
+
+    def test_one_that_was_clicked_stays_beside_a_network_that_lets_no_phone_in(self):
         """A guest Wi-Fi often keeps phones and PC apart."""
         self.ways = [wifi("192.168.1.20")]
         pc = self.pc()
         pc.open()
-        self.alone(pc, 1000)
-        self.assertTrue(pc.page()["on"])
-        pc = self.used_before()
-        self.ways = []
-        self.alone(pc, pc.ALONE)
-        pc.open()  # It came by itself, and now he clicks.
-        self.ways = [wifi("192.168.1.20")]
-        pc.look()
+        self.alone(pc, 5000, window=False)
         self.assertTrue(pc.page()["on"])
 
-    def test_what_does_not_work_by_itself_is_tried_again_after_a_while(self):
-        pc = self.used_before()
-        self.card.says = "off"
-        self.alone(pc, pc.ALONE)
-        self.assertEqual((len(self.card.opened), pc.page()["reason"]), (1, "off"))
-        for _ in range(pc.AGAIN // 10 - 1):
-            self.now += 10
-            pc.look()
-        self.assertEqual(len(self.card.opened), 1)
-        self.card.says = "on"
-        self.now += 10
+    def test_one_to_get_ready_for_a_stage_goes_by_itself(self):
+        """At home phones come in through the Wi-Fi of the house, and there they have internet."""
+        self.ways, self.elsewhere = [wifi("192.168.1.20")], True
+        pc = self.pc()
+        pc.look()
+        pc.open()
+        self.now += pc.REST - 1
+        pc.look()
+        self.card.opened[0].told("joined")
+        self.plays = True
+        self.now += pc.REST
+        pc.look()
+        self.plays = False
+        self.now += pc.REST - 1
         pc.look()
         self.assertTrue(pc.page()["on"])
+        self.now += 1
+        pc.look()
+        self.assertFalse(pc.page()["on"])
+
+    def test_a_click_on_a_stage_does_not_count_at_home(self):
+        """There he turned on the Wi-Fi of this PC, because nothing else was there."""
+        self.card.says = ["off", "off", "on"]
+        pc = self.used_before()
+        self.card.says = ["off", "off", "on"]
+        self.alone(pc, 0)
+        self.assertEqual(pc.open(), "")
+        self.ways, self.elsewhere = [hotspot(), wifi("192.168.1.20")], True
+        pc.look()
+        self.assertFalse(pc.page()["on"])
+
+    def test_what_does_not_work_by_itself_is_tried_again_after_a_while(self):
+        """Somebody turns the Wi-Fi on at the taskbar and looks at this window. Every other reason rarely goes away by itself."""
+        for reason, wait in (("off", OwnWifi.SOON), ("busy", OwnWifi.AGAIN)):
+            with self.subTest(reason):
+                pc = self.used_before()
+                self.card.says, seen = reason, []
+                self.alone(pc, wait - 1)
+                self.assertEqual((len(self.card.opened), pc.page()["reason"]), (1, reason))
+                pc._make = lambda *more, pc=pc, seen=seen: seen.append(pc.page()) or self.card(*more)
+                self.now += 1
+                pc.look()
+                self.card.says = "on"
+                self.alone(pc, wait)
+                self.assertTrue(pc.page()["on"])
+                self.assertEqual([(page["starting"], page["reason"]) for page in seen], [(False, reason)] * 2)  # The window doesn't flicker.
 
     def test_windows_can_end_it_and_it_comes_back(self):
         pc = self.pc()
@@ -300,9 +480,9 @@ class OwnWifiTests(Case):
         self.assertEqual((pc.page()["on"], pc.open()), (False, ""))
 
     def test_the_thread_that_looks_after_it_survives_an_error(self):
-        self.path.write_text(json.dumps({"name": "Third Hand K7", "password": "abcdefgh2345", "on": True}), encoding="utf-8")
-        pc = OwnWifi(self.path, self.log, Mock(side_effect=[OSError("odd"), [], []] + [[]] * 1000), lambda: False, self.card, lambda: True)
-        pc.PAUSE = pc.ALONE = .01
+        self.path.write_text(json.dumps({"name": "Third Hand K7", "password": "abcdefgh2345", "known": True}), encoding="utf-8")
+        pc = OwnWifi(self.path, self.log, Mock(side_effect=[OSError("odd"), [], []] + [[]] * 1000), bool, bool, self.card, lambda: True)
+        pc.PAUSE = .01
         pc.start()
         self.addCleanup(pc.close)
         self.assertTrue(until(lambda: self.card.opened and pc.page()["on"]))
@@ -321,10 +501,10 @@ class OwnWifiTests(Case):
     def test_trying_again_and_again_does_not_fill_the_log(self):
         pc = self.used_before()
         self.card.says = "off"
-        self.alone(pc, pc.ALONE)
+        self.alone(pc, 0)
         told = len(self.log.mock_calls)
         for _ in range(5):
-            self.now += pc.AGAIN
+            self.now += pc.SOON
             pc.look()
         self.assertEqual((len(self.card.opened), len(self.log.mock_calls)), (6, told))
         self.card.says = OSError("odd")
@@ -339,6 +519,47 @@ class OwnWifiTests(Case):
         told = str(self.log.mock_calls)
         self.assertIn("own-wifi", told)
         self.assertNotIn(pc.password, told)
+
+
+class CallTests(Case):
+    """Live has opened Third Hand, so nobody sees a window. In a place without a network the one with the code comes by itself, once."""
+
+    def called(self, pc, seconds=100):
+        """After how many seconds it does."""
+        start, out = self.now, []
+        while self.now < start + seconds:
+            pc.look()
+            if pc.calls():
+                out.append(self.now - start)
+            self.now += 1
+        return out
+
+    def test_it_comes_once_where_phones_have_no_way(self):
+        self.assertEqual(self.called(self.pc()), [10])
+
+    def test_a_phone_that_knows_the_wifi_has_a_moment_to_come_by_itself(self):
+        self.assertEqual(self.called(self.used_before()), [20])
+
+    def test_it_stays_away(self):
+        def network(pc):
+            self.ways = [wifi("192.168.1.20")]
+            pc.look()
+            self.ways = []  # The router starts again. That is no new place.
+
+        for name, spoil in (("somebody has the window open", OwnWifi.page), ("he turned the Wi-Fi off", OwnWifi.shut),
+                            ("a phone is here, or somebody plays", OwnWifi.settle), ("there was a network", network)):
+            with self.subTest(name):
+                pc = self.pc()
+                spoil(pc)
+                self.assertEqual(self.called(pc), [])
+        self.assertEqual(self.called(self.pc(card=False)), [])  # The window would have no code.
+
+    def test_a_pc_that_wakes_up_somewhere_else_shows_it_again(self):
+        pc = self.pc()
+        pc.page()
+        self.called(pc)
+        self.now += 3600
+        self.assertEqual(self.called(pc), [10])
 
 
 class Status(IntEnum):
@@ -434,6 +655,17 @@ class WindowsTests(unittest.TestCase):
         seen[0].remove_connection_status_changed.assert_called_once_with(seen[0].add_connection_status_changed.return_value)
         seen[1].remove_connection_status_changed.assert_not_called()
 
+    def test_the_card_is_turned_on_like_in_the_taskbar(self):
+        wifi, bluetooth, radios = Mock(kind=1), Mock(kind=3), Mock()
+        radios.RadioAccessStatus.ALLOWED, radios.RadioKind.WI_FI, radios.RadioState.ON = 1, 1, 1
+        may, found = radios.Radio.request_access_async.return_value.get, radios.Radio.get_radios_async.return_value.get
+        with patch.dict(sys.modules, {"winrt.windows.devices.radios": radios}), patch.object(sys.modules["winrt.windows.devices"], "radios", radios, create=True):
+            for cards, allowed, done, on in (([bluetooth, wifi], 1, 1, True), ([bluetooth], 1, 1, False), ([wifi], 3, 1, False), ([wifi], 1, 3, False)):
+                found.return_value, may.return_value, wifi.set_state_async.return_value.get.return_value = cards, allowed, done
+                self.assertEqual(turn_on(), on)
+        wifi.set_state_async.assert_called_with(1)
+        self.assertEqual((wifi.set_state_async.call_count, bluetooth.set_state_async.called), (2, False))
+
     def test_a_phone_that_comes_in_at_the_end_is_let_go(self):
         ended, late = threading.Event(), Mock(connection_status=Link.CONNECTED)
         self.addCleanup(ended.set)
@@ -481,14 +713,26 @@ class WindowsTests(unittest.TestCase):
         self.sign.remove_status_changed.assert_called_once_with(self.sign.add_status_changed.return_value)
 
 
+class PackedTests(unittest.TestCase):
+    def test_every_part_of_windows_that_it_asks_is_packed_and_named(self):
+        """What is missing in ThirdHand.exe is only found on a PC that needs it."""
+        used = {name.lower() for name in re.findall(r"(?m)^ +(?:from|import) winrt\.(windows[\w.]+)", (ROOT / "own_wifi.py").read_text(encoding="utf-8"))}
+        self.assertEqual(len(used), 3)
+        listed = [name.lower() for name in re.findall(r"(?m)^winrt-(Windows[\w.]+)==", (ROOT / "scripts/wifi-packages.txt").read_text(encoding="ascii"))]
+        self.assertEqual(used - set(listed), set())
+        number = {6: "six", 7: "seven", 8: "eight"}[len(listed)]
+        self.assertIn(f"and {number} packages of names", (ROOT / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8"))
+
+
 @unittest.skipUnless(sys.platform == "win32" and importlib.util.find_spec("winrt"), "only Windows has it")
 class RealWindowsTests(Case):
     def test_windows_answers_with_something_that_the_window_can_explain(self):
         """The machine that runs this may have no Wi-Fi at all. Then this is the test of what the window says about it."""
-        pc = OwnWifi(self.path, self.log, list, lambda: False)
+        pc = OwnWifi(self.path, self.log, list, bool, bool)
         self.addCleanup(pc.close)
         reason = pc.open()
-        self.assertIn(reason, ("", "none", "off", "busy", "failed"), self.log.mock_calls)
+        self.assertIn(reason, ("", "none", "locked", "busy", "failed"), self.log.mock_calls)
+        self.assertIn(turn_on(), (True, False))  # And this is asked in a right way, too.
         # What Windows itself refuses is a WinError. Everything else is a mistake of ours.
         wrong = [told for told in self.log.mock_calls if told.args[0] == "own-wifi-error" and "[WinError " not in told.kwargs["reason"]]
         self.assertEqual(wrong, [])
@@ -498,7 +742,7 @@ class ServerTests(test_pages.PageCase):
     def setUp(self):
         super().setUp()
         self.card = Card()
-        self.wifi = OwnWifi(Path(self.folder, "own-wifi.json"), Mock(), list, lambda: False, self.card, lambda: True)
+        self.wifi = OwnWifi(Path(self.folder, "own-wifi.json"), Mock(), list, bool, bool, self.card, lambda: True)
         self.addCleanup(self.wifi.close)
         self.steps = Mock()
         self.steps.firewall.return_value = True
@@ -508,6 +752,19 @@ class ServerTests(test_pages.PageCase):
 
     def on_a_real_pc(self):
         return patch.multiple(server, DEMO=False, http_srv=self.http, camera_window=lambda: None)
+
+    def test_the_code_comes_by_itself_but_never_over_somebody_who_plays(self):
+        phone = server.queue.Queue()
+        for name, state, settled, shown in (("Live alone", {}, 0, 1), ("no Live", dict(connected=False), 0, 0), ("he plays", dict(is_playing=True), 1, 0),
+                                            ("a phone is here", dict(sse_clients=[phone]), 1, 0)):
+            with self.subTest(name), patch.multiple(self.rig, **{**dict(connected=True, is_playing=False, sse_clients=[]), **state}), \
+                    patch.object(self.wifi, "calls", return_value=True), patch.object(self.wifi, "settle") as settle, \
+                    patch.object(server, "show_window") as window:
+                self.rig._show_code()
+                self.assertEqual((settle.call_count, window.call_count), (settled, shown))
+        with self.on_a_real_pc(), patch.object(self.rig, "_show_code") as show:
+            self.rig._heartbeat(1)
+            show.assert_called_once_with()
 
     def shown(self):
         return self.answer("GET", "/api/network", who="pc")[1]["wifi"]
@@ -533,12 +790,25 @@ class ServerTests(test_pages.PageCase):
             self.answer("POST", "/api/local/wifi-on", {}, who="pc")
         self.assertEqual(len(self.card.opened), 1)
 
+    def test_the_window_lets_windows_ask_while_the_wifi_is_still_on_its_way(self):
+        nowhere = monitor()
+        with self.on_a_real_pc(), patch.object(server, "network", nowhere):
+            for opened, refused, asks in (("closed", "", True), ("open", "", False), ("closed", "no", False)):
+                with self.subTest(opened=opened, refused=refused), patch.object(nowhere.firewall, "state", return_value=opened), \
+                        patch.object(nowhere.firewall, "refused", return_value=refused):
+                    self.assertEqual(self.answer("GET", "/api/network", who="pc")[1]["ask"], asks)
+            with patch.object(nowhere.firewall, "state", return_value="closed"):
+                self.wifi.state = "starting"
+                self.assertTrue(self.answer("GET", "/api/network", who="pc")[1]["ask"])
+                self.wifi.shut()  # Then no phone comes, and there is nothing to ask.
+                self.assertFalse(self.answer("GET", "/api/network", who="pc")[1]["ask"])
+
     def test_a_pc_that_cannot_do_it_says_why(self):
-        self.card.says = "off"
+        self.card.says = "busy"
         with self.on_a_real_pc():
             status, said = self.answer("POST", "/api/local/wifi-on", {}, who="pc")
-            self.assertEqual((status, said["error"]["message"], said["error"]["details"]), (409, WHY["off"], {"reason": "off"}))
-            self.assertEqual((self.shown()["reason"], self.shown()["why"]), ("off", WHY["off"]))
+            self.assertEqual((status, said["error"]["message"], said["error"]["details"]), (409, WHY["busy"], {"reason": "busy"}))
+            self.assertEqual((self.shown()["reason"], self.shown()["why"]), ("busy", WHY["busy"]))
 
     def test_the_first_code_joins_the_wifi_and_only_this_pc_may_see_it(self):
         with self.on_a_real_pc(), patch.object(server, "qr_svg", side_effect=lambda text: text):

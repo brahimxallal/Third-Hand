@@ -2,10 +2,12 @@
 
 import itertools
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -47,13 +49,17 @@ class Stage:
         with patch.object(stagerig_bridge, "Take", lambda *args: setattr(self, "part", make(*args)) or self.part):
             stagerig_bridge.attach(self.live.manager)
 
-    def restart(self, seconds=1):
-        """As Live does it when a MIDI device comes or goes. Third Hand notices it and asks for everything again."""
+    def again(self):
+        """Live starts the script anew, also when another set is opened."""
         if self.live.manager.osc_server.open:
             self.live.manager.disconnect()
         self.live.timers.clear()
         self.live.manager = Manager(self.live)
         self.attach()
+
+    def restart(self, seconds=1):
+        """As Live does it when a MIDI device comes or goes. Third Hand notices it and asks for everything again."""
+        self.again()
         for what in ("stat*", "t*kes"):
             self.live.ask("/stagerig/" + what)
         self.run(seconds)
@@ -162,6 +168,97 @@ class StageCase(unittest.TestCase):
         self.assertEqual(stage.live.misuse, [])
         self.assertFalse(stage.song.record_mode)
         self.assertFalse(stage.song.running)
+
+
+class Alone(Stage):
+    """Live without Third Hand. Nobody asks for anything."""
+    said = ()
+
+    def run(self, seconds=30.0, until=None):
+        self.live.run(seconds)
+
+    def receive(self, address, args, way):
+        self.said = *self.said, (address, *args)
+
+
+class TogetherTests(StageCase):
+    """Third Hand opens with Live, but only the one that Setup has put on this PC, and only if the player wants it."""
+
+    def setUp(self):
+        super().setUp()
+        self.place = Path(tempfile.gettempdir(), "Local")
+        self.exe = self.place / "Programs" / "Third Hand" / "ThirdHand.exe"
+        self.exe.parent.mkdir(parents=True)
+        self.exe.touch()
+        self.command, self.opened = f'"{self.exe}" --window-waits', []
+        self.windows = SimpleNamespace(HKEY_CURRENT_USER="mine", QueryValue=self.look)
+        for patcher in (patch.dict(sys.modules, winreg=self.windows), patch.dict(os.environ, LOCALAPPDATA=str(self.place)),
+                        patch.object(stagerig_bridge, "settled", False),
+                        patch.object(os, "startfile", self.opened.append, create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def look(self, root, key):
+        self.assertEqual((root, key), ("mine", r"Software\Classes\thirdhand\shell\open\command"))
+        if not self.command:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        return self.command
+
+    def test_it_opens_a_moment_after_live_and_only_once(self):
+        stage = Alone(self)
+        stage.run(4)
+        self.assertEqual(self.opened, [])  # One that runs has not had the time to say something.
+        stage.run(2)
+        self.assertEqual(self.opened, ["thirdhand:open"])
+        stage.again()  # Another set. Perhaps the player has quit Third Hand by now.
+        stage.run(20)
+        self.assertEqual(len(self.opened), 1)
+
+    def test_one_that_runs_already_stays_the_only_one(self):
+        stage = self.stage()
+        stage.run(20)
+        stage.again()
+        stage.live.run(20)  # The player has quit it, and opens another set.
+        self.assertEqual(self.opened, [])
+
+    def test_a_set_that_takes_its_time_is_not_mistaken_for_silence(self):
+        """Nothing runs in Live while it loads, and what Third Hand has asked meanwhile is read right afterwards."""
+        stage = Alone(self)
+        stage.run(1)
+        stage.live.now += 60
+        stage.live.ask("/stagerig/stat*")
+        stage.run(20)
+        self.assertEqual(self.opened, [])
+
+    def test_nothing_opens_and_nothing_breaks(self):
+        off = self.place / "StageRig" / "runtime" / "not-with-live"
+
+        def turned_off():
+            off.parent.mkdir(parents=True)
+            off.touch()
+
+        for name, spoil, mend in (
+                ("it runs without Setup, or was uninstalled", lambda: setattr(self, "command", ""), lambda: setattr(self, "command", good)),
+                ("somebody has deleted its folder", self.exe.unlink, self.exe.touch),
+                ("the player has turned it off", turned_off, off.unlink),
+                ("another program has this link", lambda: setattr(self, "command", "rundll32 %1"), lambda: setattr(self, "command", good)),
+                ("Live on a Mac", lambda: sys.modules.update(winreg=None), lambda: sys.modules.update(winreg=self.windows))):
+            with self.subTest(name):
+                good, stagerig_bridge.settled = self.command, False
+                spoil()
+                stage = Alone(self)
+                stage.run(20)
+                mend()
+                self.assertEqual(self.opened, [])
+                self.assertTrue(stagerig_bridge.settled)
+                stage.live.ask("/stagerig/stat_script")
+                stage.live.run(.1)
+                self.assertEqual([json.loads(row[2])["faults"] for row in stage.said if row[0] == "/stagerig/stat_script"], [0])
+
+    def test_windows_says_no(self):
+        with patch.object(os, "startfile", Mock(side_effect=PermissionError(5, "Access is denied")), create=True) as start:
+            Alone(self).run(20)
+        start.assert_called_once_with("thirdhand:open")
 
 
 class SoundTests(StageCase):

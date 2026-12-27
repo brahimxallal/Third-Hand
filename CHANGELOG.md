@@ -3,8 +3,17 @@
 ## Not released yet
 
 ### New
-- No Wi-Fi where you play? The PC opens one of its own with one click, without internet or router. The first code brings the
-  phone into it, and the second one opens Third Hand. After that the Wi-Fi comes by itself where there is no other network.
+- Third Hand opens by itself when you open Live, in the background. If there is no network and no phone finds the PC, the window
+  with the code comes by itself too. One click in the window turns this off.
+- Another program has the connection that Third Hand uses? Third Hand takes the next free one by itself, and its window and
+  its icon find it there. So does the camera.
+- No Wi-Fi where you play? The window shows the code for your phone all the same, as soon as you open Third Hand. The PC makes
+  its own Wi-Fi for it, without internet or router. The first code brings the phone into it, and the second one opens Third
+  Hand. If Wi-Fi is off on the PC, one click turns it on. **Get ready for a stage** lets the phone join it once at home.
+- The PC goes into another network, for example to get a new song? The page on your phone finds it there by itself, with the
+  same tab and without another scan. The PC's own Wi-Fi stays for a phone that has no other way in.
+- Only a new song needs the internet, and only the search says so when there is none. Tap **Get** all the same: the song
+  comes by itself once the PC is online, also after a restart. Saved songs play and show their chords without it.
 - A new song plays as soon as it is downloaded. Its beats, chords and parts follow while you already hear it, and a song that
   hangs never holds up the next one.
 - New networks hear the chords. Where nobody plays there is a long dash, never a question mark.
@@ -67,6 +76,8 @@
   song that an older version put into your set.
 
 ### Fixed
+- An icon on the taskbar, or a window that comes back after a restart, showed an error about 127.0.0.1 when Third Hand wasn't
+  running. Now that window opens Third Hand and goes on by itself. The browser asks once whether it may.
 - "No Wi-Fi" shows only when there is none. The way to the phones and the way to the internet are looked at separately.
 - After an update, Third Hand finishes as soon as you close Live, so you can open it again at once. The window on the PC says
   clearly when it waits for that.

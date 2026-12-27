@@ -43,6 +43,13 @@ Name: "{userdesktop}\Third Hand"; Filename: "{app}\ThirdHand.exe"; Check: Wanted
 ; For people who want to look around before they open Live.
 Name: "{userprograms}\Third Hand demo"; Filename: "{app}\ThirdHand.exe"; Parameters: "--demo"; Check: Wanted('{userprograms}\StageRig demo')
 
+; The page that stays in the browser opens Third Hand with this link, see away.html. Any website could use it too, after the browser has
+; asked. So nothing of the link gets to Third Hand: no %1 here.
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\thirdhand"; ValueType: string; ValueData: "URL:Third Hand"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\thirdhand"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\thirdhand\shell\open\command"; ValueType: string; ValueData: """{app}\ThirdHand.exe"" --window-waits"
+
 [Run]
 Filename: "{app}\ThirdHand.exe"; Flags: nowait skipifsilent
 
@@ -115,15 +122,15 @@ begin
   end;
 end;
 
-// Both versions answer on this PC only. Port 8766 is the demo. An update may be told to come another time.
-function AskToQuit: Boolean;
+// Both versions answer on this PC only. The demo has the next port. An update may be told to come another time.
+function AskToQuit(Further: Integer): Boolean;
 var
   Http: Variant;
   Port: Integer;
   Url: String;
 begin
   Result := True;
-  for Port := 8766 downto 8765 do
+  for Port := 8766 + Further downto 8765 + Further do
     try
       Url := 'http://127.0.0.1:' + IntToStr(Port) + '/api/';
       Http := CreateOleObject('WinHttp.WinHttpRequest.5.1');
@@ -166,10 +173,15 @@ function StopThirdHand: Boolean;
 var
   Attempt: Integer;
 begin
-  Result := AskToQuit;
+  Result := AskToQuit(0);
   if not Result then Exit;
   for Attempt := 1 to 50 do begin
     if not InUse(Installed) then Exit;
+    // Another program had its usual port, so it is at one of these. See FURTHER in server.py.
+    if (Attempt = 15) and not (AskToQuit(10000) and AskToQuit(20000)) then begin
+      Result := False;
+      Exit;
+    end;
     Sleep(200);
   end;
   Log('Third Hand is still running.');

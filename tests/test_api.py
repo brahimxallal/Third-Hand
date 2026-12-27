@@ -944,8 +944,8 @@ class ListTests(Case):
     def test_the_jobs_are_read_at_the_start_and_saved_at_the_end(self):
         """The demo keeps its own in memory. The file belongs to the Third Hand that may run beside it."""
         for demo in (False, True):
-            store, net = Mock(), Mock()
-            with patch.object(server, "jobs", store), patch.object(server, "network", net), \
+            store, net, wifi = Mock(), Mock(), Mock()
+            with patch.object(server, "jobs", store), patch.object(server, "network", net), patch.object(server, "own_wifi", wifi), \
                     patch.object(server, "DEMO", demo), patch.object(server, "HTTP_PORT", 0), \
                     patch.object(server, "http_srv"), patch.object(server, "RigController"), patch.object(server, "hardware"), \
                     patch.object(server, "StageHTTPServer") as web, patch.object(server.Camera, "was_on", return_value=False), \
@@ -956,6 +956,7 @@ class ListTests(Case):
                     server.run_server(0)
                 self.assertIs(threading.excepthook, server.thread_failed)
             self.assertEqual([call[0] for call in store.mock_calls], ["close"] if demo else ["open", "close"])
+            self.assertEqual([call[0] for call in wifi.mock_calls], ["close"] if demo else ["start", "close"])  # The same goes for the Wi-Fi card.
             net.start.assert_called_once_with(internet=not demo)  # Nobody asks YouTube in the demo.
             net.close.assert_called_once_with()
 
@@ -986,15 +987,19 @@ class Phone:
         self.sock.sendall(frame(json.dumps(said).encode()))
 
     def hear(self):
-        """What kind of frame it is and what it says. The end of the connection is (None, b"")."""
-        head = self.file.read(2)
-        if len(head) < 2:
-            return None, b""
-        size = head[1]
-        if size > 125:
-            size = int.from_bytes(self.file.read(2 if size == 126 else 8), "big")
-        data = self.file.read(size)
-        return head[0], json.loads(data) if head[0] == 129 else data
+        """What kind of frame it is and what it says. The end of the connection is (None, b""). The ways to this PC belong to
+        test_ways.py."""
+        while True:
+            head = self.file.read(2)
+            if len(head) < 2:
+                return None, b""
+            size = head[1]
+            if size > 125:
+                size = int.from_bytes(self.file.read(2 if size == 126 else 8), "big")
+            data = self.file.read(size)
+            said = json.loads(data) if head[0] == 129 else data
+            if head[0] != 129 or said.get("event") != "ways":
+                return head[0], said
 
 
 class Jealous:
@@ -1390,6 +1395,11 @@ class HealthTests(Case):
         self.net._again.clear()
         self.assertIn("login first", songs.internet())
         self.assertTrue(self.net._again.is_set())
+        songs.internet_is = Mock()
+        server.internet_changed()
+        songs.internet_is.assert_called_once_with("login", self.net.why())
+        with patch.object(server, "rig", None):
+            server.internet_changed()  # The program is only starting.
 
     def test_health_only_reads_and_waits_for_nobody(self):
         caught, told, asking, held, done = [], [], [], threading.Event(), threading.Event()

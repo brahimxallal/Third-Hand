@@ -17,10 +17,13 @@ class AnotherThirdHand(RuntimeError):
     """It is in the way, and its own window has the button that ends it."""
 
 
-def unused(port: int) -> bool:
-    """Whether nobody at all has this port. That takes no time, while Windows may try a refused connection again before it says so."""
+def unused(port: int, alone: bool = True) -> bool:
+    """Whether nobody at all has this port. That takes no time, while Windows may try a refused connection again before it says so.
+    alone=False: whether our server can listen there. A phone that has not quite hung up since the last time doesn't keep it out."""
     with socket.socket() as probe:
-        if sys.platform == "win32":  # Without this, somebody who listens for this PC alone goes unnoticed.
+        if sys.platform != "win32":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, not alone)
+        elif alone:  # Without this, somebody who listens for this PC alone goes unnoticed.
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
             probe.bind(("", port))
@@ -31,21 +34,25 @@ def unused(port: int) -> bool:
 
 def matching_server(port: int, demo: bool) -> bool:
     """Only reuse our own server in the requested mode, never an arbitrary HTTP 200."""
-    if unused(port):
-        return False
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
-    try:
-        try:
-            conn.connect()
-        except ConnectionRefusedError:
+    for wait in (.2, .5, 1, 0):
+        if unused(port):
             return False
-        conn.request("GET", "/api/health")
-        response = conn.getresponse()
-        health = json.loads(response.read(256 * 1024)) if response.status == 200 else None
-    except (OSError, ValueError, http.client.HTTPException):
-        health = None
-    finally:
-        conn.close()
+        health, conn = None, http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+        try:
+            try:
+                conn.connect()
+            except ConnectionRefusedError:
+                return False
+            conn.request("GET", "/api/health")
+            response = conn.getresponse()
+            health = json.loads(response.read(256 * 1024)) if response.status == 200 else None
+            break
+        except ConnectionError:  # Third Hand looks like this in the moment when it quits. Then nobody is here right after.
+            time.sleep(wait)
+        except (OSError, ValueError, http.client.HTTPException):
+            break
+        finally:
+            conn.close()
 
     if isinstance(health, dict):
         if health.get("app") == "StageRig":
@@ -57,6 +64,25 @@ def matching_server(port: int, demo: bool) -> bool:
             raise AnotherThirdHand("StageRig 1 is still running. Click OK to see its window, and choose Quit server there. "
                                    "Then open Third Hand again.")
     raise RuntimeError(server.TAKEN)
+
+
+def look(ports, demo: bool):
+    """Where Third Hand runs on this PC, or where it can: (port, whether it runs there already)."""
+    free = []
+    for port in ports:
+        try:
+            if matching_server(port, demo):
+                return port, True
+        except AnotherThirdHand as other:
+            other.port = port
+            raise
+        except RuntimeError:  # Another program has it.
+            continue
+        if unused(port, alone=False):
+            free.append(port)
+    if not free:
+        raise RuntimeError(server.TAKEN)
+    return free[0], False
 
 
 def say(text: str) -> None:
@@ -136,6 +162,8 @@ def main():
     p.add_argument("--port", type=int)
     p.add_argument("--demo", action="store_true", help="Try the stage controls without Ableton Live")
     p.add_argument("--background", action="store_true", help="Run silently without opening the pairing window")
+    # thirdhand: opens it this way, see away.html and stagerig_bridge.py. That window goes on by itself, and Live needs none.
+    p.add_argument("--window-waits", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-uac", action="store_true", help=argparse.SUPPRESS)  # Setup and older versions send it. Only the window asks now.
     # For Setup, when it brings Third Hand up to date.
     p.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
@@ -156,39 +184,41 @@ def main():
     if not 1 <= port <= 65535:
         p.error("Port must be between 1 and 65535.")
     server.DEMO = args.demo
-    window = f"http://127.0.0.1:{port}/connect"
-    url = window[:-len("connect")] if args.demo else window
+    ports = [port] if args.port is not None else server.places(port)
 
     def leave(text, cause):
         if not args.background:
             say(text)
             if isinstance(cause, AnotherThirdHand):
-                open_desktop_window(window)
+                open_desktop_window(f"http://127.0.0.1:{cause.port}/connect")
         raise SystemExit(text) from cause
 
     try:
-        running = matching_server(port, args.demo)
+        port, running = look(ports, args.demo)
     except RuntimeError as exc:
         leave(str(exc), exc)
+    url = f"http://127.0.0.1:{port}/{'' if args.demo else 'connect'}"
+    opens = not args.background and not args.window_waits
     if running:
-        if not args.background:
+        if opens:
             open_desktop_window(url)
         return
 
-    if not args.background:
+    if opens:
         def _open_when_ready():
             while server.http_srv is None:
                 time.sleep(.02)
             open_desktop_window(url)
         threading.Thread(target=_open_when_ready, daemon=True).start()
 
+    server.show_window = lambda: open_desktop_window(url)
     try:
         preload()
         serve(port)
     except SystemExit as exc:  # Something keeps it from listening, see run_server().
         for _ in range(12):  # After two clicks on the icon it is the first one, which listens in a moment and then opens the window.
             try:
-                if matching_server(port, args.demo):
+                if look(ports, args.demo)[1]:
                     return
             except RuntimeError:
                 break

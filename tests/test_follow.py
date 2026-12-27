@@ -86,7 +86,7 @@ class Set:
         rig.connected, rig.last_rx_mono, rig.version, rig.tempo, rig.is_playing = False, 0, 0, 120, False
         rig.raw_tracks, rig.device_params, rig.live_scenes, rig.listened_tracks = {}, {}, [], set()
         rig.num_tracks, rig.last_track_sig, rig.send_slots_ok = 0, None, {0: True, 1: True}
-        rig.storage_error, rig.recovered, rig.keys_read = "", "", True
+        rig.storage_error, rig.recovered, rig.keys_read, rig.sse_clients = "", "", True, set()
         rig.osc_install = {"ok": True}
         rig.data = json.loads(json.dumps(server.DEFAULT_DATA))
         rig._schedule_broadcast = lambda immediate=False: None

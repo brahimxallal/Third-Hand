@@ -22,6 +22,10 @@ from collections import namedtuple
 from functools import partial
 from types import SimpleNamespace
 
+import stagerig_bridge
+
+stagerig_bridge.settled = True  # No test opens the Third Hand of this PC. test_bridge.py has its own Windows for that.
+
 STEP = 0.01  # Seconds between two runs of the timer
 LIVE_11 = ("Song.start_time", "Song.is_ableton_link_enabled", "Track.take_lanes", "Track.create_audio_clip",
            "Clip.is_take_lane_clip", "Clip.start_time_listener", "Clip.midi_clip_type",

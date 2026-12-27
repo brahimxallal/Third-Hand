@@ -251,7 +251,8 @@ var Song = (function() {
     var s = rowOf(chart.rendition) || {}, job = jobOf('', chart.rendition);
     return [job ? PHASES[job.stage] : s.why ? 'No chords' : soFar(s), job ? job.percent + '%' : '—',
       s.why ? line(esc(s.why), OFFERS[s.offer] ? button('refine', OFFERS[s.offer], chart.rendition) : '', 'bad') :
-        '<p class="note hint">' + (plays() && !viewing ? '' : 'You can play it now. ') + 'Its chords come here by themselves.</p>'];
+        '<p class="note hint">' + (plays() && !viewing ? '' : 'You can play it now. ') +
+          (s.waits ? 'Its chords come once the PC is online.' : 'Its chords come here by themselves.') + '</p>'];
   }
 
   // --- The chart ---
@@ -875,8 +876,9 @@ var Song = (function() {
   function giveBack() {
     away();
     if (!unsent || !root || band || view !== 'list' || id('songInput').value) return;
-    id('songInput').value = typed = unsent;
+    id('songInput').value = unsent;
     ready();
+    search(unsent);
   }
   function wishedPitch() { var w = wished(); return w.pitch === undefined ? chart.shift || 0 : w.pitch; }
   // The row of a version. The PC names the row of the song that is on: Live may still play its first recording there.
@@ -1176,7 +1178,7 @@ var Song = (function() {
     // What Live asks after Play stands right below the song.
     var ask = asks(s);
     if (ask) act = '';
-    return '<div class="row' + (on ? ' on' : '') + (s.why ? ' bad' : '') + '"' + (job ? ' data-job="' + esc(job.id) + '"' : '') + '><button class="pick" data-act="row" data-value="' + esc(s.id) + '"' +
+    return '<div class="row' + (on ? ' on' : '') + (s.why && !s.waits ? ' bad' : '') + '"' + (job ? ' data-job="' + esc(job.id) + '"' : '') + '><button class="pick" data-act="row" data-value="' + esc(s.id) + '"' +
       (ready ? '' : ' aria-expanded="' + (opened === s.id) + '"') + '><b class="name">' + esc(s.title) + '</b><small>' +
       esc(meta) + (meta && text ? '<br>' : '') + (text ? '<span class="state">' + text + '</span>' : '') + '</small></button>' + act +
       (job ? '<i class="work" data-work="bar" role="progressbar" aria-label="' + esc(s.title) + '" aria-valuemin="0" aria-valuemax="100"></i>' : '') + '</div>' + stuck + (ask ? pending(now.next, true) : '') + (opened === s.id ? drawer(s) : '');
@@ -1187,7 +1189,7 @@ var Song = (function() {
     return others.length ? '<h2>Other versions</h2>' + others.map(function(c) {
       return '<div class="row"><button class="pick" data-act="choice" data-value="' + esc(c.id) + '"><b>' + esc(c.title) + '</b><small>' +
         esc([c.artist, time(c.seconds)].filter(Boolean).join(', ')) + '</small></button></div>';
-    }).join('') : '<p class="note">Nothing else was found. Type it again with the artist, or paste a link.</p>';
+    }).join('') : '<p class="note">' + (studio().internet ? esc(studio().internet.split('. ')[0]) + '.' : 'Nothing else was found. Type it again with the artist, or paste a link.') + '</p>';
   }
   function drawer(s) {
     var busy = Boolean(jobOf(s.id)) || s.state === 'waiting';
@@ -1377,6 +1379,12 @@ var Song = (function() {
     put('lists', html);
     paintWork();
   }
+  // Only the place where a new song would come from says that the PC has no internet. What is saved needs none.
+  function noNet() {
+    var said = studio().internet, end = said.indexOf('. ') + 1;
+    return '<div class="no-net"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 1-7.9 6 6 0 0 0-11.6-1A4.5 4.5 0 0 0 7 18zM4 4l16 16"/></svg>' +
+      '<p><b>' + esc(end ? said.slice(0, end - 1) : said) + '</b>' + (end ? '<small>' + esc(said.slice(end + 1)) + '</small>' : '') + '</p></div>';
+  }
   // What fits the typed text: saved songs, then ideas from the internet.
   function results() {
     var html = hits.map(function(s) {
@@ -1385,6 +1393,7 @@ var Song = (function() {
     if (ideas.length) html += (html ? '<h2>Online</h2>' : '') + ideas.map(function(text) {
       return '<div class="row"><button class="pick" data-act="idea" data-value="' + esc(text) + '"><b>' + esc(text) + '</b></button></div>';
     }).join('');
+    else if (studio().internet) return html + noNet();
     return html || '<p class="note">Tap Get. Third Hand finds it, also with typing mistakes.</p>';
   }
   function songs() {
@@ -1419,6 +1428,7 @@ var Song = (function() {
     typed = text; ideas = [];
     clearTimeout(ideaTimer);
     if (!text || naming || view === 'sets') { hits = null; return list(); }
+    say(studio().internet);
     picked = '';
     request('/api/songs/find?q=' + encodeURIComponent(text)).then(function(r) { if (text === typed) { hits = r.items; list(); } }).catch(function() {});
     // With online search off, no part of the title leaves the PC.
@@ -1441,7 +1451,9 @@ var Song = (function() {
     var before = question();
     // A song that got its chords is still the same song. Nobody is led to it a second time.
     var same = Boolean(was && is && now.active.draft && !d.active.draft && now.active.title === d.active.title);
+    var online = studio().internet && d.studio && !d.studio.internet;
     now = d;
+    if (online && typed && hits) search(typed);  // Nobody has to type it again.
     if (hurry && d.active && d.active.follows && d.active.rendition === hurry.of) {
       aim = {of:hurry.of, bpm:hurry.bpm, at:Date.now()};
       hurry = null;
@@ -1593,6 +1605,10 @@ var Song = (function() {
     // What Play starts, or what plays.
     title: function() { return viewing && onChart() && !plays() ? chart.title : now.active ? now.active.title : ''; },
     live: function() { return now.active ? now.active.title : ''; },
+    internet: function() { return studio().internet || ''; },
+    // What stands in the search field, and what goes in there as soon as it can.
+    typed: function() { return typed || unsent; },
+    type: function(text) { unsent = text; },
     close: function() { if (panel) open(panel); },
     // From the keyboard, back to the button that opened it.
     escape: function() {

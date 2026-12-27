@@ -73,7 +73,8 @@ WHY = {
     "changed": ("The recording was changed on this PC.", "retry"),
     "failed": ("The song couldn't be prepared. Tap Try again.", "retry"),
 }
-NO_INTERNET = "No internet on the PC. This goes on when it is back."
+NO_INTERNET = "Waits for internet"
+SEARCH_WAITS = "No internet. Tap Get. It comes once the PC is online."
 NO_MEMORY = "The PC is short of memory. This goes on when more is free."
 # Why a song that plays has no chords.
 UNHEARD = {
@@ -179,7 +180,8 @@ class Songs:
         self.carrier = Carrier(self.library, app=app, changed=self._carried, busy=self._taking, ready=self._arrived)
         self.changed = lambda what: None        # "now" or "library". Only sets a flag
         self.log = lambda error, **more: None   # the server's list of errors
-        self.internet = lambda: ""              # what stands between this PC and new songs, if the server knows it
+        self.internet = lambda: ""              # asks for it again, and says what stood between this PC and new songs
+        self._net = ("unknown", "")             # what the server found out about it last, see internet_is()
         self.lock = threading.RLock()
         self.work = threading.Condition(self.lock)
         self.get, self.hear = self.lanes = Lane("get", self.studio.worker), Lane("hear", self.studio.ears)
@@ -342,6 +344,7 @@ class Songs:
         return {
             "state": self._studio_state(), "online": self.library.setting("online"), "size": self.studio.size(),
             "provider": "CPU" if self._cap["provider"] == "cpu" else "GPU", "stems": self.studio.stems(), "busy": busy,
+            "internet": SEARCH_WAITS if self._net[0] == "offline" else self._net[1],
         }
 
     def _studio_state(self):
@@ -362,11 +365,13 @@ class Songs:
         """A row of a list: a setlist row, or a saved song. job is the last download for it.
 
         state: offline (saved), waiting (for its download), working, failed, missing or damaged. live and joining say
-        whether an offline song is in the open set, or on its way there. A draft can be played, but has no chords yet."""
+        whether an offline song is in the open set, or on its way there. A draft can be played, but has no chords yet.
+        waits: it needs nothing but the internet, a draft for its chords, and nobody has to do anything."""
         about = version and self.library.about(version) or {}
-        state, why, offer, item = self._state(version), "", "", item or {}
+        state, why, offer, waits, item = self._state(version), "", "", False, item or {}
         if state == "offline":
             why, last = live["misses"].get(version, ""), about["draft"] and self.jobs.last("analysis", version)
+            waits = bool(last) and (last["state"], last["code"]) == ("waiting", "offline")
             if last and last["state"] == "failed" and not why:
                 why, offer = last["text"], UNHEARD.get(last["code"], UNHEARD["failed"])[1]
         elif item:
@@ -375,13 +380,14 @@ class Songs:
                 state = "working"
             elif item["get"]:
                 state, why = "waiting", job["text"] if job else ""
+                waits = why == NO_INTERNET
             elif job and job["state"] == "failed":
                 state, why, offer = "failed", job["text"], WHY.get(job["code"], WHY["failed"])[1]
         return {"id": item.get("id") or version, **lib.short(about.get("title") or item.get("title", "")),
                 "artist": about.get("artist") or item.get("artist", ""), "key": about.get("key", ""),
                 "bpm": about.get("bpm"), "seconds": about.get("seconds"), "state": state, "rendition": version or None,
                 "draft": bool(about.get("draft")), "live": version in live["inLive"], "joining": version in live["joining"],
-                "check": bool(state == "offline" and about.get("review")), "why": why, "offer": offer}
+                "check": bool(state == "offline" and about.get("review")), "why": why, "offer": offer, "waits": waits}
 
     def _rows(self, versions=(), items=()):
         with self.rig.lock, self.lock:
@@ -426,6 +432,9 @@ class Songs:
             return []
         self._open()
         self._look_at_studio()
+        if self._net[0] == "offline":
+            self.internet()  # Perhaps it is back, and somebody waits for it.
+            return []
         key, now = lib.fold(text), self.clock()
         with self.lock:
             if self.closed or not self.library.setting("online") or self._studio_state() != "ready":
@@ -518,9 +527,9 @@ class Songs:
                 return
             self.library.open()
             self.library.new = False
-            left = {row["id"] for _, row in self.library.wanted()}
+            left = {row["id"] for _, row in self.library.wanted() if (self.jobs.last("download", row["id"]) or {}).get("code") != "offline"}
             if left:  # The last start didn't bring them. Nobody waits any more, so it takes another tap.
-                self.library.set_rows(left, get=0)
+                self.library.set_rows(left, get=0)  # What waited for the internet comes by itself, as the page has said.
             self._opened = True
         self._plan()
         with self.rig.lock:
@@ -1826,6 +1835,8 @@ class Songs:
             return
         if code in ("offline", "slow", "blocked"):
             text = text or self.internet()
+            if self._net[0] == "offline":  # It ended in the middle. That goes on by itself like one that never began.
+                code, text = "offline", ""
         if job.kind == "install":
             said = STUDIO_WHY.get(code, STUDIO_WHY["start"])
             self._message = said % amount if code == "space" else said
@@ -1920,6 +1931,16 @@ class Songs:
             fields = {"source": left[0]["source"], "title": title, "artist": artist}
         self.library.set_rows({ask.item}, **fields)
         return True
+
+    def internet_is(self, status, text=""):
+        """What the server found out, a word of connectivity.WHY or "ok", and its sentence. Whatever waits goes on as soon as it is back."""
+        with self.lock:
+            self._net = status, text
+            if status == "ok":
+                for lane in self.lanes:
+                    lane.again.clear()
+        self._tell("now")
+        self._wake()
 
     # The jobs
 
@@ -2032,8 +2053,9 @@ class Songs:
                 while len(self._ideas) > 50:
                     self._ideas.popitem(last=False)
             job.found = list(titles)
-        except (Gone, Trouble):
-            pass  # A suggestion is no promise.
+        except (Gone, Trouble) as error:  # A suggestion is no promise.
+            if getattr(error, "code", "") == "offline":
+                self.internet()
         finally:
             with self.lock:
                 if self._idea is job:

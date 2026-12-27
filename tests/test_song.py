@@ -51,7 +51,7 @@ class NowTests(Case):
             "text_no", "button", "code", "can_cancel", "show", "source", "offer"})
         self.assertEqual((line["phase"], line["show"], line["source"]), ("loading", True, "player"))
         self.assertEqual(set(w.now), {"seq", "active", "next", "live", "studio", "jobs"})
-        self.assertEqual(set(w.now["studio"]), {"state", "online", "size", "provider", "stems", "busy"})
+        self.assertEqual(set(w.now["studio"]), {"state", "online", "size", "provider", "stems", "busy", "internet"})
         self.assertEqual(set(w.now["live"]), {"text", "prepare", "check"})
         json.dumps(w.now)
 
@@ -700,7 +700,7 @@ class GrabTests(Case):
     def test_a_tap_does_not_wait_for_the_next_try(self):
         w = self.world(offline=True)
         w.tap("grab", text="Alpha")
-        w.until(lambda: "No internet" in self.row(w)["why"])
+        w.until(lambda: self.row(w)["waits"])
         behave(w.studio, seconds=8)
         w.tap("grab", text="Beta")
         self.assertEqual(self.over(w), [("Beta", "offline"), ("Alpha", "offline")])
@@ -767,7 +767,7 @@ class GrabTests(Case):
 
         with patch.object(w.studio, "install", install):
             w.tap("grab", text="Alpha")
-            w.until(lambda: "No internet" in self.row(w)["why"])
+            w.until(lambda: self.row(w)["waits"])
         with patch.object(studio, "WINDOWS", False):
             w.studio._state = "none"
             w.clock.ahead += 31

@@ -162,11 +162,14 @@ class PageCase(unittest.TestCase):
         return response
 
     @staticmethod
-    def event(response):
-        name = response.fp.readline().decode("utf-8")[len("event: "):].strip()
-        data = json.loads(response.fp.readline()[len("data: "):])
-        response.fp.readline()
-        return name, data
+    def event(response, ways=False):
+        """The next one. ways: also the one about the ways to this PC, which belongs to test_ways.py."""
+        while True:
+            name = response.fp.readline().decode("utf-8")[len("event: "):].strip()
+            data = json.loads(response.fp.readline()[len("data: "):])
+            response.fp.readline()
+            if ways or name != "ways":
+                return name, data
 
     def play(self, beat):
         self.rig.is_playing = True
@@ -442,8 +445,8 @@ class WindowTests(PageCase):
     PAGE = """
         var nodes = {}, page = JSON.parse(require('fs').readFileSync(0, 'utf8'));
         function node(id) {
-          return nodes[id] = nodes[id] || {hidden: page.hidden.indexOf(id) >= 0, textContent: '', value: '', dataset: {}, getAttribute: function() {},
-            setAttribute: function() {}, removeAttribute: function() {}, appendChild: function(child) { return child; },
+          return nodes[id] = nodes[id] || {hidden: page.hidden.indexOf(id) >= 0, textContent: '', value: '', dataset: {}, getAttribute: function(name) { return this[name]; },
+            setAttribute: function() {}, removeAttribute: function(name) { delete this[name]; }, appendChild: function(child) { return child; },
             set innerHTML(text) { this.value = ''; }, add: function(option) { this.value = this.value || option.value; }, classList: {toggle: function(name, on) { nodes[id].ok = on; }}};
         }
         function Option(text, value) { this.value = value; }
@@ -451,10 +454,15 @@ class WindowTests(PageCase):
         function scrollTo() {}
         var heard = {}, wait = setTimeout;
         function addEventListener(name, listener) { heard[name] = listener; }
-        setTimeout = function(done) { wait(done, 0); };
-        var document = {hidden: true, getElementById: node, querySelectorAll: function() { return []; }, createElement: function() { return {}; },
-          addEventListener: function() {}}, location = {reload: function() {}}, calls = [];
+        setTimeout = function(done, time) { if (time > 10000) heard.late = done; else wait(done, 0); };
+        var document = {hidden: !page.lost, getElementById: node, querySelectorAll: function() { return []; }, createElement: function() { return {}; },
+          addEventListener: function() {}}, calls = [], reloads = 0, location = {reload: function() { reloads++; }};
+        Object.defineProperty(globalThis, 'navigator', {value: page.browser === 'old' ? {} : {serviceWorker: {register: function(url, how) {
+          calls.push([url, how]);
+          return page.browser === 'private' ? Promise.reject(new Error('no')) : Promise.resolve({active: {}});
+        }}}});  // Node has one of its own, which nobody can write over.
         function fetch(url, options) {
+          if (!options) return Promise.reject(new TypeError('Failed to fetch'));
           calls.push([url, options.body]);
           var reply = page.replies[url.split('/').pop()];
           return reply ? Promise.resolve({json: function() { return reply; }}) : new Promise(function() {});
@@ -463,39 +471,59 @@ class WindowTests(PageCase):
         for (var i = 0; i < 2; i++) { updateNetwork(page.network); display(page.health); }
         page.clicks.forEach(function(id) {
           if (id === 'back') heard.focus();
+          else if (id === 'late') heard.late();
           else if (typeof id === 'string') node(id).onclick();
           else { updateNetwork(Object.assign({}, page.network, id)); display(page.health); }
         });
+        for (i = 1; i < page.lost; i++) wait(refresh, 20 * i);  // It has asked once by itself.
         process.once('beforeExit', function() {  // Every answer is in.
           updateNetwork(page.later);
           display(page.health);
           var seen = {};
           Object.keys(nodes).forEach(function(id) { if (!nodes[id].hidden) seen[id] = nodes[id].textContent; });
-          console.log(JSON.stringify({seen: seen, ok: Object.keys(nodes).filter(function(id) { return nodes[id].ok; }), calls: calls, code: nodes.code.src}));
+          console.log(JSON.stringify({seen: seen, ok: Object.keys(nodes).filter(function(id) { return nodes[id].ok; }), calls: calls, code: nodes.code.src,
+            reloads: reloads}));
         });
     """
 
-    def window(self, network=None, clicks=(), replies=None, later=None, **health):
+    def window(self, network=None, clicks=(), replies=None, later=None, lost=0, browser="new", **health):
         """The texts that are there, and the rows with a green light. self.calls is what the window asked of the server by itself or
         after clicks, self.code the address of its picture. Between the clicks can stand "back", when somebody comes back to this
-        window, and what is different in the network from then on. replies: what it is told then, by the last word of the address.
-        Without one the answer takes forever. later: what is different in the network after the clicks."""
+        window, "late", when the same code was there for 20 seconds, and what is different in the network from then on. replies: what it is told then, by the last word of the address.
+        Without one the answer takes forever. later: what is different in the network after the clicks. lost: how often in a row Third
+        Hand doesn't answer. self.reloads: how often the window then loads itself again."""
         source = (ROOT / "connect.html").read_text(encoding="utf-8")
         with patch.object(server, "obs", server.Observability()):
             now = dict(self.answer("GET", "/api/network", who="pc")[1], **(network or {}))
             told = {"network": now, "later": {**now, **(later or {})}, "health": dict(self.rig.health(), **health),
-                    "hidden": re.findall(r'<[^>]* id="(\w+)"[^>]* hidden[ >]', source), "clicks": clicks, "replies": replies or {}}
+                    "hidden": re.findall(r'<[^>]* id="(\w+)"[^>]* hidden[ >]', source), "clicks": clicks, "replies": replies or {},
+                    "lost": lost, "browser": browser}
         done = subprocess.run(["node", "-e", self.PAGE % re.search("<script>(.*?)</script>", source, re.S)[1]], input=json.dumps(told),
                               capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.stderr, "")
         shown = json.loads(done.stdout)
-        self.calls, self.code = shown["calls"], shown.get("code")
+        self.calls, self.code, self.reloads = [call for call in shown["calls"] if call != self.AWAY], shown.get("code"), shown["reloads"]
+        self.assertEqual(self.AWAY in shown["calls"], browser != "old")
         return shown["seen"], shown["ok"]
 
+    AWAY = ["/away.js", {"updateViaCache": "none"}]  # What answers for Third Hand while it isn't running. The window brings it along.
+
+    def test_a_window_that_has_lost_third_hand_shows_how_to_get_it_back(self):
+        for lost, reloads in ((1, 0), (2, 0), (3, 1)):  # A short gap is no reason.
+            self.window(lost=lost)
+            self.assertEqual(self.reloads, reloads, lost)
+        for browser in ("old", "private"):  # There the browser would show its own error.
+            self.window(lost=6, browser=browser)
+            self.assertEqual(self.reloads, 0, browser)
+        with patch.object(self.rig, "versions", Mock(page=lambda: {"on": True, "file": "ThirdHand-Setup.exe", "release": "3.0.1", "state": "installing"})):
+            self.window(lost=6)  # It is told that Third Hand comes back by itself.
+        self.assertEqual(self.reloads, 0)
+
     # What /api/network tells about the Wi-Fi that this PC can open itself.
-    OFF = {"on": False, "starting": False, "name": "", "password": "", "phones": 0, "reason": "", "why": ""}
+    OFF = {"on": False, "starting": False, "soon": False, "known": True, "name": "", "password": "", "phones": 0, "reason": "", "why": ""}
     ON = {**OFF, "on": True, "name": "Third Hand K7", "password": "abcdefgh2345"}
-    NO_DATA = "If the page doesn’t open, turn off mobile data on the phone."  # Some phones prefer it to a Wi-Fi without internet.
+    SOON = {**OFF, "soon": True}
+    STAY, NO_DATA = "If the phone asks, stay connected.", "If the page doesn’t open, turn off mobile data on the phone."
     OWN = {"kind": "hotspot", "label": "Wi-Fi of this PC", "ip": "192.168.137.1", "url": "http://192.168.137.1:8765", "priority": 1}
     HOME = {"kind": "wifi", "label": "Wi-Fi", "ip": "192.168.1.20", "url": "http://192.168.1.20:8765", "priority": 0}
     # A mixer hangs on this one. The other end of the second one is on the internet.
@@ -504,34 +532,72 @@ class WindowTests(PageCase):
     NOWHERE = {"endpoints": [], "link": "no_network", "wifi": OFF}
     FIRST, SECOND = "/api/qr.svg?role=wifi&text=Third%20Hand%20K7", "&text=http%3A%2F%2F192.168.137.1%3A8765"
 
-    def test_where_no_network_is_the_pc_offers_its_own_wifi(self):
+    def left(self, seen):
+        """What the light side of the window shows, apart from the three kinds of access."""
+        return {name: seen[name] for name in ("noNet", "title", "hint", "code", "wifiFix", "wifiOn", "next", "network", "manual")
+                if name in seen and (name != "hint" or seen[name]) and (not name.startswith("wifi") or "wifiOffer" in seen)}
+
+    def test_without_a_network_the_place_for_the_code_is_there_at_once_and_nobody_is_asked_anything(self):
+        """He plays in five minutes. What the PC does until the code is there doesn't help him."""
+        for wifi in (self.SOON, {**self.OFF, "starting": True}):
+            seen, lights = self.window({**self.NOWHERE, "wifi": wifi}, firewall_ok=True)
+            self.assertEqual((self.left(seen), "noNet" in lights), ({"noNet": "One moment…"}, True))  # The light is the class of the empty square.
+            self.assertEqual((seen["route"], seen["netStatus"], self.calls), ("Phone link almost ready", "", []))
+            for name in ("wifiOffer", "wifiMore", "wifiOff", "stageOn"):
+                self.assertNotIn(name, seen)
+        seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON}, firewall_ok=False)
+        self.assertEqual(seen["hint"], "If Windows asks, click Yes.")
+        seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON}, later={"endpoints": [self.OWN], "link": "ready", "wifi": self.ON})
+        self.assertEqual((seen["title"], self.code, self.calls), ("Scan code 1 of 2", self.FIRST, []))
+
+    def test_the_window_starts_with_the_empty_square(self):
+        source = (ROOT / "connect.html").read_text(encoding="utf-8")
+        self.assertIn('<h2 id="noNet" class="wait">One moment…</h2>', source)
+        for name in ("code", "title", "manual", "network", "next", "wifiOffer"):
+            self.assertRegex(source, rf'<[^>]* id="{name}"[^>]* hidden[ >]')
+
+    def test_whoever_turned_it_off_gets_the_code_back_with_one_click(self):
         seen, _ = self.window(self.NOWHERE)
-        self.assertEqual((seen["noNet"], seen["hint"], seen["wifiOn"]),
-                         ("No Wi-Fi here?", "This PC can make its own. It needs no internet and no router.", "Make a Wi-Fi for phones"))
-        self.assertIn("wifiOffer", seen)
-        for name in ("title", "code", "manual", "network", "next", "wifiFix", "wifiMore", "wifiOff"):
-            self.assertNotIn(name, seen)
+        self.assertEqual(self.left(seen), {"noNet": "No network yet", "wifiOn": "Show the code"})
+        seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"])
+        self.assertEqual((self.calls, seen["feedback"], self.left(seen)), ([["/api/local/wifi-on", "{}"]], "", {"noNet": "One moment…"}))
+        seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"], replies={"wifi-on": {"ok": True}}, later={"wifi": self.ON})
+        self.assertEqual((seen["title"], seen["feedback"], self.code), ("Scan code 1 of 2", "", self.FIRST))
+        self.assertNotIn("next", seen)  # The PC has no address in it yet, so there is no second code.
+
+    def test_at_home_a_phone_can_get_to_know_the_wifi_for_the_stage(self):
+        """Whoever does that once has nothing to scan any more in a hurry."""
+        home, new = {"endpoints": [self.HOME], "link": "ready"}, {**self.OFF, "known": False}
+        seen, _ = self.window({**home, "wifi": new}, sse_clients=1)
+        self.assertIn("stageOn", seen)
+        seen, _ = self.window({**home, "wifi": new}, clicks=["stageOn"], sse_clients=1)
+        self.assertEqual((self.left(seen), self.calls), ({"noNet": "One moment…"}, [["/api/local/wifi-on", "{}"]]))
+        for wifi, phones in ((new, 0), (self.OFF, 1), ({**self.ON, "known": False}, 1), (None, 1)):  # First a phone has to be here at all.
+            seen, _ = self.window({**home, "wifi": wifi}, sse_clients=phones)
+            self.assertNotIn("stageOn", seen, (wifi, phones))
+        seen, _ = self.window({**self.NOWHERE, "wifi": new}, sse_clients=1)
+        self.assertNotIn("stageOn", seen)
 
     def test_a_pc_without_a_wifi_card_offers_none(self):
         for more in ({}, {"endpoints": [self.HOME], "link": "ready"}):
-            seen, _ = self.window({**self.NOWHERE, "wifi": None, **more})
+            seen, _ = self.window({**self.NOWHERE, "wifi": None, **more}, clicks=["late"] if more else ())
             for name in ("wifiOffer", "wifiMore", "wifiOff", "next"):
                 self.assertNotIn(name, seen)
         seen, _ = self.window({**self.NOWHERE, "wifi": None})
-        self.assertEqual((seen["noNet"], seen["hint"]), (
-            "No network yet", "Connect this PC to a Wi-Fi, or turn on the hotspot of your phone. This window changes by itself."))
+        self.assertEqual(self.left(seen), {"noNet": "No network yet", "hint": "Connect this PC to a network, and the code comes by itself."})
 
-    def test_one_click_makes_it_and_the_first_code_follows(self):
-        working = ("Making the Wi-Fi…", "It takes a few seconds. If Windows asks, click Yes.")
-        seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"])
-        self.assertEqual((self.calls, seen["feedback"]), ([["/api/local/wifi-on", "{}"]], ""))
-        self.assertEqual((seen["wifiOn"], seen["hint"]), working)
-        seen, _ = self.window({**self.NOWHERE, "wifi": {**self.OFF, "starting": True}})  # Another window did it, or it came by itself.
-        self.assertEqual((seen["wifiOn"], seen["hint"]), working)
-        seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"], replies={"wifi-on": {"ok": True}}, later={"wifi": self.ON})
-        self.assertEqual((seen["title"], seen["feedback"], self.code), ("Step 1 of 2: join the Wi-Fi", "", self.FIRST))
-        self.assertNotIn("wifiOffer", seen)
-        self.assertNotIn("next", seen)  # The PC has no address in it yet, so there is no second code.
+    def test_help_comes_only_to_somebody_who_is_stuck(self):
+        """The PC is in a network and the phone isn't, or a guest Wi-Fi keeps the two apart. One more click brings codes that work anywhere."""
+        home = {"endpoints": [self.HOME], "link": "ready", "wifi": self.OFF}
+        self.assertNotIn("next", self.window(home, sse_clients=0)[0])
+        self.assertEqual(self.window(home, clicks=["late"], sse_clients=0)[0]["next"], "Page doesn’t open?")
+        self.assertNotIn("next", self.window(home, clicks=["late"], sse_clients=1)[0])  # A phone is here.
+        self.assertNotIn("next", self.window(home, clicks=["late", "band"], sse_clients=0)[0])  # Another code, and nobody has tried it yet.
+        seen, _ = self.window(home, clicks=["late", "next"], sse_clients=0)
+        self.assertEqual((self.left(seen), self.calls), ({"noNet": "One moment…"}, [["/api/local/wifi-on", "{}"]]))
+        joined = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1}}
+        self.assertEqual(self.window(joined, clicks=["late"])[0]["hint"], self.NO_DATA)  # Some phones prefer it to a Wi-Fi without internet.
+        self.assertEqual(self.window({**joined, "wifi": self.ON}, clicks=["late"], later=joined)[0]["hint"], self.STAY)
 
     def test_a_mixer_on_a_cable_or_a_vpn_does_not_hide_the_offer(self):
         well = {"firewall_ok": True, "phone_link": {"status": "ready", "firewall": "open"}}
@@ -539,7 +605,9 @@ class WindowTests(PageCase):
                              ([self.CABLE, self.VPN], "Show the code for Cable")):
             there = {**self.NOWHERE, "endpoints": ways, "link": "ready"}
             seen, lights = self.window(there, **well)
-            self.assertEqual((seen["noNet"], seen["next"], seen["route"], "netRow" in lights), ("No Wi-Fi here?", button, "No network for phones yet", False))
+            self.assertEqual((seen["noNet"], seen["next"], seen["route"], "netRow" in lights), ("No network yet", button, "No network for phones yet", False))
+            seen, _ = self.window({**there, "wifi": self.SOON}, **well)  # Something better is on its way.
+            self.assertEqual((self.left(seen), seen["route"]), ({"noNet": "One moment…"}, "Phone link almost ready"))
             for name in ("code", "manual", "wifiMore", "network"):
                 self.assertNotIn(name, seen)
             # A phone can be there all the same, on an access point that hangs on that cable.
@@ -553,7 +621,7 @@ class WindowTests(PageCase):
     def test_the_first_real_way_takes_the_place_of_a_mixer_on_a_cable(self):
         there, own = {**self.NOWHERE, "endpoints": [self.CABLE], "link": "ready"}, {"endpoints": [self.OWN, self.CABLE], "wifi": self.ON}
         seen, _ = self.window(there, later=own)  # The Wi-Fi of the PC came by itself.
-        self.assertEqual((seen["title"], self.code), ("Step 1 of 2: join the Wi-Fi", self.FIRST))
+        self.assertEqual((seen["title"], self.code), ("Scan code 1 of 2", self.FIRST))
         seen, _ = self.window(there, later={"endpoints": [self.HOME, self.CABLE]})
         self.assertEqual((seen["title"], seen["address"]), ("Scan with your phone", self.HOME["url"]))
         seen, _ = self.window(there, clicks=["next"], later={"endpoints": [self.HOME, self.CABLE]})
@@ -564,81 +632,83 @@ class WindowTests(PageCase):
     def test_the_first_code_joins_the_wifi_and_the_second_opens_third_hand(self):
         there = {"endpoints": [self.OWN], "link": "ready"}
         seen, _ = self.window({**there, "wifi": self.ON})
-        self.assertEqual((seen["title"], seen["next"], self.code), ("Step 1 of 2: join the Wi-Fi", "Already joined", self.FIRST))
-        self.assertEqual(seen["hint"], "Scan this with your phone. The Wi-Fi has no internet, and that is fine. If the phone asks, stay connected.")
+        self.assertEqual((seen["title"], seen["hint"], seen["next"], self.code),
+                         ("Scan code 1 of 2", "Tap Join on the phone, and the next code comes by itself.", "Show code 2", self.FIRST))
         self.assertEqual((seen["pinLabel"], seen["pin"], "Third Hand K7" in seen["byHand"]), ("Password", "abcdefgh2345", True))
         self.assertNotIn("addressLine", seen)
         self.assertNotIn("network", seen)
         joined = {**there, "wifi": {**self.ON, "phones": 1}}
         for args in ((joined,), ({**there, "wifi": self.ON}, ["next"])):  # Windows says that a phone has joined, or the player does.
             seen, _ = self.window(*args)
-            self.assertEqual((seen["title"], seen["next"]), ("Step 2 of 2: open Third Hand", "Join another phone"))
-            self.assertEqual((seen["hint"], self.code), (f"Scan this one too. {self.NO_DATA} Keep this code private.", "/api/qr.svg?role=control" + self.SECOND))
+            self.assertEqual((seen["title"], seen["hint"], seen["next"], self.code),
+                             ("Scan code 2 of 2", self.STAY, "Show code 1", "/api/qr.svg?role=control" + self.SECOND))
             self.assertEqual((seen["address"], "addressLine" in seen, seen["pinLabel"]), (self.OWN["url"], True, "Controller PIN"))
             self.assertNotIn("network", seen)  # There is only one.
         seen, _ = self.window(joined, clicks=["next"])
-        self.assertEqual((seen["title"], self.code), ("Step 1 of 2: join the Wi-Fi", self.FIRST))
+        self.assertEqual((seen["title"], self.code), ("Scan code 1 of 2", self.FIRST))
         seen, _ = self.window(joined, clicks=["next"], later={"wifi": {**self.ON, "phones": 2}})
-        self.assertEqual(seen["title"], "Step 2 of 2: open Third Hand")
+        self.assertEqual(seen["title"], "Scan code 2 of 2")
         seen, _ = self.window({**joined, "link": "blocked"})
         self.assertEqual(seen["hint"], "First allow phone connections, then scan.")
 
     def test_the_band_and_the_camera_phone_join_first_too(self):
         film = {"on": True, "firewall_ok": True, "ready": False, "here": False, "text": "", "folder": "", "addresses": [self.OWN["ip"]]}
         there = {"endpoints": [self.OWN], "link": "ready", "wifi": {**self.ON, "phones": 1}, "camera": film}
-        for who, title, picture in (("band", "Step 2 of 2: open the band view", "/api/qr.svg?role=band" + self.SECOND),
-                                    ("camera", "Step 2 of 2: scan with the phone that films", "/api/qr.svg?role=camera&text=192.168.137.1")):
+        for who, picture in (("band", "/api/qr.svg?role=band" + self.SECOND), ("camera", "/api/qr.svg?role=camera&text=192.168.137.1")):
             seen, _ = self.window(there, clicks=[who])
-            self.assertEqual((seen["title"], self.code, "steps" in seen), ("Step 1 of 2: join the Wi-Fi", self.FIRST, False))
+            self.assertEqual((seen["title"], self.code, "steps" in seen), ("Scan code 1 of 2", self.FIRST, False))
             seen, _ = self.window(there, clicks=[who], later={"wifi": {**self.ON, "phones": 2}})
-            self.assertEqual((seen["title"], self.code, "steps" in seen), (title, picture, who == "camera"))
-            self.assertIn(self.NO_DATA, seen["hint"])
+            self.assertEqual((seen["title"], seen["hint"], self.code, "steps" in seen), ("Scan code 2 of 2", self.STAY, picture, who == "camera"))
             seen, _ = self.window(there, clicks=[who, "control"])
-            self.assertEqual(seen["title"], "Step 2 of 2: open Third Hand")
+            self.assertEqual((seen["title"], self.code), ("Scan code 2 of 2", "/api/qr.svg?role=control" + self.SECOND))
         seen, _ = self.window({**there, "camera": {**film, "here": True}}, clicks=["camera"])
         self.assertEqual((seen["title"], "next" in seen), ("The camera phone is here", False))
         seen, _ = self.window({**there, "camera": {**film, "on": False}}, clicks=["camera"])
         self.assertEqual((seen["title"], "next" in seen, "code" in seen), ("Film with a second phone", False, False))
-        seen, _ = self.window({**self.NOWHERE, "camera": {**film, "addresses": []}}, clicks=["camera"])
-        self.assertEqual((seen["noNet"], "wifiOffer" in seen, "title" in seen, "steps" in seen), ("No Wi-Fi here?", True, False, False))
+        seen, _ = self.window({**self.NOWHERE, "wifi": self.SOON, "camera": {**film, "addresses": []}}, clicks=["camera"])
+        self.assertEqual((self.left(seen), "steps" in seen), ({"noNet": "One moment…"}, False))
 
     def test_beside_another_network_it_is_one_more_way(self):
         """A guest Wi-Fi often keeps phones and PC apart. Then the codes are for the Wi-Fi that he just asked for."""
         there = {"endpoints": [self.HOME], "link": "ready", "wifi": self.OFF}
         seen, _ = self.window(there)
-        self.assertEqual((seen["title"], "wifiMore" in seen, "wifiOffer" in seen), ("Scan with your phone", True, False))
+        self.assertEqual((seen["title"], seen["hint"], "wifiMore" in seen, "wifiOffer" in seen),
+                         ("Scan with your phone", "Join the same network as this PC. Keep this code private.", True, False))
         both = {"endpoints": [self.HOME, self.OWN], "wifi": self.ON}
         for later in (both, {**both, "endpoints": [self.HOME]}):  # Its address can come a moment later.
             seen, _ = self.window(there, clicks=["wifiOnToo"], replies={"wifi-on": {"ok": True}}, later=later)
-            self.assertEqual((self.calls[0][0], seen["title"], self.code), ("/api/local/wifi-on", "Step 1 of 2: join the Wi-Fi", self.FIRST))
+            self.assertEqual((self.calls[0][0], seen["title"], self.code), ("/api/local/wifi-on", "Scan code 1 of 2", self.FIRST))
             self.assertNotIn("wifiMore", seen)
         seen, _ = self.window({**there, **both})  # He chose the other network again, or this window was opened later.
         self.assertEqual((seen["title"], "network" in seen, "next" in seen), ("Scan with your phone", True, False))
 
-    def test_what_is_in_the_way_is_said_once_with_what_helps(self):
-        for reason, button, opens in (("off", "Open Wi-Fi settings", "wifi-settings"), ("busy", "Open hotspot settings", "hotspot-settings"),
-                                      ("failed", None, None), ("missing", None, None)):
+    def test_what_is_in_the_way_is_said_once_with_the_button_that_helps(self):
+        off = "Wi-Fi is off"
+        for reason, title, why, button, fix, opens in (
+                ("off", off, "", "Turn on Wi-Fi", None, None), ("locked", off, WIFI_WHY["locked"], "Try again", "Open Wi-Fi settings", "wifi-settings"),
+                ("busy", "No network yet", WIFI_WHY["busy"], "Try again", "Open hotspot settings", "hotspot-settings"),
+                ("failed", "No network yet", WIFI_WHY["failed"], "Try again", None, None),
+                ("missing", "No network yet", WIFI_WHY["missing"], "Try again", None, None)):
             with self.subTest(reason):
-                why = {**self.OFF, "reason": reason, "why": WIFI_WHY[reason]}
+                now = {**self.OFF, "reason": reason, "why": WIFI_WHY[reason]}
                 refused = {"ok": False, "error": {"code": "refused", "message": WIFI_WHY[reason]}}
-                seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"], replies={"wifi-on": refused}, later={"wifi": why})
-                self.assertEqual((seen["hint"], seen["wifiOn"], seen["feedback"]), (WIFI_WHY[reason], "Try again", ""))
-                self.assertEqual(seen.get("wifiFix"), button)
-                if button:
-                    self.window({**self.NOWHERE, "wifi": why}, clicks=["wifiFix"])
+                seen, _ = self.window(self.NOWHERE, clicks=["wifiOn"], replies={"wifi-on": refused}, later={"wifi": now})
+                self.assertEqual((seen["noNet"], seen["hint"], seen["wifiOn"], seen.get("wifiFix"), seen["feedback"]), (title, why, button, fix, ""))
+                if fix:
+                    self.window({**self.NOWHERE, "wifi": now}, clicks=["wifiFix"])
                     self.assertEqual(self.calls, [["/api/local/" + opens, "{}"]])
                 seen, _ = self.window({"endpoints": [self.HOME], "wifi": self.OFF}, clicks=["wifiOnToo"], replies={"wifi-on": refused},
-                                      later={"wifi": why})
-                self.assertEqual((seen["feedback"], seen["wifiOnToo"], seen["title"]), (WIFI_WHY[reason], "Try again", "Scan with your phone"))
+                                      later={"wifi": now})
+                self.assertEqual((seen["feedback"], seen["title"]), (WIFI_WHY[reason], "Scan with your phone"))
 
     def test_whoever_comes_back_from_the_settings_has_nothing_more_to_click(self):
-        off = {**self.NOWHERE, "wifi": {**self.OFF, "reason": "off", "why": WIFI_WHY["off"]}}
+        off = {**self.NOWHERE, "wifi": {**self.OFF, "reason": "locked", "why": WIFI_WHY["locked"]}}
         asked, settings = ["/api/local/wifi-on", "{}"], ["/api/local/wifi-settings", "{}"]
         seen, _ = self.window(off, clicks=["wifiFix", "back"])
-        self.assertEqual((self.calls, seen["wifiOn"]), ([settings, asked], "Making the Wi-Fi…"))
+        self.assertEqual((self.calls, self.left(seen)), ([settings, asked], {"noNet": "One moment…"}))
         # A radio that was turned on a moment ago isn't there at once.
         seen, _ = self.window(off, clicks=["wifiFix", "back"], replies={"wifi-on": {"ok": False}})
-        self.assertEqual((self.calls, seen["wifiOn"], seen["hint"]), ([settings] + [asked] * 5, "Try again", WIFI_WHY["off"]))
+        self.assertEqual((self.calls, seen["wifiOn"], seen["hint"]), ([settings] + [asked] * 5, "Try again", WIFI_WHY["locked"]))
         self.window(off, clicks=["back"])
         self.assertEqual(self.calls, [])  # He was somewhere else.
         self.window(off, clicks=["wifiOn"], replies={"wifi-on": {"ok": False}})
@@ -650,15 +720,14 @@ class WindowTests(PageCase):
             self.window(off, clicks=["wifiFix", way, off, "back"])
             self.assertEqual(self.calls, [settings])
 
-    def test_the_wifi_that_is_on_says_so_and_can_be_turned_off(self):
-        there = {"endpoints": [self.OWN], "link": "ready"}
-        for phones, text in ((0, "No phone is in it yet."), (1, "1 phone is in it."), (3, "3 phones are in it.")):
-            seen, _ = self.window({**there, "wifi": {**self.ON, "phones": phones}}, clicks=["wifiOff"])
-            self.assertEqual((seen["wifiText"], "wifiOff" in seen), ("Its name is Third Hand K7. " + text, True))
-            self.assertEqual(self.calls, [["/api/local/wifi-off", "{}"]])
-        seen, _ = self.window({**there, "wifi": self.OFF})
-        self.assertNotIn("wifiText", seen)
-        self.assertNotIn("wifiOff", seen)
+    def test_the_wifi_that_is_on_has_its_name_there_and_can_be_turned_off(self):
+        well = {"firewall_ok": True, "phone_link": {"status": "ready", "firewall": "open"}}
+        there = {"endpoints": [self.OWN, self.CABLE], "link": "ready"}
+        seen, _ = self.window({**there, "wifi": self.ON}, clicks=["wifiOff"], **well)
+        self.assertEqual((seen["route"], seen["netStatus"], "wifiOff" in seen), ("Phone link ready", "Wi-Fi Third Hand K7, Cable", True))
+        self.assertEqual(self.calls, [["/api/local/wifi-off", "{}"]])
+        seen, _ = self.window({**there, "wifi": self.OFF}, **well)  # That one is the hotspot of Windows.
+        self.assertEqual((seen["netStatus"], "wifiOff" in seen), ("Wi-Fi of this PC, Cable", False))
 
     def test_only_what_can_be_put_right_on_the_pc_is_said_about_the_internet(self):
         for status, text in WHY.items():
@@ -773,7 +842,7 @@ class WindowTests(PageCase):
         self.assertEqual([rule for rule in rules if not all(":focus-visible" in name for name in rule)], [])
 
     def test_no_page_and_no_message_sends_anybody_to_a_terminal(self):
-        for name in ("camera_setup.html", "connect.html", "pair.html"):
+        for name in ("away.html", "camera_setup.html", "connect.html", "pair.html"):
             source = (ROOT / name).read_text(encoding="utf-8")
             markup, script = re.split("<body[^>]*>", source)[1].split("<script>")
             script = re.sub(r"(?m)(^|\s)//.*$", "", script)
@@ -790,12 +859,143 @@ class WindowTests(PageCase):
             self.assertEqual([text for text in sentences if self.NO_CHORE.search(text)], [], name)
 
 
+@unittest.skipUnless(shutil.which("node"), "needs Node.js")
+class AwayTests(PageCase):
+    """What a browser window shows at the address of this PC while Third Hand isn't running."""
+
+    def script(self, file="ThirdHand-Setup.exe"):
+        with patch.object(server, "own_file", return_value=file):
+            response = self.request("GET", "/away.js", who="pc")
+        self.assertEqual((response.status, response.headers["Content-Type"], response.headers["Cache-Control"]),
+                         (200, "text/javascript; charset=utf-8", "no-store"))
+        return response.read().decode()
+
+    def run_in_node(self, code, **told):
+        done = subprocess.run(["node", "-e", "var told = JSON.parse(require('fs').readFileSync(0, 'utf8'));" + code],
+                              input=json.dumps(told), capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.stderr, "")
+        return json.loads(done.stdout)
+
+    WORKER = """
+        var heard = {}, seen = {asked: 0, skipped: false, claimed: false, routes: [], answer: null}, waits = [];
+        function addEventListener(name, listener) { heard[name] = listener; }
+        function skipWaiting() { seen.skipped = true; }
+        var clients = {claim: function() { seen.claimed = true; return Promise.resolve(); }};
+        function fetch(request) { seen.asked++; return told.gone ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(told.page ? new Response(told.page) : 'the page of Third Hand'); }
+        (0, eval)(told.script);
+        var event = {request: {mode: told.mode, url: 'http://127.0.0.1:8765' + (told.path || '/')}, waitUntil: function(promise) { waits.push(promise); },
+          respondWith: function(promise) { waits.push(promise.then(function(answer) { seen.answer = answer; })); }};
+        if (told.routes) event.addRoutes = function(route) { seen.routes.push(route); return told.routes === 'new' ? Promise.resolve() : Promise.reject(new TypeError('unknown')); };
+        ['install', 'activate', 'fetch'].forEach(function(name) { heard[name](event); });
+        Promise.all(waits).then(function() {
+          if (!seen.answer || !seen.answer.text) return seen;
+          seen.type = seen.answer.headers.get('Content-Type');
+          return seen.answer.text().then(function(text) { seen.answer = text; return seen; });
+        }).then(function() { console.log(JSON.stringify(seen)); });
+    """
+
+    def test_a_window_without_third_hand_gets_this_page_and_no_error_of_the_browser(self):
+        seen = self.run_in_node(self.WORKER, script=self.script(), mode="navigate", gone=True)
+        self.assertEqual((seen["skipped"], seen["claimed"], seen["type"]), (True, True, "text/html; charset=utf-8"))
+        self.assertIn("Third Hand isn’t running", seen["answer"])
+        self.assertIn("thirdhand:", seen["answer"])
+
+    def test_while_third_hand_runs_nothing_changes(self):
+        script = self.script()
+        self.assertEqual(self.run_in_node(self.WORKER, script=script, mode="navigate")["answer"], "the page of Third Hand")
+        for mode in ("cors", "no-cors", "same-origin"):  # A tap on a pad goes straight to Third Hand.
+            seen = self.run_in_node(self.WORKER, script=script, mode=mode, gone=True)
+            self.assertEqual((seen["asked"], seen["answer"]), (0, None))
+        for browser in ("new", "older"):
+            seen = self.run_in_node(self.WORKER, script=script, mode="cors", routes=browser)
+            self.assertEqual(seen["routes"], [{"condition": {"urlPattern": "/api/*"}, "source": "network"}])
+
+    def test_a_window_never_shows_the_page_of_another_program(self):
+        """That program has the usual address of Third Hand now. Its own pages stay as they are."""
+        other = "<h1>Something else</h1>"
+        script = self.script()
+        for path, page, shown in (("/connect", other, "Third Hand isn’t running"), ("/", other, other), ("/connect", "<title>Third Hand</title>", None),
+                                  ("/connect", "<title>StageRig</title>", None)):
+            with self.subTest(path=path, page=page):
+                self.assertIn(shown or page, self.run_in_node(self.WORKER, script=script, mode="navigate", path=path, page=page)["answer"])
+
+    PAGE = """
+        var seen = {opened: 0, reloads: 0, shown: [], texts: [], asked: [], went: []}, turns = 0;
+        function node(id) { return nodes[id] = nodes[id] || {hidden: page.hidden.indexOf(id) >= 0, click: function() { seen.opened++; this.onclick(); },
+          set textContent(text) { seen.texts.push(text); }}; }
+        var nodes = {}, page = told, document = {getElementById: node}, location = {pathname: '/connect', reload: function() { seen.reloads++; }, replace: function(to) { seen.went.push(to); }};
+        var performance = {getEntriesByType: function() { return [{type: told.how}]; }};
+        function setTimeout(done, wait) { if (wait > 1000) patience = done; else if (++turns < 5) done(); }
+        function clearTimeout() {}
+        var patience = null;
+        function addEventListener(name, listener) { if (name === 'load') loaded = listener; }
+        var loaded = function() {};
+        function fetch(url) {
+          if (url[0] !== '/') {
+            seen.asked.push(url);
+            return url.indexOf(told.elsewhere) ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({json: function() { return Promise.resolve({answer: '1f'}); }});
+          }
+          return told.health === null ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({json: function() { return Promise.resolve(told.health); }});
+        }
+        (0, eval)(told.script);
+        seen.early = seen.opened;
+        loaded();
+        (told.clicks || []).forEach(function(id) { nodes[id].click(); });
+        if (told.waits) patience();
+        process.once('beforeExit', function() { seen.shown = Object.keys(nodes).filter(function(id) { return !nodes[id].hidden; }); console.log(JSON.stringify(seen)); });
+    """
+
+    def page(self, file="ThirdHand-Setup.exe", how="navigate", health=None, clicks=(), waits=False, elsewhere="nowhere"):
+        source = self.run_in_node(self.WORKER, script=self.script(file), mode="navigate", gone=True)["answer"]
+        return self.run_in_node(self.PAGE, script=re.search("<script>(.*?)</script>", source, re.S)[1], how=how, health=health, clicks=clicks, waits=waits, elsewhere=elsewhere,
+                                hidden=re.findall(r'<[^>]* id="(\w+)"[^>]* hidden[ >]', source))
+
+    def test_it_opens_third_hand_by_itself_and_goes_on(self):
+        seen = self.page()
+        self.assertEqual((seen["opened"], "open" in seen["shown"], seen["reloads"]), (1, True, 0))
+        self.assertEqual(seen["early"], 0)  # Before a page is complete, this would stop it halfway.
+        self.assertEqual(seen["texts"][-2], "Third Hand is starting…")
+        self.assertIn("click Open", seen["texts"][-1])  # The browser asks, the first time.
+        seen = self.page(waits=True)  # Somebody said no, or something keeps it from starting.
+        self.assertEqual(seen["texts"][-2], "Third Hand isn’t running")
+        self.assertIn("its icon", seen["texts"][-1])
+        self.assertEqual(self.page(health={"app": "StageRig"})["reloads"], 1)
+        self.assertEqual(self.page(health={"app": "Somebody else"})["reloads"], 0)
+        self.assertEqual(self.page(health=None, clicks=["open"])["opened"], 2)
+
+    def test_it_also_looks_where_third_hand_goes_when_another_program_is_here(self):
+        for port, others in ((8765, (18765, 28765)), (18765, (8765, 28765)), (8766, (18766, 28766))):
+            with patch.object(server, "HTTP_PORT", port):
+                self.assertEqual(self.page()["went"], [])
+                for other in others:
+                    here = f"http://127.0.0.1:{other}"
+                    seen = self.page(health={"app": "Somebody else"}, elsewhere=here + "/api/here?role=control&ask=")
+                    self.assertEqual((set(seen["went"]), seen["reloads"]), ({here + "/connect"}, 0))
+                    self.assertRegex(next(url for url in seen["asked"] if url.startswith(here)), server.ASK.pattern + "$")
+        with patch.object(server, "HTTP_PORT", 9000):  # Somebody has chosen it.
+            self.assertEqual(self.page()["asked"], [])
+
+    def test_after_a_window_has_lost_third_hand_only_a_click_opens_it(self):
+        """Setup may be changing the files right now, or the player has quit it."""
+        seen = self.page(how="reload")
+        self.assertEqual((seen["opened"], "open" in seen["shown"]), (0, True))
+
+    def test_a_copy_that_nobody_installed_says_which_icon(self):
+        """Windows doesn't know where that one is, so a button would do nothing."""
+        seen = self.page(file="ThirdHand.exe", health={"app": "StageRig"})
+        self.assertEqual((seen["opened"], "open" in seen["shown"], seen["reloads"]), (0, False, 1))
+
+    def test_only_this_pc_gets_it(self):
+        for who in ("phone", "stranger"):
+            self.assertNotEqual(self.request("GET", "/away.js", who=who).status, 200)
+
+
 class PackagingTests(unittest.TestCase):
     def test_the_page_key_changes_with_every_page_file(self):
         key = server.page_key()
         self.assertRegex(key, "^[0-9a-f]{8}$")
         read = Path.read_bytes
-        for name in ("ui.html", "song.js", "song.css", "band.html"):
+        for name in ("ui.html", "song.js", "song.css", "ways.js", "band.html"):
             with patch.object(Path, "read_bytes",
                               lambda path: read(path) + (b" " if path.name == name else b"")):
                 self.assertNotEqual(server.page_key(), key, name)

@@ -53,6 +53,36 @@
         }
       }
     },
+    "/api/here": {
+      "get": {
+        "summary": "Whether this is the Third Hand that a page has lost",
+        "description": "For everybody, without a pairing. A page asks this at every address of ways, from its old address. Only the same Third Hand knows the answer.",
+        "parameters": [
+          {"name": "role", "in": "query", "required": true, "description": "From ways", "schema": {"type": "string", "enum": ["control", "band"]}},
+          {"name": "ask", "in": "query", "required": true, "description": "From ways", "schema": {"type": "string", "pattern": "^[0-9a-f]{16}$"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The same as in ways, or this is another Third Hand",
+            "headers": {"Access-Control-Allow-Origin": {"schema": {"type": "string", "enum": ["*"]}}},
+            "content": {"application/json": {"schema": {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string"}}}}}
+          },
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
+    "/move/{proof}": {
+      "get": {
+        "summary": "Lets a page in that found this PC at another address",
+        "description": "The page puts what its browser kept for the old address behind a #, and nothing of that comes to the PC.",
+        "parameters": [{"name": "proof", "in": "path", "required": true, "description": "role/ask/go from ways. It ends when all phones are unpaired", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/page", "description": "Paired. The cookie comes with it, and the page goes on to the one that was open"},
+          "403": {"$ref": "#/components/responses/pin", "description": "A wrong proof"},
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
     "/pair/{code}": {
       "get": {
         "summary": "Pairs a phone with the code of a QR code",
@@ -125,6 +155,19 @@
       "get": {
         "summary": "Keeps the screen on",
         "servers": [{"url": "http://127.0.0.1:8765", "description": "The Stage"}, {"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
+        "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/ways.js": {
+      "get": {
+        "summary": "Finds the PC again in another network",
+        "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/away.js": {
+      "get": {
+        "summary": "Stays in the browser of this PC, and shows a page of Third Hand at its address while it isn't running",
+        "x-pc-only": true,
         "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
@@ -214,7 +257,7 @@
     "/api/events": {
       "get": {
         "summary": "What changes on the Stage, as it happens",
-        "description": "First comes state with the whole of it, then patch, clock, song (see SongState) and library, and a ping after three quiet seconds.",
+        "description": "First comes state with the whole of it, then patch, clock, song (see SongState) and library, and a ping after three quiet seconds. A phone also gets ways (see Ways), and again whenever the PC has another address.",
         "security": [{"player": []}],
         "parameters": [{"$ref": "#/components/parameters/songs"}],
         "responses": {"200": {"$ref": "#/components/responses/stream"}, "default": {"$ref": "#/components/responses/refused"}}
@@ -1098,6 +1141,22 @@
         "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
+    "/api/local/with-live-on": {
+      "post": {
+        "summary": "Live opens Third Hand from now on, if Setup has put it on this PC",
+        "x-pc-only": true,
+        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/api/local/with-live-off": {
+      "post": {
+        "summary": "Live doesn't open Third Hand any more",
+        "x-pc-only": true,
+        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
     "/api/local/versions-on": {
       "post": {
         "summary": "Looks for new versions from now on",
@@ -1383,6 +1442,18 @@
           "draft": {"type": "boolean", "description": "Live has the song as it was downloaded. Without chords it is still being listened to"}
         }
       },
+      "Ways": {
+        "type": "object",
+        "description": "What an open page needs to find this PC again after one of the two has gone into another network",
+        "required": ["ways", "role", "ask", "answer", "go"],
+        "properties": {
+          "ways": {"type": "array", "items": {"type": "string"}, "description": "Every address under which it can be found: the ones of now, some where phones were before, the Wi-Fi of the PC and its name"},
+          "role": {"type": "string", "enum": ["control", "band"]},
+          "ask": {"type": "string", "description": "The question for /api/here"},
+          "answer": {"type": "string", "description": "What only this Third Hand answers"},
+          "go": {"type": "string", "description": "With it /move lets this page in. It isn't the pairing code"}
+        }
+      },
       "SongState": {
         "type": "object",
         "required": ["seq", "active", "next", "live", "studio", "jobs"],
@@ -1461,14 +1532,16 @@
           "wifi": {
             "type": ["object", "null"],
             "description": "The Wi-Fi that this PC can open itself. null: it has no Wi-Fi card, or this is the demo",
-            "required": ["on", "starting", "name", "password", "phones", "reason", "why"],
+            "required": ["on", "starting", "soon", "known", "name", "password", "phones", "reason", "why"],
             "properties": {
               "on": {"type": "boolean"},
               "starting": {"type": "boolean"},
+              "soon": {"type": "boolean", "description": "It comes by itself where phones have no other way to this PC"},
+              "known": {"type": "boolean", "description": "A phone was in it, so it knows the password"},
               "name": {"type": "string"},
               "password": {"type": "string", "description": "Only this PC gets it, and only while the Wi-Fi is on"},
               "phones": {"type": "integer", "description": "How many are in it now"},
-              "reason": {"type": "string", "enum": ["", "none", "off", "busy", "failed", "missing"]},
+              "reason": {"type": "string", "enum": ["", "none", "off", "locked", "busy", "failed", "missing"]},
               "why": {"type": "string", "description": "The same as a sentence for the player"}
             }
           }

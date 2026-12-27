@@ -50,11 +50,9 @@ class LauncherTests(unittest.TestCase):
         shown = []
         with (patch("sys.argv", ["ThirdHand.exe", *options]), patch("stagerig_app.http.client.HTTPConnection") as connection,
               patch.object(app, "say", lambda text: shown.append(text)), patch.object(app, "open_desktop_window", shown.append),
-              patch.object(app.server, "DEMO", False), patch.object(app, "preload"), patch.object(app, "unused", lambda port: False),
+              patch.object(app.server, "DEMO", False), patch.object(app, "preload"), patch.object(app, "unused", lambda port, alone=True: bool(server)),
               patch.object(app.threading, "Thread"), patch.object(app.time, "sleep"), patch.object(app.server, "run_server", **server),
               self.assertRaises(SystemExit) as end):
-            if server:
-                connection.return_value.connect.side_effect = ConnectionRefusedError()
             response = connection.return_value.getresponse.return_value
             response.status, response.read.return_value = 200, json.dumps(health).encode()
             app.main()
@@ -103,7 +101,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_the_window_comes_before_every_question(self):
         order = []
-        with (patch("sys.argv", ["ThirdHand.exe"]), patch.object(app, "matching_server", return_value=False), patch.object(app.server, "DEMO", False),
+        with (patch("sys.argv", ["ThirdHand.exe"]), patch.object(app, "look", return_value=(8765, False)), patch.object(app.server, "DEMO", False),
               patch.object(app, "preload"), patch.object(app, "open_desktop_window", order.append), patch.object(app.server, "http_srv", None),
               patch.object(app.server, "ensure_firewall", side_effect=lambda *a, **k: order.append("question")),
               patch.object(app.server, "run_server", side_effect=lambda port: setattr(app.server, "http_srv", Mock()))):
@@ -114,10 +112,47 @@ class LauncherTests(unittest.TestCase):
                 time.sleep(.01)
         self.assertEqual(order, ["http://127.0.0.1:8765/connect"])
 
+    def test_a_window_that_waits_for_it_gets_no_second_one(self):
+        """The button of away.html opens Third Hand this way. That window goes on by itself, and says nothing if it can't."""
+        with (patch("sys.argv", ["ThirdHand.exe", "--window-waits"]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"),
+              patch.object(app, "open_desktop_window") as window, patch.object(app.server, "run_server") as run):
+            for running in (True, False):
+                with patch.object(app, "look", return_value=(8765, running)), patch.object(app.threading, "Thread") as thread:
+                    app.main()
+                    thread.assert_not_called()
+            window.assert_not_called()
+            run.assert_called_once_with(8765)
+        self.assertEqual(self.start("--window-waits", side_effect=SystemExit("Something is in the way.")), ["Something is in the way."])
+
+    def test_the_window_can_come_later(self):
+        """Live opens Third Hand the same way. Where no phone finds it, the server asks for the window, see Rig._show_code."""
+        with (patch("sys.argv", ["ThirdHand.exe", "--window-waits"]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"),
+              patch.object(app, "look", return_value=(8765, False)), patch.object(app.server, "show_window", None),
+              patch.object(app, "open_desktop_window") as window, patch.object(app.server, "run_server", side_effect=lambda port: app.server.show_window())):
+            app.main()
+        window.assert_called_once_with("http://127.0.0.1:8765/connect")
+
+    def test_the_window_and_the_script_in_live_mean_the_same_switch(self):
+        import stagerig_bridge
+        with (tempfile.TemporaryDirectory() as place, patch.dict(os.environ, LOCALAPPDATA=place),
+              patch.object(os, "startfile", create=True) as start, patch.object(app.server, "own_file", return_value="ThirdHand-Setup.exe")):
+            exe = Path(place, "ThirdHand.exe")
+            exe.touch()
+            windows = Mock(QueryValue=lambda *_: f'"{exe}" --window-waits')
+            with patch.dict(sys.modules, winreg=windows):
+                for wanted in (True, False, True):
+                    self.assertEqual(app.server.turn_with_live(wanted), {"ok": True})
+                    self.assertEqual(app.server.with_live(), wanted)
+                    start.reset_mock()
+                    stagerig_bridge.Together(None).open()
+                    self.assertEqual(start.call_count, int(wanted))
+        with patch.object(app.server, "own_file", return_value="ThirdHand.exe"):
+            self.assertIsNone(app.server.with_live())  # Nobody has told Windows where a portable copy is.
+
     def test_a_second_click_on_the_icon_is_no_stranger(self):
         """Both look before either listens. The first one opens the window, and the second one goes without a word."""
         with (patch("sys.argv", ["ThirdHand.exe"]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"), patch.object(app.threading, "Thread"),
-              patch.object(app, "matching_server", side_effect=[False, False, False, True]), patch.object(app.time, "sleep") as wait,
+              patch.object(app, "look", side_effect=[(8765, False)] * 3 + [(8765, True)]), patch.object(app.time, "sleep") as wait,
               patch.object(app, "say") as say, patch.object(app, "open_desktop_window") as window,
               patch.object(app.server, "run_server", side_effect=SystemExit(app.server.TAKEN))):
             app.main()
@@ -132,7 +167,7 @@ class LauncherTests(unittest.TestCase):
     def test_demo_skips_firewall_and_uses_separate_port(self):
         with (
             patch("sys.argv", ["ThirdHand.exe", "--demo", "--background"]),
-            patch.object(app, "matching_server", return_value=False),
+            patch.object(app, "look", return_value=(8766, False)),
             patch.object(app.server, "DEMO", False),
             patch.object(app.server, "run_server") as run,
             patch.object(app.server, "check_firewall_ok") as firewall,
@@ -147,7 +182,7 @@ class LauncherTests(unittest.TestCase):
         for option, work in (("--self-test", "page_key"), ("--install-bridge", "ensure_ableton_osc_installed")):
             with (
                 patch("sys.argv", ["ThirdHand.exe", option]),
-                patch.object(app, "matching_server", side_effect=AssertionError("It looked for a server.")),
+                patch.object(app, "look", side_effect=AssertionError("It looked for a server.")),
                 patch.object(app.server, work) as done,
             ):
                 app.main()
@@ -156,6 +191,85 @@ class LauncherTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as end:
                     app.main()
                 self.assertEqual(end.exception.code, 1)
+
+
+class PlaceTests(unittest.TestCase):
+    """Another program can have the usual port of Third Hand."""
+    OWN = {"app": "StageRig", "release": app.server.RELEASE, "demo": False}
+    STRANGER, KEPT = {"name": "something else"}, "Nobody is here, and Windows gives it to nobody."
+
+    def open(self, there, *options):
+        """Somebody opens Third Hand. there: port -> what its program answers. Gives where Third Hand runs then, and what shows."""
+        runs, shown = [], []
+
+        class Line:
+            def __init__(self, _, port, timeout):
+                self.port = port
+
+            def connect(self):
+                if there[self.port] is PlaceTests.KEPT:
+                    raise ConnectionRefusedError
+
+            def getresponse(self):
+                answer = there[self.port]
+                if answer == "ends right now":
+                    del there[self.port]
+                    raise ConnectionResetError
+                return Mock(status=200, read=lambda size: json.dumps(answer).encode())
+
+            request = close = lambda *_: None
+
+        with (patch("sys.argv", ["ThirdHand.exe", *options]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"),
+              patch.object(app, "unused", lambda port, alone=True: port not in there), patch("stagerig_app.http.client.HTTPConnection", Line),
+              patch.object(app.threading, "Thread", lambda target, daemon: Mock(start=target)), patch.object(app.server, "http_srv", Mock()),
+              patch.object(app.time, "sleep"), patch.object(app, "open_desktop_window", shown.append), patch.object(app, "say", shown.append),
+              patch.object(app.server, "run_server", runs.append), contextlib.suppress(SystemExit)):
+            app.main()
+        return runs, shown
+
+    def test_third_hand_opens_all_the_same(self):
+        for there, port in (({}, 8765), ({8765: self.STRANGER}, 18765), ({8765: None, 18765: self.STRANGER}, 28765), ({8765: self.KEPT}, 18765)):
+            with self.subTest(there):
+                self.assertEqual(self.open(dict(there)), ([port], [f"http://127.0.0.1:{port}/connect"]))
+        self.assertEqual(self.open({8766: self.STRANGER}, "--demo"), ([18766], ["http://127.0.0.1:18766/"]))
+        self.assertEqual(self.open(dict.fromkeys((8765, 18765, 28765), self.STRANGER)), ([], [app.server.TAKEN]))
+
+    def test_the_icon_finds_the_one_that_runs(self):
+        """The other program has quit in the meantime, so the usual port is free again."""
+        for there in ({18765: self.OWN}, {8765: self.STRANGER, 18765: self.OWN}):
+            self.assertEqual(self.open(there), ([], ["http://127.0.0.1:18765/connect"]))
+        runs, (told, window) = self.open({18765: {**self.OWN, "release": "2.1.0"}})
+        self.assertEqual((runs, window), ([], "http://127.0.0.1:18765/connect"))
+        self.assertIn("another version", told)
+
+    def test_a_third_hand_that_ends_right_now_is_no_stranger(self):
+        """It stays where its phones are."""
+        self.assertEqual(self.open({8765: "ends right now"})[0], [8765])
+
+    def test_whoever_names_a_port_gets_that_one(self):
+        self.assertEqual(self.open({}, "--port", "9000")[0], [9000])
+        self.assertEqual(self.open({9000: self.STRANGER}, "--port", "9000"), ([], [app.server.TAKEN]))
+        with patch.object(app.server, "HTTP_PORT", 9000):
+            self.assertEqual(self.open({9000: self.STRANGER}), ([], [app.server.TAKEN]))
+
+    def test_a_connection_that_has_not_quite_ended_keeps_nobody_out(self):
+        """Phones are still connected when Third Hand quits. It has to come back at the same port at once, or they lose it."""
+        with socket.create_server(("127.0.0.1", 0)) as before:
+            port = before.getsockname()[1]
+            phone = socket.create_connection(("127.0.0.1", port))
+            line, _ = before.accept()
+        with phone:
+            line.close()
+            self.assertEqual(app.look([port], False), (port, False))
+            with app.server.PlainServer(("", port), None):
+                self.assertFalse(app.unused(port, alone=False))
+
+    def test_setup_looks_where_third_hand_can_be(self):
+        setup = Path(app.__file__).with_name("scripts").joinpath("ThirdHand.iss").read_text(encoding="utf-8")
+        for further in app.server.FURTHER:
+            self.assertIn(f"AskToQuit({further})", setup)
+        self.assertEqual(app.server.places(8765), [8765, 18765, 28765])
+        self.assertEqual((app.server.places(28766), app.server.places(9000)), ([8766, 18766, 28766], [9000]))
 
 
 class QuitTests(unittest.TestCase):

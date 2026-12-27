@@ -55,7 +55,7 @@ Open **Songs**, type a title and tap **Get**. Typing mistakes are fine, and a li
 - **Rehearse and record.** Check the bars and times above the waveform. Tap **Play once**, or **Loop** to hear it again and again, then **Record**. You don't have to stop first. The take uses the same range. Tap **Balance** to make the song louder or quieter while its chart stays open. **Open Mixer** in it leads to all other levels.
 - **If a new song takes a while**, watch the progress label. When its chords are there, **Song settings** shows how long each step took.
 - Chords, key, tempo and sections are estimates, so check them before a gig.
-- A saved song opens again without internet.
+- A saved song opens again without internet, with its chords. Only a new song needs it. When you search and there is none, the page says **No internet**. Tap **Get** all the same: the song waits, and it comes by itself once the PC is online, even if you close Third Hand in between.
 - Songs can be up to 12 minutes long, 15 minutes from a link.
 
 The menu next to the search field has the rest: edit the list, make more lists, put all songs into Live at once, and copy a list to a USB drive. Open that drive on another PC with the portable `ThirdHand.exe`. Once a song is copied you can pull the drive out.
@@ -114,24 +114,40 @@ If your PC and the phone use Tailscale, turn on MagicDNS and HTTPS Certificates 
 | Connection | Setup |
 | :--- | :--- |
 | Wi-Fi | Phone and PC are in the same private network. |
-| Wi-Fi of the PC | For places without one. Click **Make a Wi-Fi for phones** in the Third Hand window. |
+| Wi-Fi of the PC | For places without one. It comes by itself, and the Third Hand window shows its code. |
 | Hotspot of a phone | Turn it on and connect the PC to it. |
 | USB | Turn on USB tethering, on an iPhone Personal Hotspot. |
 | Bluetooth | The slowest way. Turn on Bluetooth tethering, on an iPhone Personal Hotspot, and pair the phone with the PC. In Windows 11, open the phone in the Bluetooth settings, click **Join** next to Personal Area Network and choose **Access point**. In Windows 10, click the phone with the right mouse button under Devices and Printers and choose **Connect using**, then **Access point**. |
 
+### Third Hand opens with Live
+
+It runs in the background, so you see no window, and a phone that was here before only needs its page. After you quit Third Hand it stays closed until you open Live again. To turn this off, open **Other ways to connect, and repairs** in the window and choose **Don't open with Live**. A `ThirdHand.exe` that you run without installing doesn't open with Live.
+
 ### No Wi-Fi where you play
 
-Then the PC opens a small Wi-Fi of its own. It needs no internet, no router and no phone plan, and several phones can be in it.
+Then the PC opens a small Wi-Fi of its own as soon as Third Hand starts. It needs no internet, no router and no phone plan, and several phones can be in it.
 
-1. Click **Make a Wi-Fi for phones** in the Third Hand window. If the PC already has another network, the button is under **Other ways to connect, and repairs**.
-2. Scan the first code with your phone and join the Wi-Fi. It is called Third Hand and two more characters.
-3. As soon as the phone is in, the window shows the second code. Scan it too, and Third Hand opens.
+1. Open Live. Third Hand opens with it, and its window with code 1 of 2 comes by itself if no phone is there yet. If you don't see it, open Third Hand.
+2. Scan it with your phone and tap Join. The Wi-Fi is called Third Hand and two more characters.
+3. As soon as the phone is in, the window shows code 2 of 2. Scan it too, and Third Hand opens.
+
+**Do it once at home, and you save the time on the stage.** With a phone connected, the window has the button **Get ready for a stage**. It opens the same Wi-Fi beside the one at home. Scan the two codes and keep that page open on the phone, or put it on the home screen. In a place without Wi-Fi the phone can then join by itself, and the page is at the same address.
 
 The Wi-Fi has no internet. If the phone asks about that, stay connected. If the page doesn't open, turn off mobile data on the phone, because some phones prefer it to a Wi-Fi without internet. Your saved songs work, and a new one needs internet on the PC.
 
-From then on it is there without a click. Where the PC finds no other network with a router or a phone, it opens the same Wi-Fi again after about 20 seconds, and a phone that was in it once can join by itself. A mixer or an audio interface on a cable doesn't stop it. Back in another network it goes by itself, as long as nobody has played in it for ten minutes. **Turn off this Wi-Fi** in the window ends all that. **Forget paired devices** gives it a new name and password.
+A mixer or an audio interface on a cable doesn't stop it. If a network with a router or a phone was there and is gone, Third Hand waits 10 seconds for it to come back. In another network the Wi-Fi goes by itself once phones come in there and nobody has played in it for ten minutes. **Turn off this Wi-Fi** in the window keeps it away in this place, and **Show the code** brings it back. If the PC has another network and the page doesn't open on the phone, click **Page doesn't open?** below the code, or **Use a Wi-Fi of this PC** under **Other ways to connect, and repairs**. **Forget paired devices** gives it a new name and password.
 
-The PC needs a Wi-Fi card that can do this, and Wi-Fi has to be turned on in Windows. Not every card can. The window says so then, and the hotspot of your phone is the other way. The hotspot of Windows can't be on at the same time.
+If Wi-Fi is off on the PC, the window has a button that turns it on. The PC also needs a Wi-Fi card that can do this, and not every card can. The window says so then, and the hotspot of your phone is the other way. The hotspot of Windows can't be on at the same time.
+
+### The PC goes into another network
+
+Leave the page open on your phone. If the PC joins another Wi-Fi, for example to download a song, there is nothing to scan again:
+
+- The phone is in the Wi-Fi of the PC, and the PC gets internet from somewhere else. The phone stays where it is.
+- The phone is in the new network too, or joins it. The page finds the PC there within a few seconds and goes on with the same tab.
+- Your Wi-Fi card can't do both at once, and the phone doesn't know the new network. The PC then tries to bring its own Wi-Fi back for ten minutes.
+
+One scan is needed if the phone has closed the page, in the hotspot of an Android phone the first time, and for the phone that films.
 
 **No QR scanner?** In the Third Hand window on the PC, open **Can't scan? Connect manually**. Type the address in the phone's browser and enter the PIN. The PIN changes each time Third Hand starts, and works while that window is open and for 5 minutes after.
 

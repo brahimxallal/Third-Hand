@@ -26,6 +26,7 @@ MARKER = ".stagerig-managed"  # ableton_setup.py writes the fingerprint of all f
 STUCK = "Live didn't switch its Automation Arm button, so nothing was moved. Try again."
 SAME = 0.5  # Seconds. A stop, a redo and the next song that come so close together are one stop.
 DRUMS = 99  # Sent in place of a key for tracks that must never be transposed.
+settled = False  # Whether Third Hand was here since Live was opened. Who quits it after that wants it closed, also in the next set.
 
 
 def _own_pitch(track):
@@ -292,6 +293,44 @@ class Voice:
         return data + b"\0" * (4 - len(data) % 4)
 
 
+class Together:
+    """Third Hand opens with Live, so that a phone finds it without a click on the PC.
+
+    Setup has told Windows what a link that begins with thirdhand: opens, see scripts/ThirdHand.iss. A copy that runs without Setup has no
+    such link, so nothing opens for it."""
+    QUIET = 5  # Seconds. A Third Hand that runs asks every three.
+    LINK = r"Software\Classes\thirdhand\shell\open\command"
+
+    def __init__(self, voice):
+        self.voice, self.since = voice, None
+
+    def step(self):
+        global settled
+        if settled:
+            return
+        now = time.perf_counter()
+        if self.since is None:
+            self.since = now
+        if self.voice.asked is not None:
+            settled = True
+        elif now - self.since > self.QUIET:
+            settled = True
+            self.open()
+
+    def open(self):
+        try:
+            import winreg  # Only Windows has it.
+            program = winreg.QueryValue(winreg.HKEY_CURRENT_USER, self.LINK).split('"')[1]
+            wanted = not os.path.exists(os.path.join(os.environ["LOCALAPPDATA"], "StageRig", "runtime", "not-with-live"))
+            if wanted and os.path.basename(program) == "ThirdHand.exe" and os.path.isfile(program):
+                os.startfile("thirdhand:open")
+        except (ImportError, OSError, LookupError):
+            pass  # The player opens it, as before.
+
+    def close(self):
+        pass
+
+
 class Pump:
     """AbletonOSC looks at its inbox every 100 ms. We look every 10 ms, so that a tap is heard at once."""
 
@@ -442,4 +481,4 @@ def attach(manager):
 
     for address, callback in handlers.items():
         osc.add_handler(address, local(address, callback))
-    Pump(osc, parts, voice, faults).start(manager)
+    Pump(osc, (*parts, Together(voice)), voice, faults).start(manager)

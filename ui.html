@@ -917,6 +917,7 @@
 
 <script src="/song.js"></script>
 <script src="/awake.js"></script>
+<script src="/ways.js"></script>
 <script>
 var app = {
   state: {
@@ -3868,6 +3869,7 @@ function linkLost() {
   render();
   if ($('planLine').hidden && $('takeBar').hidden) setText('newsSay', GONE);  // Else one of them says it.
   startPollingFallback();
+  Ways.lost();
 }
 
 function startPollingFallback() {
@@ -3899,10 +3901,14 @@ function connectSSE() {
   var es = new EventSource('/api/events?songs=1');
   app.sseObj = es;
   app.lastEventMs = Date.now();
+  app.sseOk = false;
   es.onopen = function() {
     app.sseOk = true;
     stopPollingFallback();
+    Ways.back();
   };
+  // Whoever comes back from the settings of the phone has perhaps joined another Wi-Fi there. The browser alone takes long to notice.
+  setTimeout(function() { if (app.sseObj === es && !app.sseOk) Ways.lost(); }, 2000);
   function on(name, apply) {
     es.addEventListener(name, function(ev) {
       try {
@@ -3915,6 +3921,7 @@ function connectSSE() {
   on('clock', applyClock);
   on('song', Song.now);
   on('library', Song.library);
+  on('ways', Ways.hear);
   es.addEventListener('ping', function() { app.lastEventMs = Date.now(); });
   es.onerror = function() { if (app.sseObj === es) linkLost(); };
 }
@@ -3961,6 +3968,14 @@ if (ib) ib.onclick = function() {
 };
 var sb = document.getElementById('skipInstallBtn');
 if (sb) sb.onclick = function() { document.getElementById('installBar').style.display = 'none'; };
+// This page has found the PC in another network, see ways.js. It opens there as it was left.
+Ways.open = function() { return {tab:app.tab, typed:Song.typed()}; };
+try {
+  var came = JSON.parse(sessionStorage.getItem('stagerig_open')) || {};
+  sessionStorage.removeItem('stagerig_open');
+  if (['mix', 'song', 'setlist'].indexOf(came.tab) >= 0) app.tab = came.tab;
+  if (typeof came.typed === 'string') Song.type(came.typed);
+} catch (e) {}
 connectSSE();
 </script>
 </body>

@@ -46,6 +46,7 @@ button:focus-visible { outline:3px solid currentColor; outline-offset:-4px }
 <p id="wakeHint" hidden>Tap once to keep this screen on</p>
 <script src="/song.js"></script>
 <script src="/awake.js"></script>
+<script src="/ways.js"></script>
 <script>
 var el = function(id) { return document.getElementById(id); };
 var app = {state: {connected: false}, linkDown: false};
@@ -130,6 +131,7 @@ function apply(view, polled) {
 }
 function lost() {
   if (!app.linkDown) { app.linkDown = true; Song.link(false); }
+  Ways.lost();
   render();
 }
 
@@ -154,6 +156,7 @@ function connect() {
       if (source !== stream) return;
       heard = Date.now();
       live = true;
+      Ways.back();
       if (app.linkDown) { app.linkDown = false; Song.link(true); }
       fn(JSON.parse(event.data));
     });
@@ -161,6 +164,7 @@ function connect() {
   on('band', function(view) { apply(view, false); });
   on('clock', sample);
   on('song', function(song) { Song.now(song); render(); });
+  on('ways', Ways.hear);
   on('ping', function() {});
   source.onerror = function() {
     if (source !== stream) return;

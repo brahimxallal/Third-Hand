@@ -12,7 +12,9 @@ import errno
 import functools
 import http.client
 import ipaddress
+import json
 import ntpath
+import re
 import socket
 import ssl
 import sys
@@ -43,6 +45,7 @@ class Adapter(NamedTuple):
 LABELS = {"ethernet": "Cable", "wifi": "Wi-Fi", "hotspot": "Wi-Fi of this PC", "usb": "Phone by USB",
           "bluetooth": "Bluetooth", "virtual": "Virtual network", "mobile": "Mobile network"}
 RANK = {"ethernet": 0, "wifi": 0, "hotspot": 1, "usb": 2, "bluetooth": 3, "virtual": 5, "mobile": 6, "vpn": 6}
+OWN = "192.168.137.1"  # Windows shares under this address, and the Wi-Fi that this PC opens itself has it too.
 SLOW = 3
 LONELY = 4  # From here on a phone is seldom there. This is a cable without a router: a mixer or an audio interface hangs on it.
 
@@ -57,7 +60,7 @@ def kind_of(a):
         return "mobile"
     if a.type in (23, 53, 131) or "vpn" in words or words.startswith(("tap-", "zerotier", "logmein hamachi")):
         return "vpn"  # A dial-up or built-in VPN, the driver of WireGuard and Tailscale, a tunnel.
-    if "wi-fi direct" in words or "hosted network" in words or a.ip == "192.168.137.1":  # Windows shares under this address.
+    if "wi-fi direct" in words or "hosted network" in words or a.ip == OWN:
         return "hotspot"
     if a.type == 71:
         return "wifi"
@@ -454,17 +457,21 @@ class ConnectivityMonitor:
 
     QUIET = 30 if WINDOWS else 5  # Seconds between two looks at the adapters when nobody says that something changed.
     SETTLE = 0.3, 1, 2, 4  # And after a change: a new address counts only after a moment, and its router comes later.
-    GOOD, BAD, WAIT = 900, (15, 30, 60, 300), 5  # Seconds until YouTube is asked again, and until online() is.
+    GOOD, BAD, WAIT = 900, (15, 30, 60), 5  # Seconds until YouTube is asked again, and until online() is.
+    MOST = 6  # So many addresses at which phones were before are kept.
 
     def __init__(self, log, changed=lambda: None, online=lambda: True, look=adapters, ask=ask_youtube, clock=time.monotonic,
-                 note=None):
-        """online: whether songs may come from the internet. None: nobody knows yet, so nobody asks YouTube.
-        note: the file where the firewall remembers a no."""
+                 note=None, kept=None, internet=lambda: None):
+        """online: whether songs may come from the internet. None: nobody knows yet, so nobody asks YouTube. internet: called when the
+        answer of YouTube is another one than before. note: the file where the firewall remembers a no. kept: the one with the addresses at which phones were."""
         self._log, self._changed, self._online, self._adapters, self._ask, self.clock = log, changed, online, look, ask, clock
         self.firewall = Firewall(log, note=note)
         self._ways, self._looked, self._used, self._broken, self._watching = None, 0.0, set(), False, False
         self._moved, self._again, self._closed = threading.Event(), threading.Event(), threading.Event()
-        self.status, self.asked = "unknown", 0.0  # "off": the player turned online search off.
+        self._kept, self._met, self.turn = kept, [], 0  # turn: another number whenever addresses() has changed.
+        with contextlib.suppress(OSError, ValueError, TypeError):  # Without the file phones only come back at the addresses of now.
+            self._met = [str(ipaddress.IPv4Address(ip)) for ip in json.loads(kept.read_text(encoding="ascii"))] if kept else []
+        self.status, self.asked, self._told = "unknown", 0.0, internet  # "off": the player turned online search off.
 
     def start(self, internet=True):
         for event in (self._closed, self._moved, self._again):
@@ -506,9 +513,31 @@ class ConnectivityMonitor:
     def _rank(self, kind, a):
         return LONELY if kind == "ethernet" and not a.gateway and a.ip not in self._used else RANK[kind]
 
+    def met(self, here):
+        """A paired phone is at this address of the PC. It finds the way back there by itself, also in another place or after a restart."""
+        if here in (OWN, "127.0.0.1") or here in self._met[:1]:
+            return
+        new = here not in self._met and here not in [a.ip for _, a in self.known()]
+        self._met = [here, *(ip for ip in self._met if ip != here)][:self.MOST]
+        self.turn += new
+        if self._kept:
+            try:
+                self._kept.write_text(json.dumps(self._met), encoding="ascii")
+            except OSError as error:
+                self._log("phones-at-not-saved", level="warn", reason=type(error).__name__)
+
+    def knows_way(self):
+        """Whether phones were in one of the networks of now before, apart from the Wi-Fi of this PC. Then they get there by themselves."""
+        return any(kind != "hotspot" and a.ip in self._met for kind, a in self.known())
+
+    def addresses(self, port, name):
+        """Everything under which a phone can find this PC now, or after one of the two has gone into another network."""
+        ips = dict.fromkeys([*(a.ip for _, a in self.known()), *self._met, OWN])
+        return [f"http://{ip}:{port}" for ip in ips] + ([f"http://{name.lower()}.local:{port}"] if re.fullmatch(r"[A-Za-z\d-]+", name) else [])
+
     def likely(self):
         """The kinds of networks in which phones can be."""
-        return [kind for kind, a in self.known() if self._rank(kind, a) < LONELY]
+        return [kind for kind, a in self.ways() if self._rank(kind, a) < LONELY]
 
     def endpoints(self, port):
         """The ways as rows for the pairing window."""
@@ -543,6 +572,7 @@ class ConnectivityMonitor:
             self._broken = False
         self.firewall.look()
         self._looked = self.clock()
+        self.turn += before is None or {a.ip for a in before} != {a.ip for a in self._ways}
         if before is None:
             return ""
         if {a.ip for a in before} != {a.ip for a in self._ways}:
@@ -595,8 +625,12 @@ class ConnectivityMonitor:
             except Exception as error:
                 self._log("internet-watch-failed", level="error", reason=f"{type(error).__name__}: {error}")
                 wanted, status, failed = None, "unknown", failed + 1
-            if status != self.status:
+            before, self.status, self.asked = self.status, status, time.time() if wanted else 0.0
+            if status != before:
                 self._log("internet", reason=status)
-            self.status, self.asked = status, time.time() if wanted else 0.0
+                try:
+                    self._told()
+                except Exception as error:
+                    self._log("internet-watch-failed", level="error", reason=f"{type(error).__name__}: {error}")
             if self._again.wait(self.BAD[min(failed, len(self.BAD)) - 1] if failed else self.GOOD if wanted else self.WAIT):
                 self._closed.wait(2)  # A new network needs a moment before names are found in it.

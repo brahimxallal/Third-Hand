@@ -11,6 +11,7 @@ import zlib
 
 from api import Refused
 from library import Library, fold, short
+from song import NO_INTERNET, SEARCH_WAITS
 
 FLAT = "C Db D Eb E F Gb G Ab A Bb B".split()
 SHARP = "C C# D D# E F F# G G# A A# B".split()
@@ -67,7 +68,7 @@ class DemoSongs:
         self.mixes = {}                 # By song: what "change" asked for.
         self.made = {}                  # The same by version, because a change counts from the one that was tapped.
         self.state = dict(UNSAVED)
-        self.online_on, self.advance, self.studio_state = True, False, "ready"
+        self.online_on, self.advance, self.studio_state, self.barrier = True, False, "ready", ""  # barrier: why no new song comes.
         self.work, self.count, self.timers = None, 0, []  # work: what the copy thread says about the list.
         self.job, self.failed, self.joining, self.inside = None, {}, set(), {0, 1, 2}  # job: the song that is on its way.
         self.drafts, self.hearing, self.unheard = [], None, {}  # Songs without chords, the one that is heard now, and why not.
@@ -166,7 +167,7 @@ class DemoSongs:
         return dict(short(title), id=self._rendition(i) if saved else f"i_{i}", artist=artist, seconds=200 + 7 * i, state=state,
                     key=keyname(*self._key(i)) if saved and not draft else "", bpm=self._bpm(i) if saved and not draft else None,
                     rendition=self._rendition(i) if saved else None, draft=draft, live=saved and i in self.inside,
-                    joining=i in self.joining, check=False, why=why, offer=offer)
+                    joining=i in self.joining, check=False, why=why, offer=offer, waits=False)
 
     def _number(self, title):
         """Which song a row means, or None for a title that isn't on the list above."""
@@ -178,11 +179,11 @@ class DemoSongs:
         for item in self.library.items(self.library.current()):
             i = self._number(item["title"])
             row = dict(short(item["title"]), artist=item["artist"], key="", bpm=None, seconds=None, state="missing", rendition=None,
-                       draft=False, live=False, joining=False, check=False, why="", offer="") if i is None else self.row(i)
+                       draft=False, live=False, joining=False, check=False, why="", offer="", waits=False) if i is None else self.row(i)
             if self.job and self.job["item"] == item["id"]:
                 row["state"] = "working"
             elif item["get"]:
-                row["state"] = "waiting"
+                row.update(state="waiting", why=NO_INTERNET if self.barrier else "", waits=bool(self.barrier))
             elif row["state"] != "offline" and item["id"] in self.failed:
                 row["why"], row["offer"] = self.failed[item["id"]]
                 row["state"] = "failed"
@@ -203,7 +204,14 @@ class DemoSongs:
                                  title=short(self._name(i)[0])["title"], stage="analyzing", percent=self.hearing["percent"]))
             return dict(out, next=self.next or self._following(), jobs=jobs, live=dict(text="", prepare=None, check=False),
                         studio=dict(state=self.studio_state, online=self.online_on, size=0 if self.studio_state == "ready" else 170,
-                                    provider="GPU", stems=True, busy=""))
+                                    provider="GPU", stems=True, busy="", internet=self.barrier))
+
+    def internet_is(self, status, text=""):
+        with self.lock:
+            self.barrier = SEARCH_WAITS if status == "offline" else text
+            self._start()
+        self._tell()
+        self._news()
 
     def _following(self):
         """Once the active song is over, the one below it in the list is one tap away."""
@@ -232,7 +240,7 @@ class DemoSongs:
         return [self.row(i) for i in hits[:8]]
 
     def online(self, text):
-        return [f"{str(text).strip()} {tail}" for tail in ("live", "acoustic")] if self.online_on else []
+        return [f"{str(text).strip()} {tail}" for tail in ("live", "acoustic")] if self.online_on and not self.barrier else []
 
     def chart(self, rendition, rev=""):
         try:
@@ -394,7 +402,7 @@ class DemoSongs:
 
     def _start(self):
         wanted = [row for _, row in self.library.wanted()]
-        if self.job or not wanted:
+        if self.job or self.barrier or not wanted:
             return
         row = wanted[0]
         self.count += 1

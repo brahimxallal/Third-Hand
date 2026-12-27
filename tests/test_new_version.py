@@ -733,8 +733,9 @@ class ServerTests(test_pages.PageCase):
             # Live went away in the middle of a song. Nothing sounds any more.
             rig.connected, rig.is_playing, rig.performance.take = False, True, "review"
             self.assertEqual(rig.rest(), ALONE)
-            with patch.object(server, "HTTP_PORT", 9000):
-                self.assertEqual(rig.rest(), IDLE)  # Setup wouldn't find it.
+            for port, rest in ((9000, IDLE), (18765, ALONE), (28765, ALONE)):
+                with patch.object(server, "HTTP_PORT", port):
+                    self.assertEqual(rig.rest(), rest, port)  # At the first one Setup wouldn't find it.
 
     def test_a_tap_counts_as_somebody_here(self):
         for method, path in (("POST", "/api/perform"), ("GET", "/api/state")):

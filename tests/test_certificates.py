@@ -597,7 +597,7 @@ class CameraCase(PageCase):
         self.files = Path(self.folder, "camera")
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        self.ways = ["127.0.0.1", HERE]
+        self.ways, self.camera_port = ["127.0.0.1", HERE], server.camera_port
         for target in (patch.object(server, "RUNTIME_DIR", self.folder), patch.object(server, "HOST", "127.0.0.1"),
                        patch.object(server, "camera_port", lambda: self.port),
                        patch.object(server, "cached_endpoints", lambda _: [{"kind": "wifi", "ip": ip} for ip in self.ways]),
@@ -758,6 +758,20 @@ class ServerTests(CameraCase):
             socket.create_connection(("127.0.0.1", self.port), 1).close()
         server.network_changed()
 
+    def test_where_another_program_is_the_camera_goes_one_further(self):
+        self.addCleanup(server.camera_off)
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            other = free.getsockname()[1]
+        with socket.create_server(("127.0.0.1", self.port)) as stranger, patch.object(server, "FURTHER", (0, other - self.port)), \
+                patch.object(server, "HTTP_PORT", self.port - 2), patch.object(server, "camera_port", self.camera_port):
+            self.assertEqual(server.camera_port(), self.port)
+            self.assertEqual(server.camera_on(), {"ok": True})
+            self.assertEqual((server.camera_port(), server.camera_window()["port"]), (other, other))
+            stranger.close()
+            server.camera_off()
+            self.assertEqual(server.camera_on(), {"ok": True})  # The other program has gone, so the phone finds it where it was before.
+            self.assertEqual(server.camera_port(), self.port)
+
     def test_why_it_could_not_start(self):
         self.addCleanup(server.camera_off)
         patcher = patch.object(camera_ingest, "WINDOWS", True)  # There it looks after the program for the live picture.
@@ -766,7 +780,7 @@ class ServerTests(CameraCase):
         with patch.dict(sys.modules, certificates=None):
             self.assertEqual(server.camera_on(), {"ok": False, "error": "This copy of Third Hand can't film, because a part of it is "
                                                                          "missing. Install Third Hand again."})
-        with socket.create_server(("127.0.0.1", self.port)):
+        with socket.create_server(("127.0.0.1", self.port)), patch.object(server, "FURTHER", (0,)):
             answer = server.camera_on()
         self.assertTrue(json.loads(Path(self.files, "camera.json").read_text("ascii"))["on"])  # The next start tries again.
         self.assertEqual(answer, {"ok": False, "error": "Another program is using the connection that the camera needs. Close other "

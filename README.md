@@ -31,6 +31,8 @@ You need a Windows PC with Ableton Live 11 or newer.
 2. **Tell Live about it, once.** In Live, open **Settings > Tempo & MIDI** and choose **AbletonOSC** in an empty row under Control Surface.
 3. **Scan the code** in Third Hand's window with your phone. Your pads appear.
 
+From then on Third Hand opens by itself when you open Live.
+
 Third Hand's window shows these steps too, and tells you when Live is connected:
 
 <p align="center">
@@ -46,8 +48,8 @@ Third Hand's window shows these steps too, and tells you when Live is connected:
 | Problem | What helps |
 | :--- | :--- |
 | AbletonOSC isn't in Live's list | Close Live and open it again. If it is still missing, choose **Repair AbletonOSC** in Third Hand's window, under **Other ways to connect, and repairs**. |
-| The phone can't open the page | Phone and PC must be in the same network. Choose **Allow phone connections** if the window shows it. Guest Wi-Fi often keeps devices apart. Then click **Make a Wi-Fi for phones** under **Other ways to connect, and repairs**. |
-| There is no Wi-Fi | Click **Make a Wi-Fi for phones** in the window and scan the two codes that it shows. [More about it](docs/guide.md#no-wi-fi-where-you-play) |
+| The phone can't open the page | Phone and PC must be in the same network. Choose **Allow phone connections** if the window shows it. Guest Wi-Fi often keeps devices apart. Then click **Page doesn't open?** below the code. |
+| There is no Wi-Fi | There is nothing to set up. Open Live and scan the two codes that Third Hand's window shows. [More about it](docs/guide.md#no-wi-fi-where-you-play) |
 | No pads on the phone | Put an instrument on a MIDI track in Live. |
 | The phone can't scan the code | Open **Can't scan? Connect manually** in the window, and type the address and the PIN. |
 

@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 import unittest
-from unittest.mock import PropertyMock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
@@ -20,7 +20,7 @@ from test_requests import Case  # noqa: E402
 from test_worker import behave, log  # noqa: E402
 
 ALPHA, BETA, GAMMA = "yt:alpha000000", "yt:beta0000000", "yt:gamma000000"
-NO_INTERNET = "No internet on the PC. This goes on when it is back."
+NO_INTERNET = "Waits for internet"
 
 
 class PlaysAtOnceTests(Case):
@@ -447,6 +447,139 @@ class PlaysAtOnceTests(Case):
         self.assertEqual(w.fetched(), [ALPHA])  # The recording was there already.
 
 
+class NoInternetTests(Case):
+    """Only a new song needs the internet. It waits for it alone, and goes on by itself."""
+
+    def test_saved_songs_play_and_show_their_chords(self):
+        """Third Hand starts on a stage. No name is found there, and no connection leaves the PC."""
+        w = self.world(disk=True)
+        version, _ = w.save("Alpha", "Beta")
+        before, tools = w.songs.chart(version), len(log(w.studio))
+        self.assertGreater(len(before["chords"]), 3)
+        behave(w.studio, offline=True)
+        nobody = Mock(side_effect=OSError(11001, "getaddrinfo failed"))
+        with patch("socket.getaddrinfo", nobody), patch("socket.create_connection", nobody), patch.object(w.studio, "look", return_value="off"):
+            w.restart()
+            w.songs.internet_is("offline")
+            self.assertEqual([row["state"] for row in w.songs.find("Alpha")], ["offline"])  # That means it is on the PC.
+            self.assertEqual({**w.songs.chart(version), "rev": 0}, {**before, "rev": 0})
+            w.tap("play", item=version)
+            w.until(lambda: w.active == "Alpha")
+            self.assertEqual((w.songs.chart(version)["chords"], w.now["active"]["key"]), (before["chords"], "C"))
+            w.settle()
+        nobody.assert_not_called()
+        self.assertEqual(len(log(w.studio)), tools)  # Nor was anything asked of the tools.
+
+    def test_a_song_of_an_older_third_hand_keeps_its_chords(self):
+        """They would be found again, but what this Third Hand hears them with isn't on the PC yet."""
+        w = self.world(disk=True)
+        version, = w.save("Alpha")
+        w.tap("set", op="add", item=version)
+        before = w.songs.chart(version)
+        with patch.object(song, "ANALYSIS", 5), patch.object(w.studio, "has", return_value=False), \
+                patch.object(w.studio, "get", side_effect=song.Trouble("offline")) as get:
+            w.restart()
+            w.songs.internet_is("offline")
+            w.songs.home()
+            w.until(lambda: get.called)
+            w.settle()
+            self.assertEqual((w.songs.chart(version)["chords"], w.row()["state"], w.row()["why"]), (before["chords"], "offline", ""))
+
+    def test_chords_that_are_still_missing_come_without_internet(self):
+        """The song came, and then the PC went on a stage. Everything that hears it is on the PC."""
+        w = self.world(stay=[ALPHA, "beat"], disk=True)
+        w.tap("grab", text="Alpha")
+        w.until(lambda: ALPHA in w.prepared())
+        self.assertTrue(w.row()["draft"])
+        behave(w.studio, seconds=8, offline=True)
+        w.restart()
+        w.songs.internet_is("offline")
+        w.seconds(6)  # Live has stood still for a moment.
+        w.until(lambda: not w.row()["draft"])
+        self.assertGreater(len(w.songs.chart(w.row()["rendition"])["chords"]), 3)
+
+    def test_chords_that_need_the_internet_once_say_that_they_wait(self):
+        """Right after an update from a Third Hand that heard them in another way."""
+        w = self.world()
+        with patch.object(w.studio, "has", return_value=False), patch.object(w.studio, "get", side_effect=song.Trouble("offline")):
+            w.tap("grab", text="Alpha")
+            w.until(lambda: w.row()["waits"])
+            self.assertEqual((w.row()["state"], w.row()["draft"], w.row()["why"]), ("offline", True, ""))  # It can be played.
+            w.settle()
+        w.songs.internet_is("ok")
+        w.until(lambda: not w.row()["draft"])
+        self.assertFalse(w.row()["waits"])
+
+    def test_a_song_that_waits_goes_on_as_soon_as_it_is_back(self):
+        w = self.world(error={ALPHA: "offline"})
+        w.tap("grab", text="Alpha")
+        w.until(lambda: w.row()["state"] == "waiting")
+        w.settle()
+        self.assertEqual((w.row()["why"], w.row()["waits"]), (NO_INTERNET, True))
+        behave(w.studio, seconds=8)
+        w.songs.internet_is("ok")
+        w.until(lambda: w.row()["state"] == "offline")  # No second has passed on the clock.
+        self.assertFalse(w.row()["waits"])
+
+    def test_a_song_that_waits_comes_after_the_next_start_too(self):
+        """It was asked for on a stage, and the PC is online again at home."""
+        w = self.world(offline=True, disk=True)
+        for title in ("Alpha", "Beta"):
+            w.tap("grab", text=title)
+        w.until(lambda: all(w.row(n)["waits"] for n in (0, 1)))
+        w.settle()
+        w.restart()
+        self.assertEqual([w.row(n)["state"] for n in (0, 1)], ["waiting"] * 2)
+        w.until(lambda: all(w.row(n)["waits"] for n in (0, 1)))
+        behave(w.studio, seconds=8)
+        w.songs.internet_is("ok")
+        w.until(lambda: [w.row(n)["state"] for n in (0, 1)] == ["offline"] * 2)
+
+    def test_a_line_that_breaks_in_the_middle_is_no_reason_to_tap_again(self):
+        w = self.world(error={ALPHA: "slow", BETA: "blocked"})
+        w.songs.internet_is("offline")
+        for title in ("Alpha", "Beta"):
+            w.tap("grab", text=title)
+            w.until(lambda: w.row()["why"])
+            self.assertEqual((w.row()["state"], w.row()["why"], w.row()["waits"]), ("waiting", NO_INTERNET, True))
+
+    def test_what_the_player_has_to_do_on_the_pc_is_said_in_words(self):
+        login = "This network wants a login first."
+        w = self.world(error={ALPHA: "offline"})
+        w.songs.internet = lambda: login
+        w.songs.internet_is("login", login)
+        w.tap("grab", text="Alpha")
+        w.until(lambda: w.row()["why"])
+        self.assertEqual((w.row()["state"], w.row()["why"], w.row()["waits"]), ("waiting", login, False))
+
+    def test_the_search_hears_what_stands_in_its_way(self):
+        w = self.world()
+        self.assertEqual(w.now["studio"]["internet"], "")
+        for status, text, said in (("offline", "Whatever.", "No internet. Tap Get. It comes once the PC is online."),
+                                   ("login", "This network wants a login first.", "This network wants a login first."), ("ok", "", "")):
+            seq = w.now["seq"]
+            w.songs.internet_is(status, text)
+            self.assertEqual(w.now["studio"]["internet"], said)
+            self.assertGreater(w.now["seq"], seq)
+
+    def test_nobody_waits_for_ideas_that_cannot_come(self):
+        w = self.world()
+        w.songs.internet = Mock(return_value="")
+        w.songs.internet_is("offline")
+        self.assertEqual(w.songs.online("alpha"), [])
+        w.songs.internet.assert_called_once_with()  # Perhaps it is back, and nobody has noticed.
+        self.assertEqual([row for row in log(w.studio) if row[0] == "search"], [])
+        w.songs.internet_is("ok")
+        self.assertNotEqual(w.songs.online("alpha"), [])
+
+    def test_ideas_that_fail_ask_for_the_internet_again(self):
+        """The router is still there, and the line behind it is gone."""
+        w = self.world(offline=True)
+        w.songs.internet = Mock(return_value="")
+        self.assertEqual(w.songs.online("alpha"), [])
+        w.songs.internet.assert_called_once_with()
+
+
 class NeverBehindTests(Case):
     def test_a_new_song_comes_while_another_one_is_heard(self):
         w = self.world(stay=[ALPHA, "beat"])
@@ -581,16 +714,17 @@ class NeverBehindTests(Case):
         w.until(lambda: [w.row(n)["draft"] for n in (0, 1)] == [False] * 2)
 
     def test_what_an_earlier_start_left_does_not_come_by_itself(self):
-        w = self.world(offline=True, disk=True)
+        """Somebody closed Third Hand in the middle of it. Only what waited for the internet goes on, see NoInternetTests."""
+        w = self.world(stay=["*", "downloading"], disk=True)
         item = w.tap("grab", text="Alpha")["item"]
-        w.until(lambda: w.row()["why"])
+        w.until(lambda: w.fetched())
         before = w.jobs.last("download", item)["id"]
         w.restart()
         behave(w.studio, seconds=8)
         self.assertEqual((w.row()["state"], w.row()["why"], w.jobs.get(before)["state"]), ("missing", "", "expired"))
         w.seconds(30)
         w.settle()
-        self.assertEqual((w.fetched(), w.row()["state"]), ([], "missing"))
+        self.assertEqual((len(w.fetched()), w.row()["state"]), (1, "missing"))
         w.tap("grab", item=item)
         w.until(lambda: w.row()["state"] == "offline")
 
