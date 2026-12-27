@@ -484,6 +484,8 @@ var Song = (function() {
       show();
     };
     rail.onpointermove = move;
+    // Else a tap right after a quick drag only stops what the browser thinks still coasts, see the sliders in ui.html.
+    rail.addEventListener('touchmove', function(e) { if (e.cancelable) e.preventDefault(); }, {passive:false});
     rail.onpointerup = function(e) {
       if (!drag || drag.pointer !== e.pointerId) return;
       var i = drag.i;
@@ -1787,7 +1789,7 @@ var Song = (function() {
     // Another tab opened, or Panic: nothing starts by itself any more. Answers and timers that come later find no page.
     leave: function() { after = null; away(); },
     agreed: agreed, asks: function(v) { return plays() && sure === v; },
-    mount: mount, now: onNow, library: refresh, transport: transport, name: chordName,
+    mount: mount, now: onNow, library: refresh, transport: transport, name: chordName, pretty: pretty,
     fit: function() { fit(); paint(); },
     // What Play starts, or what plays.
     title: function() { return viewing && onChart() && !plays() ? chart.title : now.active ? now.active.title : ''; },

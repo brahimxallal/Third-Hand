@@ -36,16 +36,19 @@ import live_picture
 from api import Refused, flow
 from camera import Camera
 from camera_ingest import PIECE, Whip
+from chords import read_key
 from connectivity import LONELY, ConnectivityMonitor, for_video, label
 from demo_songs import DemoSongs
 from demo_take import DemoCamera, DemoLive  # demo
 from hardware import HardwareProfiler
 from jobs import JobStore
 from library import atomic_write_json, own_folder
+from midi_in import Keyboards, Winmm
 from new_version import ALONE, BUSY, CLOSED, IDLE, NewVersion, download_name as own_file
 from own_wifi import WHY as WIFI_WHY
 from own_wifi import OwnWifi
 from performance import Performance
+from played import Played
 from qr_svg import qr_svg
 from song import Songs
 from studio_device import studio_root
@@ -554,10 +557,12 @@ class RigController:
     songs = None  # Songs, or DemoSongs in the demo.
     page = ""
     heard = 0.0  # When the position that was last sent arrived.
-    song_seq = library_rev = band_song = None  # What the phones have been told about songs.
+    song_seq = library_rev = band_song = song_key = None  # What the phones have been told about songs.
     versions = None  # Brings Third Hand up to date. The demo never does.
     camera = None    # The camera phone, once somebody has turned it on.
     levels = None    # How loud every track is, see live_picture.Levels
+    played = None    # What somebody plays right now, see played.Played
+    keyboards = None # The keyboards of this PC, where Windows shares them with Live, see midi_in.Keyboards
     script = None    # What the log knows about the script in Live
     guards = None, 0  # The script that held Automation Arm off, and how often the log knows of
     touched = -60.0  # When a phone last asked for something.
@@ -587,6 +592,7 @@ class RigController:
         self.send_slots_ok = {0: True, 1: True}
         self.last_track_sig = None
         self.levels = live_picture.Levels()
+        self.played = Played()
         self.raw_tracks = {}
         self.device_params = {}
         self.live_scenes = []
@@ -617,6 +623,9 @@ class RigController:
             self._demo_rig()
         else:
             threading.Thread(target=self._recv_loop, name="osc-recv", daemon=True).start()
+            if sys.platform == "win32":
+                self.keyboards = Keyboards(self.played, self.inputs, Winmm(), sys.getwindowsversion().build, obs.log)
+                threading.Thread(target=self.keyboards.run, name="midi-in", daemon=True).start()
         threading.Thread(target=self._heartbeat_loop, name="osc-hb", daemon=True).start()
         threading.Thread(target=self._broadcast_loop, name="broadcast", daemon=True).start()
         self.request_full_sync("startup")
@@ -962,8 +971,9 @@ class RigController:
         """The events about songs that are new, for a controller and for the band."""
         control = band = ""
         if self.songs.seq != self.song_seq:
-            self.song_seq = self.songs.seq
-            control = sse_event("song", self.songs.now())
+            self.song_seq, now = self.songs.seq, self.songs.now()
+            self.song_key = read_key((now["active"] or {}).get("key"))
+            control = sse_event("song", now)
             view = self.songs.now("band")
             # What happens to Next is no news for the band.
             if view["active"] != self.band_song:
@@ -981,6 +991,9 @@ class RigController:
             text = json.dumps(self.get_snapshot(), ensure_ascii=False)
             song, band_song = self._song_news() if self.songs else ("", "")
         new = json.loads(text)
+        key, up = self.song_key, new["transpose"]
+        # Transpose moves the sound. So the same song lies elsewhere under the fingers.
+        self.played.in_key(((key[0] - up) % 12, key[1]) if key and up is not None else None)
         old, self.sent = self.sent, new
         if old is None:
             return new
@@ -1047,6 +1060,10 @@ class RigController:
 
     def _receive(self, addr, args) -> None:
         obs.inc("osc_rx")
+        if addr == "/stagerig/keys":  # Somebody plays, and that can't wait for a lock.
+            if all(type(key) is int and 0 <= key < 16 * 128 for key in args):
+                self.played.hold("live", () if self.keyboards and self.keyboards.complete else {divmod(key, 128) for key in args})
+            return
         with self.lock:
             inside = self.performance.unpack(addr, args)
         for message in (*inside, (addr, args)):
@@ -1345,6 +1362,7 @@ class RigController:
             age = (now - self.last_rx_mono) if self.last_rx_mono > 0 else 999.0
             if self.connected and age > (60.0 if self._songs_busy() else 10.0):
                 self.connected = False
+                self.played.gone("live")
                 self.picture = None
                 self.performance.reset()
                 self.tell_songs("reset")
@@ -1390,6 +1408,35 @@ class RigController:
             self.send_osc("/stagerig/meters")
         if time.monotonic() - self.levels.heard > 2.5:  # Live answers at once. No meter stands still without it.
             self.levels.put({})
+
+    def inputs(self):
+        """The MIDI inputs that somebody plays, as Live calls them, or None without Live. "All Ins" counts where a track with it is armed,
+        and stands for the inputs that a track can hear, as soon as Live has named them."""
+        with self.lock:
+            if not self.connected:
+                return None
+            names = {track["input_type"] for track in self.raw_tracks.values() if track["has_midi_input"]
+                     and (track["arm"] or track["input_type"] != "All Ins")}
+            offered = (self.performance.script or {}).get("inputs")
+        if offered is None:
+            return names or {"All Ins"}
+        offered = set(offered) - {"All Ins", "Computer Keyboard", "No Input"}
+        return "All Ins" not in names and names & offered or offered
+
+    def look_at_keys(self):
+        """A phone begins to show what is played."""
+        if DEMO:  # demo
+            self.demo_live.play_keys()
+        elif self.keyboards:
+            self.keyboards.woken.set()
+
+    def hears_keys(self) -> str:
+        """Whether the phone can show what is played: "yes", "none" without a MIDI keyboard, "no" if only Live has the keyboard and
+        doesn't pass it on yet, or "" if nobody knows."""
+        ears = self.keyboards.hears if self.keyboards else "no"
+        if DEMO or ears == "yes" or "live" in self.played.sources:
+            return "yes"
+        return ears if "keys" in self.performance.can else ""
 
     def _log_script(self) -> None:
         """Which script runs in Live, and the errors that it survived."""
@@ -1837,6 +1884,7 @@ class RigController:
         if kind == "panic":
             with self.lock:
                 self.performance.panic()
+                self.played.clear()
                 self.send_osc("/live/song/stop_playing")
                 self.is_playing = False
                 for idx, t in self.raw_tracks.items():
@@ -3196,6 +3244,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/levels":
             self._stream(rig.levels.events(lambda: self._role() == "control", asked=rig.ask_levels))
+            return
+        if path == "/api/keys":
+            self._stream(rig.played.events(lambda: self._role() == "control", asked=rig.look_at_keys, hears=rig.hears_keys))
             return
         if path in ("/api/events", "/api/ws"):
             songs = urllib.parse.parse_qs(parsed.query).get("songs") == ["1"]

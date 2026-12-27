@@ -14,7 +14,9 @@ To install Third Hand, see the [README](../README.md).
 ## On stage
 
 - **Stage:** pads are grouped by the keyboard that plays them. Tap a sound to play it. A new sound is armed before the old one is disarmed. Everything else shares one line at the bottom: **Layer**, **Queue**, **Saved**, **Play**, **Record** and **Camera**. With Layer each tap adds a sound or turns it off. Hold Layer, and it counts only until you let go. Queue holds a sound until you tap Go, press Space or use a pedal on CC 66.
-- **Stage's own full screen:** the button beside the settings leaves only your sounds, their octaves, Transpose, Layer and Panic. **Exit** brings the rest back.
+- **What you play:** the line above your sounds shows the notes you press on a small keyboard, the name of the chord and the key. Let go, and the last chord stays there in grey. The key is the one your fingers are in. With a song open it is the key of the song, less the semitones of Transpose. Without one, Third Hand works it out from what you play. [Where the notes come from](#the-small-keyboard-on-stage)
+- **Stage's own full screen:** the button at the end of that line leaves only your sounds, their octaves, Transpose, Layer and Panic. **Exit** brings the rest back.
+- **Full screen** in the top bar is for the whole app, on every tab. As it opens, your browser says for a moment how to leave it. The two are apart: Stage's own ends with **Exit** and the app stays in full screen. On an iPhone, tap Share, then Add to Home Screen, and open Third Hand from there.
 - **Move or rename a sound:** hold it. Drag it to another place, or let go to rename it. The Mixer has the same order. Nothing moves in Live itself.
 - **Saved** opens your saved sounds. **Save these sounds** keeps the sounds that are on, with their levels, sends and rack macros. Tracks are matched by name, so reordering them in Live is fine. Hold a saved sound to move, rename or delete it.
 - **Mixer** shows the active backing track, instruments, audio tracks, groups, returns and Main. Scroll sideways for more channels. Each channel has its fader with Live's own dB values, a dB meter beside it, Solo and Mute. **Reverb** and **Delay** above it are the first two sends of your set, with the names they have there. Slide a finger up or down on one to turn it. **Pan / FX** opens pan, Arm, more sends, the instrument's own controls, **Reset channel** and **Delete track** inside that channel, and **Close** puts them away. Delete track asks first and rests while Live plays. While something is on Solo, the **Mixer** tab says so, and a tap on it takes you to that channel. A channel whose sound is on says **On**. Tap **Unlock** before changing the level of Main. It locks again after a minute without a touch. A fader moves only after your finger crosses its current position, so levels don't jump. What you change in Live shows on the phone at once.
@@ -37,6 +39,14 @@ To install Third Hand, see the [README](../README.md).
 - **Sections:** jump between the locators in your Live set, change their order and add chords or notes. Open them from the menu next to the search field on **Songs**, under **Sections of this Live set**. **Saved parts** keeps the sounds for each part of a song, so one tap brings the next part.
 - **Panic:** tap it twice, or hold it for a moment. It stops playback, disarms MIDI tracks and sends sustain off and all notes off to the MIDI output chosen for AbletonOSC.
 - **Taps and holds:** **Settings** has the whole list.
+
+### The small keyboard on Stage
+
+On Windows 11 with Microsoft's new MIDI service, the PC hears the keyboards that your tracks use, and Live goes on playing them. There is nothing to set up. Microsoft has brought this service to Windows 11 step by step since February 2026. If the buttons of another controller show up as notes, turn off its **Track** switch in Live's MIDI settings.
+
+Without it a keyboard belongs to one program at a time, and Third Hand never takes yours away from Live. Then the notes come from Live. In Live, open **Settings > Tempo & MIDI** and choose your keyboard as **Input** beside AbletonOSC, once. Your tracks play as before. One keyboard can be chosen there, so with two you see the notes of that one.
+
+Third Hand doesn't keep or send what you play. It only shows it on your phone.
 
 ### How transpose works
 

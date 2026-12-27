@@ -277,6 +277,14 @@
         "responses": {"200": {"$ref": "#/components/responses/stream"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
+    "/api/keys": {
+      "get": {
+        "summary": "The keys that somebody plays on the MIDI keyboard, with the chord and the key, as long as this stays open",
+        "description": "Events named keys, at once: on has the notes that are down, 0 for C to 11 for B. chord is the name, kind says whether that is a chord, a note or only notes, and held is false once all keys are up. key is the key of the song, or what was heard. hears says whether notes can arrive: yes, none without a MIDI keyboard, no as long as only Live has it, or nothing if nobody knows yet. A ping comes after three quiet seconds.",
+        "security": [{"player": []}],
+        "responses": {"200": {"$ref": "#/components/responses/stream"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
     "/api/ws": {
       "get": {
         "summary": "The same over a WebSocket",

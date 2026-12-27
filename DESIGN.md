@@ -12,6 +12,8 @@ zero decorative gradients, and zero all-caps micro-label spam.
 - **Daylight Aluminum (`light`)**: Canvas `#E6E4DE`, Surface `#F2F0EB`, Active `#FFFFFF`, Hairline `#C8C4BA`,
   Primary Ink `#141517` (16.2:1), Secondary Ink `#52514C` (7.0:1), Accent International Orange `#C23E0A` (5.0:1),
   Kill Red `#C62828` (5.6:1 w/ `#FFFFFF`).
+- **Small keyboard**: white keys are `#616875` on dark, because white would glare on a stage, and `#FFFFFF` on light. Black keys are the canvas or the
+  ink, and a pressed key is the accent. Each of the three is 3:1 at least against the other two.
 - **Meters**: quiet, loud and over are `#16A34A`, `#F5B700` and `#F04438` on dark, `#0F6B32`, `#B57200` and `#A31515` on light.
   They differ in brightness too, so nobody has to tell green from amber.
 
@@ -32,10 +34,11 @@ zero decorative gradients, and zero all-caps micro-label spam.
   finger would leave them behind.
 ## First use
 - What a player changes while playing is on the screen itself, at every size, and works where it is tapped: the key, full screen and Panic in the top row of every tab, each octave above its sounds, Layer, Queue, the saved sounds, Play, Record and the camera in one line below them, a fader, Reverb, Delay, Solo and Mute on every channel, Undo, Redo, Reset and Play below them, and the parts of a song above its chords, with Loop, Click, Balance, Play and Record below.
-- Stage belongs to the sounds. Everything else there is the top row, the tabs and one line. Stage's own full screen keeps only the sounds, their octaves, the key, Layer and Panic, and the page makes it by itself, so it is there on every phone. A tap on Exit or the phone's own way out ends it.
+- Stage belongs to the sounds. Everything else there is the top row, the tabs, one line above the sounds for what is played, and one below for the rest. The small keyboard has one octave that every octave lights, beside it the chord as large as the line allows, and the key. Its line is the only thing that may take room from the sounds, and Stage alone gives it back. Held sideways the rest is a column at the right that starts under the top row, so a notice or the song cues stand beside it and move no button. Each has a place that no chord changes. Only in a very large text the key stands below the chord. It hears the notes on a connection of its own, so nothing on the page holds them up, and it moves nothing. Who lets go still reads the last chord, quieter. Notes without a name stay notes, never a guess.
+- There are two full screens, and neither of them ends the other. The one in the top row is the browser's, for the whole app on every tab. Stage's own is made by the page, so no browser says anything about it and every phone has it. It keeps the sounds, their octaves, what is played, the key, Layer and Panic, and Exit ends it.
 - What opens, opens in place. Pan, Arm, more sends than two and the knobs of a sound open inside its channel, the saved sounds above the bottom line, and the menu of a chart below its chord, one line at a time. The button that was tapped stays under the finger, and the same button closes it. No button leads to another page for something that belongs here.
 - Calmer never means fewer controls. A control is not taken away or moved behind another button to tidy a page: it gets smaller, joins its group, or opens in place. `direct()` in `tests/ui_check.py` holds the list.
-- Where a browser has no full screen, its button in the Mixer and Songs says in one line what helps. From the Home Screen the page is full already, so there the button is gone.
+- Where a browser has no full screen, or the page is full already from the Home Screen, the button in the top row is gone. On an iPhone Settings say in one line what helps.
 - Only what is set once is behind a named button: Settings, Pan / FX of a channel, the menu beside the song field, and the menu of a chart with its five names, My view, Practice, Correct the chords, Recording and This song. The settings of a take open where Record is held, and from Settings and both menus too.
 - What is on never hides. A moved key or octave shows between its two buttons, Layer, Queue and Loop on their own buttons, a muted instrument, pitch or tempo beside the name of the song, a solo in its channel and on the Mixer tab, Auto Write on its switch and on the Mixer tab, and On at the channel of a sound that plays.
 - There is one mixer, the Mixer tab. Songs has one level, the song's own track, under Balance: a small box beside its button that lies over the bars, so nothing moves and the chord stays in sight. Open Mixer in it leads to that track in the Mixer.
@@ -55,6 +58,7 @@ zero decorative gradients, and zero all-caps micro-label spam.
 - Holding a part repeats it, holding a bar corrects its chord, and holding Record opens the settings of a take. Holding Solo, Mute or Layer counts only as long as the finger stays.
 - A thing is held after 0.45 seconds without moving. The click of the finger that leaves counts for nothing. Right click and the menu key do the same as holding.
 - Nothing is reached by a gesture alone: a button does it too, or the keyboard. The order that a player makes stays on the PC and changes nothing in Live.
+- Whatever follows a finger keeps that touch from the browser: faders, knobs, lines, the bars of a part. Else the browser believes that the page still coasts, and swallows the next tap when it comes quickly. A swipe across a line still moves the page.
 - A hint names a gesture once, at the place where it helps, and goes with the next touch. Settings list them all.
 ## Song pages
 - Three tabs: Stage, Mixer, Songs. What isn't needed for playing is in the menu beside the song field. `song.css` uses the tokens of the page that loads it and brings no colours of its own.

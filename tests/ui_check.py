@@ -2935,7 +2935,8 @@ SOUNDS = """() => Array.from(document.querySelectorAll('.pad')).reduce((sum, e) 
 
 
 def one_line(browser, base):
-    """The sounds have the room on Stage. Everything else shares one slim line of even buttons, and Play has the same place in the Mixer."""
+    """The sounds have the room on Stage, and the small keyboard one slim line of it. Everything else shares one slim line of even buttons, and Play has the
+    same place in the Mixer."""
     page = watch(browser.new_page(viewport={"width": 390, "height": 664}, has_touch=True))
     page.set_default_timeout(5000)
     page.goto(base + "/")
@@ -2945,8 +2946,9 @@ def one_line(browser, base):
     for width, height, share in ((390, 664, .64), (360, 600, .6), (390, 844, .72), (320, 568, .58), (800, 330, .62), (844, 390, .65), (740, 300, .5)):
         page.set_viewport_size({"width": width, "height": height})
         drawn(page)
-        has = page.evaluate(SOUNDS)
-        assert has >= share and page.locator(".saved").count() == 0, f"{width}x{height}: the sounds have {has:.0%} of the screen."
+        line = page.locator("#playLine").bounding_box()["height"]
+        has = page.evaluate(SOUNDS) + line / height
+        assert line <= 45 and has >= share and page.locator(".saved").count() == 0, f"{width}x{height}: a line of {line}, and {has:.0%} of the screen to play."
         places = []
         for tab, names in lines:
             page.click(tab)
@@ -2961,6 +2963,11 @@ def one_line(browser, base):
             cut = page.evaluate("""Array.from($('dock').querySelectorAll('button')).filter(b => b.offsetWidth && (b.scrollWidth > b.clientWidth + 1 ||
                 b.scrollHeight > b.clientHeight + 1)).map(b => b.id)""")
             assert not cut, f"{tab} {width}x{height}: {cut} is cut."
+            if width > height:  # A notice comes and goes beside the column, and no button moves under a finger.
+                page.evaluate("showNotice({recovered: 'Third Hand closed by itself. Everything is back.'})")
+                drawn(page)
+                assert page.is_visible("#rigNotice") and page.evaluate(CELLS) == cells, f"{tab} {width}x{height}: a notice moves the buttons."
+                page.evaluate("showNotice({})")
             places.append(next(c for c in cells if c[0] == "play"))
         assert places[0] == places[1], f"{width}x{height}: Play moves from Stage to the Mixer, {places}."
         page.click("#tabPerform")
@@ -3132,9 +3139,10 @@ def own_order(browser, base):
         return f'.pad:has-text("{name}")'
 
     def carry(name, to):
-        """Takes one to the place of another."""
-        a, b = page.locator(pad(name)).bounding_box(), page.locator(pad(to)).bounding_box()
-        hold(page, pad(name), b["x"] - a["x"], b["y"] - a["y"])
+        """Takes one to the place of another. Both are measured at once: a redraw between two questions leaves one without a place."""
+        right, down = page.evaluate("""names => { const [a, b] = names.map(name => Array.from(document.querySelectorAll('.pad')).find(p => p.textContent.includes(name)).getBoundingClientRect());
+            return [b.left - a.left, b.top - a.top]; }""", [name, to])
+        hold(page, pad(name), right, down)
 
     def both(*keyboards):
         for phone in (page, other):
@@ -3219,13 +3227,13 @@ def own_order(browser, base):
     dialog.wait_for()
     assert page.locator("#dialogTitle").inner_text() == "Rename keyboard"
     page.keyboard.press("Escape")
-    page.click("#fsBtn")
-    page.wait_for_selector(".shell.alone")
+    page.click("#aloneBtn")
+    page.wait_for_selector(".shell.alone:not(.turning)")
     hold(page, pad("Upright"))
     dialog.wait_for()
     page.click("#mReset")
-    page.click("#fsBtn")
-    page.wait_for_selector(".shell:not(.alone)")
+    page.click("#aloneBtn")
+    page.wait_for_selector(".shell:not(.alone):not(.turning)")
     # What the PC refuses is taken back.
     page.route("**/api/perform", lambda route: route.fulfill(status=400, json={"error": "No room on the disk."}))
     carry("Upright", "Finger Bass")
@@ -3249,16 +3257,20 @@ def stage_alone(browser, base):
     page.add_init_script(none + "navigator.standalone = true")  # From the Home Screen the page has the whole screen already, and Stage alone is still something else.
     page.goto(base + "/")
     page.wait_for_selector(".pad")
-    alone = ["#layerBtn", "#keyDown", "#keyValue", "#keyUp", "#fsBtn", "#panicBtn"]
-    page.get_by_role("button", name="Full screen", exact=True).tap()
-    page.wait_for_selector(".shell.alone")
-    for width, height, share in ((390, 664, .76), (360, 600, .74), (320, 568, .72), (390, 844, .8), (800, 330, .68), (740, 300, .65), (844, 390, .72), (1280, 800, .85)):
+    bar, way = ["#layerBtn", "#keyDown", "#keyValue", "#keyUp", "#panicBtn"], "#aloneBtn"
+    alone = bar + [way]
+    place = page.locator(way).bounding_box()
+    page.get_by_role("button", name="Stage full screen", exact=True).tap()
+    page.wait_for_selector(".shell.alone:not(.turning)")
+    now = page.locator(way).bounding_box()
+    assert (now["x"], now["width"]) == (place["x"], place["width"]) and now["y"] <= place["y"], f"The way out is somewhere else than the way in: {place}, {now}"
+    for width, height, share in ((390, 664, .69), (360, 600, .66), (320, 568, .64), (390, 844, .74), (800, 330, .68), (740, 300, .65), (844, 390, .72), (1280, 800, .79)):
         page.set_viewport_size({"width": width, "height": height})
         drawn(page)
         there = page.evaluate("Array.from(document.querySelectorAll('.shell button')).filter(b => b.offsetWidth && !b.closest('.buses')).map(b => '#' + b.id)")
         assert there == alone, f"{width}x{height}: {there}"
         assert not page.evaluate(AWAY, alone + ['.bus-bar button[aria-label^="Octave down"]', '.bus-bar button[aria-label^="Octave up"]']), f"{width}x{height}"
-        has, sizes = page.evaluate(SOUNDS), [page.locator(name).bounding_box() for name in alone]
+        has, sizes = page.evaluate(SOUNDS), [page.locator(name).bounding_box() for name in bar]
         assert has >= share, f"{width}x{height}: the sounds have {has:.0%} of the screen."
         assert max(b["width"] for b in sizes) - min(b["width"] for b in sizes) <= 1 and len({b["y"] for b in sizes}) == 1, f"{width}x{height}: uneven, {sizes}"
         assert not page.evaluate(OVERFLOW) and not page.evaluate(SMALL_PADS), f"{width}x{height}: {page.evaluate(OVERFLOW)}, {page.evaluate(SMALL_PADS)}"
@@ -3294,16 +3306,26 @@ def stage_alone(browser, base):
     page.tap("#drop")
     assert page.is_hidden("#dock")
     page.evaluate("app.queueMode = false; render()")
+    # A double tap goes in or out once, and its second half hits nothing of what has just come there.
+    for own in (False, True, False):
+        spot = page.locator(way).bounding_box()
+        for _ in range(2):
+            page.touchscreen.tap(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+        page.wait_for_selector(f".shell{'.alone' if own else ':not(.alone)'}:not(.turning)")
+        assert page.evaluate("[app.tab, app.alone, app.state.buses.map(b => b.octave).join()]") == ["perform", own, "0,0"]
+    page.click(way)
+    page.wait_for_selector(".shell.alone:not(.turning)")
     # Out again, and everything is where it was.
     page.get_by_role("button", name="Exit full screen", exact=True).tap()
-    page.wait_for_selector(".shell:not(.alone)")
-    assert not page.evaluate(AWAY, TOP + ["#tabPerform", "#tabMix", "#tabSong", "#layerBtn", "#play"])
+    page.wait_for_selector(".shell:not(.alone):not(.turning)")
+    assert not page.evaluate(AWAY, [b for b in TOP if b != "#fsBtn"] + ["#tabPerform", "#tabMix", "#tabSong", "#layerBtn", "#play", way])
     assert [c[0] for c in page.evaluate(CELLS)] == ["layerBtn", "queueBtn", "saveBtn", "play", "record", "camBtn"]
     page.tap("#tabMix")
-    assert page.is_hidden("#fsBtn"), "From the Home Screen the Mixer has the whole screen already."
+    assert page.is_hidden(way), "The Mixer offers Stage's full screen."
     # With a phone's largest text everything keeps its name and its place.
     page.tap("#tabPerform")
-    page.tap("#fsBtn")
+    page.tap(way)
+    page.wait_for_selector(".shell.alone:not(.turning)")
     page.evaluate(ENLARGE)
     for width, height in ((320, 568), (390, 664), (800, 330)):
         page.set_viewport_size({"width": width, "height": height})
@@ -3311,26 +3333,43 @@ def stage_alone(browser, base):
         cut = page.evaluate("Array.from(document.querySelectorAll('.rail button, .bus-bar button')).filter(b => b.offsetWidth && b.scrollWidth > b.clientWidth + 1).map(b => b.id)")
         assert not cut and not page.evaluate(OVERFLOW) and not page.evaluate(AWAY, alone), f"Large text at {width}x{height}: {cut}, {page.evaluate(OVERFLOW)}"
     context.close()
-    # Where the browser can give the whole screen, it does, and both end together.
+    # The whole app has the browser's full screen, on every tab, and Stage's own neither starts nor ends it. A browser shows a
+    # notice of its own each time a page asks for the screen, so Stage's own never asks.
     page = watch(browser.new_page(viewport={"width": 390, "height": 664}))
     page.set_default_timeout(5000)
+    page.add_init_script("""window.asked = 0; var ask = Element.prototype.requestFullscreen;
+        Element.prototype.requestFullscreen = function() { asked++; return ask.apply(this, arguments); }""")
     page.goto(base + "/")
     page.wait_for_selector(".pad")
+
+    def screens(whole, own, times):
+        page.wait_for_function("([whole, own]) => Boolean(document.fullscreenElement) === whole && Boolean(document.querySelector('.shell.alone')) === own", arg=[whole, own])
+        drawn(page)
+        assert page.evaluate("[asked, Boolean(document.fullscreenElement), app.alone]") == [times, whole, own]
+
+    page.click(way)
+    screens(False, True, 0)
+    page.click(way)
+    screens(False, False, 0)
     page.click("#fsBtn")
-    page.wait_for_function("document.fullscreenElement && document.querySelector('.shell.alone')")
-    # A phone that is locked leaves the browser's full screen by itself. The player comes back to where they were.
-    page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.exitFullscreen()")
-    page.wait_for_function("!document.fullscreenElement")
-    drawn(page)
-    assert page.locator(".shell.alone").count() == 1, "A locked phone lost the player's screen."
-    page.evaluate("delete document.hidden; document.documentElement.requestFullscreen()")
-    page.wait_for_function("document.fullscreenElement")
+    screens(True, False, 1)
+    page.click(way)
+    screens(True, True, 1)
+    page.click(way)
+    screens(True, False, 1)
+    for tab in ("#tabMix", "#tabSong", "#tabPerform"):
+        page.click(tab)
+        screens(True, False, 1)
+        assert page.get_attribute("#fsBtn", "aria-pressed") == "true", f"{tab}: the button doesn't say that the app has the screen."
+    page.click(way)
+    # The phone's own way out and a phone that was locked end only the browser's.
     page.evaluate("document.exitFullscreen()")
-    page.wait_for_selector(".shell:not(.alone)")
+    screens(False, True, 1)
+    page.click(way)
     page.click("#fsBtn")
-    page.wait_for_function("document.fullscreenElement && document.querySelector('.shell.alone')")
+    screens(True, False, 2)
     page.click("#fsBtn")
-    page.wait_for_function("!document.fullscreenElement && !document.querySelector('.shell.alone')")
+    screens(False, False, 2)
     panic(page)
     sounds_on(page)
     page.close()
@@ -3811,30 +3850,32 @@ def code_without_live(browser, base):
 
 
 def full_screen(browser, base):
-    """Full screen is one button. Where a page can't have it, one line says what helps, and from the Home Screen there is nothing to do."""
+    """Full screen of the whole app is one button. Where a page can't have it there is none, and nothing of the browser asks to install anything."""
     none = "delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen;"
     iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
     share = "For full screen, tap Share, then Add to Home Screen."
-    for agent, script, says in ((iphone, none, share), (None, none, "This browser has no full screen."), (iphone, none + "navigator.standalone = true", "")):
+    for agent, script, says in ((iphone, none, share), (None, none, ""), (iphone, none + "navigator.standalone = true", "")):
         context = browser.new_context(user_agent=agent, viewport={"width": 390, "height": 844}, has_touch=True)
         page = watch(context.new_page())
         page.set_default_timeout(5000)
         page.add_init_script(script)
         page.goto(base + "/")
         page.wait_for_selector(".pad")
-        button = page.get_by_role("button", name="Full screen")
-        page.click("#tabMix")  # Stage has one of its own.
-        assert button.is_visible() == bool(says), f"The button for full screen: {says or 'from the Home Screen'}"
-        if says:
-            button.click()
-            page.wait_for_function("words => $('toast').textContent === words", arg=says)
-            assert button.get_attribute("aria-pressed") == "false"
-        else:  # The others share its room, at every size and with large text.
-            for width, height in ((390, 844), (320, 568), (844, 390)):
+        for tab in ("#tabMix", "#tabPerform"):
+            page.click(tab)
+            assert not page.get_by_role("button", name="Full screen", exact=True).count(), f"{tab} has a button that can do nothing."
+            for width, height in ((390, 844), (320, 568), (844, 390)):  # The others share its room.
                 page.set_viewport_size({"width": width, "height": height})
                 drawn(page)
                 ends = page.evaluate("[$('panicBtn').getBoundingClientRect().right, document.querySelector('.rail').getBoundingClientRect().right]")
                 assert abs(ends[0] - ends[1]) <= 1, f"The top row ends at {ends} at {width}x{height}."
+        page.click("#cfgBtn")
+        assert (share in page.inner_text("#dialog")) == bool(says), "Settings: how an iPhone gets the whole screen."
+        page.keyboard.press("Escape")
+        # A browser that offers to install the page is told to be quiet, and the page says nothing about it either.
+        before = page.inner_text(".shell")
+        assert page.evaluate("() => { var e = new Event('beforeinstallprompt', {cancelable: true}); dispatchEvent(e); return e.defaultPrevented; }"), "The browser shows its own bar."
+        assert page.inner_text(".shell") == before, "A bar about installing covers the page."
         context.close()
 
 
@@ -4564,8 +4605,11 @@ def drag(page, name, by):
     low, high, now = (float(slider.get_attribute("aria-value" + end)) for end in ("min", "max", "now"))
     part, up = (now - low) / (high - low), box["height"] > box["width"]
     x, y = (box["x"] + box["width"] / 2, box["y"] + 12 + (1 - part) * (box["height"] - 24)) if up else (box["x"] + part * box["width"], box["y"] + box["height"] / 2)
-    for kind, at in (("touchStart", 0), ("touchMove", by / 2), ("touchMove", by)):
-        fingers.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x + (0 if up else at), "y": y + (at if up else 0)}]})
+    # As fast as a finger, one move for each frame. After a longer way within an instant Chromium thinks the page still coasts, and the next tap only stops that.
+    for step in range(13):
+        at = by * step / 12
+        fingers.send("Input.dispatchTouchEvent", {"type": "touchMove" if step else "touchStart", "touchPoints": [{"x": x + (0 if up else at), "y": y + (at if up else 0)}]})
+        page.wait_for_timeout(16)
     return lambda: fingers.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
@@ -4599,7 +4643,7 @@ def mixer_row(browser, base):
         button.click()
         page.wait_for_function("level => app.state.tracks[0].volume === level", arg=level)
         assert rig.raw_tracks[0]["volume"] == level
-    assert undo.is_disabled() and redo.is_enabled()
+    page.wait_for_function("$('undoLive').disabled && !$('redoLive').disabled")
     page.wait_for_function("level => document.querySelector('.v-fader').getAttribute('aria-valuenow') === level.toFixed(3)", arg=volume)
     # The first time that Auto Write goes on, a sentence says what it does.
     before = page.evaluate(SPOTS)
@@ -4772,6 +4816,7 @@ def faders_together(browser, base):
     page.wait_for_selector(".ch-pick[aria-pressed=true]", timeout=1500)
     assert page.evaluate(picked) == ["Suitcase"] and done.is_visible(), page.evaluate(picked)
     page.locator('.ch-pick[aria-label^="Dirty Clav"]').tap()
+    drawn(page)  # The browser makes a click out of a touch a moment later.
     assert page.evaluate(picked) == ["Suitcase", "Dirty Clav"] and page.inner_text("#toast") == "2 faders move together.", page.inner_text("#toast")
     look(page, "mixer-together")
     page.set_viewport_size({"width": 390, "height": 844})
@@ -4830,6 +4875,7 @@ def faders_together(browser, base):
     rig.perform({"type": "setParam", "track": 3, "param": "volume", "value": 0})
     page.wait_for_function("app.state.tracks[3].volume === 0")
     page.locator('.ch-pick[aria-label^="Warm Pad"]').tap()
+    drawn(page)
     assert done.get_attribute("aria-label") == "Done, 3 faders move together"
     drag(page, "Suitcase volume", -40)()
     rested()
@@ -4845,6 +4891,7 @@ def faders_together(browser, base):
     page.evaluate(f"({NEWS})(s => {{ s.mix_tracks = s.mix_tracks.filter(t => t.index !== 3); s.tracks = s.tracks.filter(t => t.index !== 3); }})")
     page.wait_for_function("$('apart').getAttribute('aria-label').includes('2 faders')")
     page.locator('.ch-pick[aria-label^="Dirty Clav"]').tap()
+    drawn(page)
     assert page.evaluate(picked) == ["Suitcase"] and page.inner_text("#toast") == "Tap other names too.", page.inner_text("#toast")
     drag(page, "Suitcase volume", 30)()
     rested()
@@ -5280,7 +5327,8 @@ def channel_buttons(browser, base):
     assert (lock.inner_text(), lock.get_attribute("aria-label"), page.evaluate(held)) == ("Unlock", "Unlock Main", True)
     lock.click()
     assert (lock.inner_text(), lock.get_attribute("aria-label"), page.evaluate(held)) == ("Lock", "Lock Main", False)
-    later = "s => { const real = Date.now; Date.now = () => real() + 1000 * s; updateLevels(); }"
+    # The PC has not been silent all that time, or the page would connect again and lose its Main.
+    later = "s => { const real = Date.now; Date.now = () => real() + 1000 * s; app.lastEventMs += 1000 * s; updateLevels(); }"
     page.evaluate(later, 45)
     page.wait_for_timeout(100)
     assert not page.evaluate(held), "Main closed under the hand of the player."
@@ -5695,7 +5743,7 @@ def layer_held(browser, base):
     assert page.evaluate(held) == "false", "The mouse has let go, and Layer is still held."
     page.wait_for_timeout(450)
     page.evaluate("setAlone(true)")
-    page.wait_for_selector(".rail #layerBtn")
+    page.wait_for_selector(".shell:not(.turning) > .rail #layerBtn")
     box = page.locator("#layerBtn").bounding_box()
     spots["layer"].update(x=box["x"] + box["width"] / 2, y=box["y"] + box["height"] / 2)
     touch("touchStart", "layer")
@@ -5806,6 +5854,72 @@ def faders(browser, base):
     assert page.get_attribute(volume, "aria-valuenow") == value, "A strip above a held fader changed its value."
     touch("touchEnd")
     page.close()
+
+
+def right_after(browser, base):
+    """A finger that still moves lets a fader, a knob, a line or the timeline go, and taps the next thing at once. Chromium believes then that something
+    still coasts, and such a tap would only stop that."""
+    rig = server.rig
+    before = {i: dict(t) for i, t in rig.raw_tracks.items()}
+    page = watch(browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True))
+    page.set_default_timeout(5000)
+    page.goto(base + "/")
+    page.evaluate("clicks = 0; addEventListener('click', () => clicks++, true)")
+    fingers = page.context.new_cdp_session(page)
+
+    def touch(kind, *at):
+        fingers.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": at[0], "y": at[1]}] if at else []})
+
+    def swallowed(x, y, right, up, then):
+        """Ten quick moves, and a tap on something else 40 ms later. Did it get lost?"""
+        clicks, box = page.evaluate("clicks"), page.locator(then).bounding_box()
+        touch("touchStart", x, y)
+        for step in range(1, 11):
+            page.wait_for_timeout(16)
+            touch("touchMove", x + right * step, y - up * step)
+        touch("touchEnd")
+        page.wait_for_timeout(40)
+        touch("touchStart", box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_timeout(40)
+        touch("touchEnd")
+        page.wait_for_timeout(700)
+        return page.evaluate("clicks") == clicks
+
+    page.click("#tabMix")
+    page.locator(".ch-open").first.click()
+    page.wait_for_function("document.querySelectorAll('.ch-list .h-bar').length > 2")
+    page.wait_for_timeout(400)  # It scrolls until the open channel is in sight.
+    lost = {}
+    for name, right, up in (("Suitcase volume", 0, 9), ("Suitcase send Reverb", 0, 5), ("Suitcase pan", 8, 0)):
+        slider = page.locator(f'[role=slider][aria-label="{name}"]')
+        for _ in range(4):
+            box, low, high, was = slider.bounding_box(), *(float(slider.get_attribute("aria-value" + end)) for end in ("min", "max", "now"))
+            part, x, y = (was - low) / (high - low), box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            way = 1 if part < .5 else -1
+            if name == "Suitcase volume":
+                y = box["y"] + 12 + (1 - part) * (box["height"] - 24)
+            elif right:
+                x = box["x"] + part * box["width"]
+            lost[name] = lost.get(name, 0) + swallowed(x, y, way * right, way * up, '[aria-label="Mute Suitcase"]')
+            assert float(slider.get_attribute("aria-valuenow")) != was, f"{name} did not move."
+    # A slider that is switched off leaves the finger to the page, and nothing breaks.
+    page.evaluate("document.querySelector('.v-fader').setAttribute('aria-disabled', 'true')")
+    box = page.locator(".v-fader").first.bounding_box()
+    swallowed(box["x"] + box["width"] / 2, box["y"] + 40, 0, -5, "#tabMix")
+    rig.songs.do({"do": "play", "item": "i_0", "go": "stop"})
+    page.click("#tabSong")
+    page.wait_for_selector(".map .bar")
+    hold(page, '#sectionStrip [data-value="1"]')
+    for way in (1, -1, 1, -1):
+        box, was = page.locator("#railWave").bounding_box(), chosen(page)
+        lost["timeline"] = lost.get("timeline", 0) + swallowed(box["x"] + box["width"] * (.5 - way * .15), box["y"] + box["height"] / 2, way * 8, 0, "#tabSong")
+        assert chosen(page) != was, "The timeline did not move."
+    assert not any(lost.values()), f"Taps that did nothing, of four each: {lost}"
+    page.close()
+    for i, values in before.items():
+        rig.raw_tracks[i].update(values)
+    rig.version += 1
+    rig._changed.set()
 
 
 def light(browser, base):
@@ -7087,6 +7201,212 @@ def pairing(page, base):
     assert "role=band" in page.locator("#code").get_attribute("src")
 
 
+# The small keyboard on Stage: its keys, what is lit, and the words beside it.
+KEYS = """() => { const all = Array.from(document.querySelectorAll('#playKeys [data-note]')), chord = $('playChord'), below = $('playLine').classList.contains('stacked');
+    const words = e => { const range = document.createRange(); range.selectNodeContents(e); return range.getBoundingClientRect(); }, name = words(chord.firstChild), key = words($('playKey').firstChild);
+    return {all: all.length, on: all.filter(k => k.classList.contains('on')).map(k => +k.dataset.note).sort((a, b) => a - b), chord: chord.textContent,
+        keySize: parseFloat(getComputedStyle($('playKey')).fontSize), left: $('playKeys').getBoundingClientRect().left - (document.querySelector('.bus-bar') || document.body).getBoundingClientRect().left - 12,
+        key: ($('playKey').offsetWidth ? $('playKey').innerText : '').trim().split(/\\s*\\n\\s*/).join(', '), size: parseFloat(getComputedStyle(chord).fontSize), held: !chord.classList.contains('past'),
+        below: below, slip: below ? key.left - name.left : 0, high: name.height, free: (below || !key.width ? $('aloneBtn').getBoundingClientRect() : key).left - name.right}; }"""
+# What is wrong on its line: something sticks out, lies on its neighbour or is cut.
+KEYS_LINE = """() => { const box = id => $(id).getBoundingClientRect(), bad = [], line = box('playLine'), row = ['playKeys', 'playChord', 'playKey', 'aloneBtn'].filter(id => box(id).width);
+    row.forEach((id, i) => { const r = box(id), e = $(id);
+        if (r.left < line.left - .5 || r.right > line.right + .5 || r.top < line.top - .5 || r.bottom > line.bottom + .5) bad.push(id + ' sticks out');
+        if (i && r.left < box(row[i - 1]).right - .5 && r.top < box(row[i - 1]).bottom - .5) bad.push(id + ' lies on ' + row[i - 1]);
+        if (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3) bad.push(id + ' is cut: ' + e.textContent); });
+    return bad; }"""
+
+
+def stage_keys(browser, base):
+    """A very small keyboard on Stage shows which keys are pressed, the chord and the key, at once and at every size."""
+    rig = server.rig
+    was = rig.song_key, rig.is_playing, rig.played
+    played = None
+    rig.is_playing = False  # The demo would play along.
+    page = watch(browser.new_page(viewport={"width": 390, "height": 664}, device_scale_factor=3))  # As sharp as a phone: its text is a hair wider.
+    page.set_default_timeout(5000)
+    page.add_init_script("""var Real = EventSource; window.lines = []; window.listens = () => lines.filter(l => /keys/.test(l.url) && l.readyState < 2).length;
+        window.EventSource = function(url) { var line = new Real(url); lines.push(line); return line; }""")
+
+    def nobody():
+        """Nobody has played yet, so there is no last chord, and no key that comes from the notes before."""
+        nonlocal played
+        played = rig.played = type(rig.played)()
+
+    def press(*notes):
+        played.hold("check", {(0, note) for note in notes})
+
+    def shows(chord):
+        page.wait_for_function("chord => $('playChord').textContent === chord", arg=chord)
+        return page.evaluate(KEYS)
+
+    def key(name):
+        rig.song_key = name
+        rig._broadcast_now()
+    try:
+        nobody()
+        page.goto(base + "/")
+        page.wait_for_selector(".pad")
+        key(None)
+        # As long as nobody plays, it says what it is for.
+        now = shows("Play a chord")
+        assert (now["all"], now["on"], now["key"]) == (12, [], ""), now
+        # The keys light at once, the chord has its name a moment later, and both stay with a redraw.
+        page.evaluate("""() => { window.lit = []; new MutationObserver(() => lit.push(Date.now())).observe($('playKeys'), {subtree: true, attributes: true}); }""")
+        late = []
+        for _ in range(5):
+            page.evaluate("lit.length = 0")
+            began = time.time() * 1000
+            press(60, 63, 67, 70)
+            page.wait_for_function("document.querySelectorAll('#playKeys .on').length === 4 && lit.length")
+            late.append(page.evaluate("lit[0]") - began)
+            now = shows("Cm7")
+            press()
+            page.wait_for_function("!document.querySelector('#playKeys .on')")
+        assert min(late) < 60, f"The keys light {late} ms after the finger."
+        assert (now["on"], now["held"]) == ([0, 3, 7, 10], True), now
+        assert shows("Cm7")["held"] is False, "Whoever lets go still reads the last chord, but quieter."
+        press(48, 64)
+        page.wait_for_function("document.querySelectorAll('#playKeys .on').length === 2")
+        page.evaluate("render()")
+        assert page.evaluate(KEYS)["on"] == [0, 4]
+        # In the key of the song, a chord is spelled as a player reads it there.
+        key((3, "major"))
+        page.wait_for_function("$('playKey').innerText.indexOf('E♭ major') === 0")
+        now = page.evaluate(KEYS)
+        assert now["key"] == "E♭ major, Key" and now["keySize"] >= 18 and abs(now["left"]) <= 1, now  # In line with the names of the keyboards below.
+        press(55, 58, 62, 63)
+        assert shows("E♭maj7/G")["on"] == [2, 3, 7, 10]
+        # It fits on every screen, also in Stage's own full screen, and takes nothing away from the sounds.
+        long = (((4, "major"), (49, 54, 57, 64), "F♯m7/C♯"), ((1, "minor"), (44, 52, 56, 61), "C♯m/G♯"), ((6, "major"), (46, 49, 53, 54), "G♭maj7/B♭"),
+                ((3, "minor"), (48, 49, 50, 51, 52), "C D♭ D E♭ E"), ((1, "major"), (48, 54, 58, 65), "G♭maj7♯11/C"), ((8, "major"), (48, 51, 53, 56, 58), "A♭6/9/C"))
+        def fits(width, height, chords, most, least):
+            """The last chord stays in sight while the line gets another width. No chord and no key makes it higher: the sounds lie below."""
+            page.set_viewport_size({"width": width, "height": height})
+            for own in (False, True):
+                page.evaluate("own => setAlone(own)", own)
+                drawn(page)
+                assert not page.evaluate(KEYS_LINE), f"{width}x{height}, {own}, after a change of its width: {page.evaluate(KEYS_LINE)}"
+                heights, below = set(), set()
+                for name, notes, chord in chords:
+                    key(name)
+                    press(*notes)
+                    now = shows(chord)
+                    page.wait_for_function("tonic => $('playKey').innerText.indexOf(tonic) === 0", arg={0: "C ", 4: "E ", 1: "C♯" if name[1] == "minor" else "D♭", 6: "G♭", 3: "E♭", 8: "A♭"}[name[0]])
+                    drawn(page)
+                    assert not page.evaluate(KEYS_LINE), f"{width}x{height}, {own}: {page.evaluate(KEYS_LINE)}"
+                    now = page.evaluate(KEYS)
+                    assert now["size"] >= least, f"{width}x{height}: {chord} has {now['size']} px."
+                    assert abs(now["slip"]) < 1 and now["free"] >= 4, f"{width}x{height}, {own}, {chord}: {now}"
+                    below.add(now["below"])
+                    heights.add(page.locator("#playLine").bounding_box()["height"])
+                assert len(heights) == 1 and max(heights) <= most, f"{width}x{height}, {own}: {heights}"
+                # The key keeps its place. It is beside the chord, unless the text is very large or a small phone has everything in one row.
+                assert len(below) == 1 and (least > 14 or below == {own and width == 568}), f"{width}x{height}, {own}: {below}"
+            page.evaluate("setAlone(false)")
+        short = ((0, "major"), (48, 52, 55), "C")
+        for width, height in ((320, 568), (568, 320), (360, 600), (390, 664), (844, 390), (740, 300), (1280, 800)):
+            fits(width, height, (short, *(long if width in (320, 568, 360, 740) else long[:1])), 49, 14)
+        page.set_viewport_size({"width": 390, "height": 664})
+        press(60, 64, 67)
+        assert shows("C")["size"] >= 22, "The chord can't be read from a keyboard away."
+        # A note alone, or notes that are no chord, look different from a chord with the same letter.
+        bold = page.evaluate("getComputedStyle($('playChord')).fontWeight")
+        press(60)
+        page.wait_for_function("bold => getComputedStyle($('playChord')).fontWeight < bold && $('playChord').textContent === 'C'", arg=bold)
+        # It listens only while Stage is in sight, and is up to date when it comes back.
+        assert page.evaluate("listens()") == 1
+        page.click("#tabMix")
+        assert page.is_hidden("#playLine") and page.evaluate("listens()") == 0
+        press(65, 69, 72)
+        page.click("#tabPerform")
+        assert shows("F")["on"] == [0, 5, 9] and page.evaluate("listens()") == 1
+        # With the largest text of a phone nothing is cut.
+        page.evaluate(ENLARGE)
+        for width, height in ((320, 568), (390, 664), (800, 330)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.evaluate("render()")
+            drawn(page)
+            assert not page.evaluate(KEYS_LINE), f"Large text at {width}x{height}: {page.evaluate(KEYS_LINE)}"
+            fits(width, height, (short, ((3, "major"), (55, 58, 62, 63), "E♭maj7/G"), *long), 130, 28)
+        page.set_viewport_size({"width": 390, "height": 664})
+        # Where no note can arrive it says what is missing, and nothing where the PC doesn't know yet.
+        # The key of the song is right all the same.
+        for ears, words in (("none", "No MIDI keyboard found"), ("", ""), ("no", "No notes? Choose AbletonOSC's Input in Live")):
+            with patch.object(rig, "hears_keys", lambda ears=ears: ears):
+                nobody()
+                key((3, "major"))
+                page.reload()
+                page.wait_for_selector(".pad")
+                for width, height in ((390, 664), (320, 568), (740, 300)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    shows(words)
+                    assert not page.evaluate(KEYS_LINE), f"{width}x{height}, {ears}: {page.evaluate(KEYS_LINE)}"
+                    assert page.locator("#playLine").bounding_box()["height"] <= 49, f"{width}x{height}, {ears}: {page.locator('#playLine').bounding_box()}"
+                    now = page.evaluate(KEYS)
+                    assert ears == "no" or now["key"] == "E♭ major, Key", ears
+                    assert now["free"] >= 4 or not words, f"{width}x{height}, {ears}: {now}"
+                if ears == "none":  # As long as no key is known, the words have its room.
+                    page.set_viewport_size({"width": 320, "height": 568})
+                    key(None)
+                    page.wait_for_function("!$('playKey').offsetWidth")
+                    assert page.evaluate(KEYS)["high"] < 30, page.evaluate(KEYS)
+                    key((3, "major"))
+                    page.wait_for_function("$('playKey').offsetWidth")
+                page.evaluate(ENLARGE)
+                for width, height in ((320, 568), (390, 664)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    drawn(page)
+                    assert not page.evaluate(KEYS_LINE), f"Large text at {width}x{height}, {ears}: {page.evaluate(KEYS_LINE)}"
+        # A line that has died shows no key that is down for ever.
+        def dies(stays, **_):
+            yield "event: keys\ndata: " + json.dumps(dict(played.look(), on=[0], chord="C", hears="yes")) + "\n\n"
+            time.sleep(9)
+        with patch.object(played, "events", dies):
+            page.reload()
+            page.wait_for_selector("#playKeys .on")
+            page.wait_for_function("!document.querySelector('#playKeys .on')", timeout=9000)
+    finally:
+        rig.song_key, rig.is_playing, rig.played = was
+        page.close()
+
+
+def forget_asks(browser, base):
+    """One button in the window on the PC ends the pairing of all phones, so it asks in its own place. No box of the browser stops the window."""
+    page = watch(browser.new_page(viewport={"width": 960, "height": 690}))
+    page.set_default_timeout(6000)
+    boxes, sent = [], []
+    page.on("dialog", lambda d: (boxes.append(d.message), d.dismiss()))
+    page.route("**/api/health", lambda route: route.fulfill(json=dict(route.fetch().json(), demo=False)))
+
+    def keep(route):  # The PC of this check loses nothing.
+        sent.append(route.request.url.rsplit("/", 1)[-1])
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/local/*", keep)
+    page.goto(base + "/connect")
+    page.get_by_text("Other ways to connect, and repairs").click()
+    forget = page.locator("#forget")
+    forget.wait_for()
+    words = forget.inner_text()
+    forget.dblclick()
+    assert not boxes and not sent, f"A box of the browser, or a double click that answers: {boxes}, {sent}"
+    assert forget.inner_text() == "Disconnect all phones?"
+    page.wait_for_function("words => $('forget').textContent === words", arg=words)  # No answer is a no.
+    assert not sent
+    forget.click()
+    page.wait_for_timeout(450)  # An answer counts from 0.4 s on.
+    forget.click()
+    until(lambda: sent == ["forget"])
+    assert forget.inner_text() == words
+    # Repair keeps a copy of what was there, so it asks nothing.
+    page.click("#repair")
+    until(lambda: sent == ["forget", "install-osc"])
+    assert not boxes, boxes
+    page.unroute_all(behavior="wait")  # The window asks for news all the time, and an answer may still be on its way.
+    page.close()
+
+
 def band_after_update(browser, base):
     """A band page that stays open loads the new version by itself, like the player's page."""
     band = watch(browser.new_page(viewport={"width": 768, "height": 1024}))
@@ -7720,6 +8040,8 @@ def main():
         one_error(page, base)
         dead_link(browser, port, server.http_srv.pairing)
         pairing(page, base)
+        forget_asks(browser, base)
+        stage_keys(browser, base)
         new_version(page, base)
         with_live(page, base)
         own_wifi(page, base)
@@ -7788,6 +8110,7 @@ def main():
         song_list(browser, base)
         song_page(browser, base)
         bar_twice(browser, base)
+        right_after(browser, base)
         setlists(browser, base)
         answers(browser, base)
         deleted(browser, base)

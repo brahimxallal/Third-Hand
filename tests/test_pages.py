@@ -306,17 +306,19 @@ class StreamTests(PageCase):
         self.assertEqual([next(quiet).split()[1] for _ in range(3)], ["levels", "ping", "ping"])
 
     def test_an_unpaired_phone_loses_its_stream(self):
-        streams = [self.stream("/api/events?songs=1"), self.stream("/api/band/events", "band"), self.stream("/api/levels")]
+        streams = [self.stream("/api/events?songs=1"), self.stream("/api/band/events", "band"), self.stream("/api/levels"), self.stream("/api/keys")]
         with patch.object(server, "DEMO", True):
             self.http.rotate_pairing()
         self.songs.active = None
         self.songs.tell()
         self.play(3.0)
         self.rig.levels.put({0: [-1.0, -1.0]})
+        self.rig.played.hold("somebody", {(0, 61)})
         for response in streams:
             rest = response.read()  # Ends, and holds nothing that happened after.
             self.assertNotIn(b'"active":null', rest)
             self.assertNotIn(b"-1.0", rest)
+            self.assertNotIn(b'"on": [1]', rest)
             self.assertNotIn(b"clock", rest)
 
 

@@ -135,6 +135,8 @@ class RefusalTests(Case):
                 ("GET", "/api/events", None, "stranger", 401, "not_paired"),
                 ("GET", "/api/levels", None, "stranger", 401, "not_paired"),
                 ("GET", "/api/levels", None, "band", 403, "forbidden"),
+                ("GET", "/api/keys", None, "stranger", 401, "not_paired"),
+                ("GET", "/api/keys", None, "band", 403, "forbidden"),
                 ("GET", "/api/band", None, "stranger", 401, "not_paired"),
                 ("GET", "/api/state", None, "band", 403, "forbidden"),
                 ("POST", "/api/perform", {"type": "panic"}, "stranger", 401, "not_paired"),

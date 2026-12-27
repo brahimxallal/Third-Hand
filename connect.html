@@ -533,15 +533,18 @@ $('copy').onclick = function() {
 $('allow').onclick = $('camAllow').onclick = function() { letIn(); refresh(); };
 $('rescan').onclick = function() { action('detect'); };
 $('fix').onclick = function() { if (changed) $('repair').click(); else action('detect'); };
-$('repair').onclick = function() {
-  if (confirm('Back up the AbletonOSC folder and install the one that comes with Third Hand? Close Live and open it again afterwards.')) action('install-osc');
-};
+$('repair').onclick = function() { action('install-osc'); };  // It keeps a copy of what was there.
 $('openLive').onclick=function(){action('open-live');};
-$('forget').onclick=function(){
-  if (confirm('Disconnect all phones and create new pairing codes?')) {
-    $('code').removeAttribute('src');
-    action('forget');
-  }
+// All phones have to scan again, so the button asks first, in its own place. A box of the browser would stop the window.
+var forgetAsked = 0;
+$('forget').onclick = function() {
+  var button = this, now = Date.now(), sure = now - forgetAsked < 4000;
+  if (now - forgetAsked < 400) return;  // The second click of a double click is no answer.
+  forgetAsked = sure ? 0 : now;
+  button.textContent = sure ? 'Forget paired devices' : 'Disconnect all phones?';
+  if (!sure) return setTimeout(function() { if (forgetAsked === now) { forgetAsked = 0; button.textContent = 'Forget paired devices'; } }, 4000);
+  $('code').removeAttribute('src');
+  action('forget');
 };
 $('versionsTurn').onclick = function() { action(looks ? 'versions-off' : 'versions-on'); };
 $('newNow').onclick = function() { action('versions-now'); };

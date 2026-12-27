@@ -31,6 +31,9 @@
     --over: #F04438;
     --layer: #FF6B2C;
     --layer-ink: #111214;
+    --key: #616875;  /* The small keyboard: a white key, a black one, and the line between two. White that is white would glare on a dark stage. */
+    --key-black: #111214;
+    --key-line: #181A1D;
     --focus: #F5B700;
   }
 
@@ -53,6 +56,9 @@
     --over: #A31515;
     --layer: #C23E0A;
     --layer-ink: #FFFFFF;
+    --key: #FFFFFF;
+    --key-black: #141517;
+    --key-line: #9C978C;
     --focus: #C23E0A;
   }
 
@@ -489,7 +495,7 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
   }
-.install-bar{display:none;align-items:center;justify-content:space-between;gap:12px;padding:4px 16px;background:var(--accent);color:var(--accent-ink);font-size:13px;font-weight:700;flex-shrink:0}.install-bar button{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--accent-ink);background:transparent;color:var(--accent-ink);font-weight:700;cursor:pointer}
+.notice-bar{display:none;align-items:center;justify-content:space-between;gap:12px;padding:4px 16px;background:var(--accent);color:var(--accent-ink);font-size:13px;font-weight:700;flex-shrink:0}.notice-bar button{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--accent-ink);background:transparent;color:var(--accent-ink);font-weight:700;cursor:pointer}
   [hidden] { display:none !important }
   html { color-scheme:dark }
   html[data-theme=light] { color-scheme:light }
@@ -743,13 +749,47 @@
   .slim .dock > #nowSong small { font-size:12px; color:var(--ink-2) }
   .slim .dock > #nowSong b { font-size:15px; line-height:1.25 }
   .slim .dock > button[aria-expanded=true] { background:var(--surface-active) }
-  /* Stage alone: what a player needs while playing, and nothing else. One row of six even cells, and the sounds have the rest. */
-  #fsBtn .leave { display:none }
-  .alone > .rail { display:grid; grid-template-columns:repeat(6,minmax(min-content,1fr)) }
-  .alone > .rail > .tempo-btn,.alone > .rail > .tab,.alone > .rail > .rail-spacer,.alone > .rail > #cfgBtn,.alone #fsBtn .enter,.alone > .install-bar:not([role=alert]) { display:none }
+  /* Stage's own line, right under the tabs. At its end is the way into Stage alone, and the way out again. */
+  .play-line { flex:0 0 auto; display:flex; align-items:stretch; min-height:45px; background:var(--surface); border-bottom:1px solid var(--hairline) }
+  .play-line > button { flex:0 0 auto; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; min-width:52px; margin-left:auto; padding:0 4px; border:0; border-left:1px solid var(--hairline); background:transparent; color:var(--ink-1); font:600 11px/1.1 var(--font-ui); cursor:pointer }
+  .play-line > button:active { background:var(--surface-press) }
+  .play-line button svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .play-line svg .full { fill:currentColor; stroke:none }
+  .shell:not(.alone) #aloneBtn .leave,.alone #aloneBtn .enter { display:none }
+  /* What somebody plays: one octave that every octave lights, the chord as big as the line allows, and the key. Two unseen names give the
+     chord and the key a place that no other name changes, so nothing moves with the music. In a large text the key stands below. */
+  .play-keys { --k:16px; --black:11px; flex:0 0 auto; display:flex; position:relative; margin:6px 0 6px 12px; border:1px solid var(--key-line); border-right:0 }
+  .play-keys i { width:var(--k); border-right:1px solid var(--key-line); background:var(--key) }
+  .play-keys b { position:absolute; top:0; width:var(--black); height:60%; margin-left:-6px; border:1px solid var(--key-line); border-top:0; background:var(--key-black) }
+  .play-keys b:nth-of-type(1) { left:calc(var(--k) - 1px) } .play-keys b:nth-of-type(2) { left:calc(2 * var(--k) + 1px) }
+  .play-keys b:nth-of-type(3) { left:calc(4 * var(--k) - 1px) } .play-keys b:nth-of-type(4) { left:calc(5 * var(--k)) } .play-keys b:nth-of-type(5) { left:calc(6 * var(--k) + 1px) }
+  .play-keys .on { background:var(--accent) }
+  .play-name { flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap }
+  .play-chord { flex:1 0 auto; position:relative; overflow:hidden; white-space:nowrap; font-size:24px; font-weight:700; line-height:1.1 }
+  .play-chord::before,.play-key::after { display:block; overflow:hidden; visibility:hidden }
+  .play-chord::before { content:'G♭maj7♯11'; padding-left:12px; font-size:14px; line-height:2.2 }
+  .play-key::after { content:'G♭ major'; height:0 }
+  .play-chord span { position:absolute; left:12px; right:0; top:50%; transform:translateY(-50%) }
+  .play-chord.less { font-size:20px } .play-chord.least { font-size:17px } .play-chord.two { white-space:normal } .play-chord.tiny { font-size:14px }
+  .play-chord:not(.two) wbr { display:none }
+  .play-chord.notes { font-weight:500 }
+  .play-chord.past { color:var(--ink-2) }
+  .play-chord.hint { align-self:center; font-size:13px; font-weight:500; line-height:1.2; white-space:normal; color:var(--ink-2) }
+  .play-chord.hint::before { height:0 }
+  .play-chord.hint span { display:block; position:static; transform:none; box-sizing:border-box; width:0; min-width:100%; padding:0 6px 0 12px; overflow-wrap:break-word }
+  .play-key { flex:0 0 auto; align-self:center; padding:0 6px; text-align:center; white-space:nowrap; font-size:18px; font-weight:700; line-height:1.1 }
+  .play-key small { display:block; font-size:11px; font-weight:500; color:var(--ink-2) }
+  .play-key.unknown { visibility:hidden } .unheard .play-key { display:none }
+  /* Below the chord it takes no more room than beside it, or it would never come back up. */
+  .stacked .play-key { margin-right:-6px; padding-left:12px; text-align:left } .stacked .play-key small { display:none }
+  .stacked .play-chord span { right:4px }
+  .narrow .play-keys { --k:14px; --black:10px } .narrow .play-keys b { margin-left:-5px } .narrow .play-key { font-size:15px } .narrow .play-chord.hint { font-size:12px }
+  /* Stage alone: what a player needs while playing, and nothing else. One row of five even cells, and the sounds have the rest. */
+  .alone > .rail { display:grid; grid-template-columns:repeat(5,minmax(min-content,1fr)) }
+  .alone > .rail > .tempo-btn,.alone > .rail > .tab,.alone > .rail > .rail-spacer,.alone > .rail > #fsBtn,.alone > .rail > #cfgBtn { display:none }
   .alone > .rail > #keyStep { grid-column:span 3; display:grid; grid-template-columns:repeat(3,minmax(min-content,1fr)) }
-  .alone #fsBtn .leave { display:block }
-  .alone > .rail > #layerBtn,.alone > .rail > #fsBtn { flex-direction:column; justify-content:center; gap:3px; padding:4px 1px; background:transparent; color:var(--ink-1); font-size:11px; font-weight:600; line-height:1.1 }
+  .turning button:not(#panicBtn) { pointer-events:none }
+  .alone > .rail > #layerBtn { flex-direction:column; justify-content:center; gap:3px; padding:4px 1px; background:transparent; color:var(--ink-1); font-size:11px; font-weight:600; line-height:1.1 }
   .alone > .rail > #layerBtn { border:0; border-right:1px solid var(--hairline) }
   .alone > .rail > #layerBtn[aria-pressed=true] { background:var(--layer); color:var(--layer-ink) }
   .alone > .rail svg { display:block; width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
@@ -827,15 +867,19 @@
     .ch-strip .ch-db { font-size:11px; text-align:center; white-space:nowrap }
     .h-bar-top .num { white-space:nowrap }
     .channels.long .ch-name { display:block; white-space:nowrap; height:auto }
-    /* The line of Stage and the Mixer is a column at the right, so the sounds and the faders keep their height. */
+    /* The line of Stage and the Mixer is a column at the right, so the sounds and the faders keep their height. It starts right under the top, and no news moves it. */
     .shell.slim { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:repeat(4,auto) minmax(0,1fr) repeat(5,auto) }
     .slim > * { grid-column:1 / -1 }
-    .slim > .rail { grid-row:1 } .slim > #installBar { grid-row:2 } .slim > #rigNotice { grid-row:3 } .slim > #cueStrip { grid-row:4 }
-    .slim > .workspace { grid-row:5; grid-column:1 }
-    .slim > .dock { grid-row:5; grid-column:2; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
+    .slim > .rail { grid-row:1 } .slim > #playLine { grid-row:2 } .slim > #rigNotice { grid-row:3 } .slim > #cueStrip { grid-row:4 }
+    .slim > .workspace { grid-row:5 } .slim > #playLine,.slim > #rigNotice,.slim > #cueStrip,.slim > .workspace { grid-column:1 }
+    .slim > .dock { grid-row:2 / 6; grid-column:2; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
     .slim .dock > button:not([hidden]) { width:6.4em; min-width:76px; min-height:44px; padding:2px 1px; gap:2px }
     .slim .dock > #nowSong > * { padding:0 6px }
     .slim .dock > #nowSong b { font-size:13px; white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+    /* Stage alone has its line and its bar in one row, with Panic in the corner where it always is. */
+    .shell.slim.alone { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto }
+    .alone > #playLine { grid-row:1; grid-column:1; border-right:1px solid var(--hairline) } .alone > .rail { grid-column:2 / -1 } .alone > .dock { grid-column:3 }
+    .alone > #rigNotice,.alone > #cueStrip,.alone > .workspace { grid-column:1 / 3 }
     .slim > #coverLine { grid-row:6 } .slim > #planLine { grid-row:7 } .slim > #recPanel { grid-row:8 } .slim > #nextLine { grid-row:9 } .slim > #takeBar { grid-row:10 }
   }
   @media(max-height:480px) {
@@ -878,8 +922,7 @@
     <div class="rail-spacer" aria-hidden="true"></div>
     <div id="keyStep" aria-label="Transpose all keyboards"></div>
     <button id="fsBtn" class="rail-btn" type="button" aria-label="Full screen" aria-pressed="false">
-      <svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-      <svg class="leave" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span class="leave">Exit</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
     </button>
     <button id="cfgBtn" class="rail-btn" type="button" aria-label="Settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -890,8 +933,21 @@
     </button>
   </header>
 
-  <div id="installBar" class="install-bar"><span>Install Third Hand full-screen on this phone</span><span style="display:flex;gap:8px;"><button type="button" id="doInstallBtn">Install</button><button type="button" id="skipInstallBtn">Later</button></span></div>
-  <div id="rigNotice" class="install-bar" role="alert"><span id="noticeText"></span><button type="button" id="noticeOk">OK</button></div>
+  <div id="playLine" class="play-line" role="group" aria-label="What you play" hidden>
+    <div id="playKeys" class="play-keys" aria-hidden="true">
+      <i data-note="0"></i><i data-note="2"></i><i data-note="4"></i><i data-note="5"></i><i data-note="7"></i><i data-note="9"></i><i data-note="11"></i>
+      <b data-note="1"></b><b data-note="3"></b><b data-note="6"></b><b data-note="8"></b><b data-note="10"></b>
+    </div>
+    <div class="play-name">
+      <div id="playChord" class="play-chord"><span></span></div>
+      <div id="playKey" class="play-key unknown"><span></span><small>Key</small></div>
+    </div>
+    <button id="aloneBtn" type="button" aria-label="Stage full screen">
+      <svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path class="full" d="M7.5 7.5h4v4h-4zM12.5 7.5h4v4h-4zM7.5 12.5h4v4h-4zM12.5 12.5h4v4h-4z"/></svg>
+      <svg class="leave" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5H3M16 3v5h5M21 16h-5v5M3 16h5v5"/></svg><span class="leave">Exit</span>
+    </button>
+  </div>
+  <div id="rigNotice" class="notice-bar" role="alert"><span id="noticeText"></span><button type="button" id="noticeOk">OK</button></div>
   <button id="cueStrip" class="cue-strip" hidden><span></span><span></span></button>
   <main id="workspace" class="workspace"></main>
   <section id="cover" class="cover" aria-label="Video of your take" hidden>
@@ -1992,6 +2048,71 @@ var Meters = (function() {
   };
 })();
 
+// What somebody plays, on Stage: the keys that are down, the chord and the key. It comes on a line of its own, so nothing on the page
+// can hold it up, and it is drawn without drawing the page.
+var PlayedKeys = (function() {
+  var line = null, quiet = 0, now = {on:[], chord:'', hears:''}, said = '', SIZES = ['less', 'least', 'two', 'tiny'];
+  var HINTS = {yes:'Play a chord', none:'No MIDI keyboard found', no:"No notes? Choose AbletonOSC's Input in Live"};
+  function show() {
+    Array.prototype.forEach.call($('playKeys').children, function(key) { key.classList.toggle('on', now.on.indexOf(+key.dataset.note) >= 0); });
+    var line = $('playLine'), chord = $('playChord'), name = chord.firstChild, key = $('playKey');
+    var text = now.chord ? Song.pretty(now.chord) : HINTS[now.hears] || '', stroke = now.chord ? text.lastIndexOf('/') : 0;
+    chord.classList.toggle('hint', !now.chord);
+    chord.classList.toggle('past', !now.held);
+    chord.classList.toggle('notes', now.kind !== 'chord');
+    key.classList.toggle('unknown', !now.key);
+    if (now.key) key.firstChild.textContent = Song.pretty(now.key.replace('m', '')) + (/m$/.test(now.key) ? ' minor' : ' major');
+    line.classList.toggle('unheard', !now.chord && (now.hears === 'no' || !now.key));
+    line.classList.toggle('narrow', line.clientWidth < 350);
+    line.classList.toggle('stacked', key.offsetTop > chord.offsetTop + chord.offsetHeight - 2);
+    var look = [text, now.kind, chord.clientWidth, chord.clientHeight].join();
+    if (look === said) return;
+    said = look;
+    name.textContent = text;
+    // Before its stroke a long name may go on in a second line.
+    if (stroke > 0) {
+      name.textContent = text.slice(0, stroke);
+      name.appendChild(document.createElement('wbr'));
+      name.appendChild(document.createTextNode(text.slice(stroke)));
+    }
+    SIZES.forEach(function(size) { chord.classList.remove(size); });
+    if (now.chord) SIZES.some(function(size) {
+      if (name.scrollWidth <= name.clientWidth && name.offsetHeight <= chord.clientHeight) return true;
+      chord.classList.add(size);
+    });
+  }
+  function hear(news) {
+    clearTimeout(quiet);
+    quiet = setTimeout(rest, 7000);  // The PC says something every 3 seconds. On a line that is dead no key is down for ever.
+    if (!news) return;
+    now = news;
+    show();
+  }
+  function rest() {
+    clearTimeout(quiet);
+    now = Object.assign({}, now, {on:[], held:false});
+    show();
+  }
+  window.addEventListener('resize', show);
+  // Its place changes with Stage's own full screen, with the phone's text size and when the fonts arrive.
+  if (window.ResizeObserver) new ResizeObserver(show).observe($('playChord'));
+  return {
+    look: function(anew) {
+      var wanted = seen() && app.tab === 'perform' && !$('playLine').hidden && window.EventSource;
+      if (line && (anew || !wanted || line.readyState === 2)) {
+        line.close();
+        line = null;
+        rest();
+      }
+      if (!wanted || line) return;
+      show();
+      line = new EventSource('/api/keys');
+      line.addEventListener('keys', function(e) { hear(JSON.parse(e.data)); });
+      line.addEventListener('ping', function() { hear(); });
+    }
+  };
+})();
+
 // One open request per control, so that a later move never overtakes an earlier one, and less than 60 of them in a second.
 // Live hears once a second that a finger rests on it, and the last value says that the finger has left.
 function sendMove(move) {
@@ -2123,6 +2244,13 @@ function bindSlider(el, key, min, max, read, draw, intent, vertical) {
     move(e);
   };
   el.onpointermove = move;
+  // The finger may let go while it still moves and tap the next thing at once. Chromium believes then that something still coasts, and
+  // that tap would only stop it. So what clearly goes along the slider is no swipe. What goes across still moves the page.
+  el.addEventListener('touchmove', function(e) {
+    if (active === null || !e.cancelable) return;
+    var x = Math.abs(e.targetTouches[0].clientX - down.x), y = Math.abs(e.targetTouches[0].clientY - down.y);
+    if ((vertical || el.travel ? y - x : x - y) > 3) e.preventDefault();
+  }, {passive:false});
   el.letGo = function() {
     if (active === null) return;
     active = null;
@@ -3650,6 +3778,8 @@ function updateTake() {
   document.querySelector('.shell').classList.toggle('slim', slim);
   app.pads = slim && stage && Boolean((s.buses || []).length);
   var alone = app.pads && app.alone && !app.editMode;
+  setRow('playLine', app.pads && !app.editMode);
+  PlayedKeys.look();
   if (app.stood !== app.pads + ' ' + alone) { app.stood = app.pads + ' ' + alone; showAlone(alone); }
   // While a take runs, its bar has the controls, so the list has nothing here.
   setRow('dock', alone ? app.queued : slim ? !song || chart || idle : (playing || turned) && idle);
@@ -4005,6 +4135,7 @@ function openSettingsDialog() {
     '</div></div>' +
     '<div class="pref-row"><span>Vibrate on tap</span><button type="button" id="tHap" class="cta" aria-label="Vibrate on tap" aria-pressed="' + Boolean(uiPref('haptics', true)) + '">' + (uiPref('haptics', true) ? 'On' : 'Off') + '</button></div>' +
     '<div class="pref-row"><span>Keep screen awake</span><button type="button" id="tWake" class="cta" aria-label="Keep screen awake" aria-pressed="' + Boolean(uiPref('wakeLock', true)) + '">' + (uiPref('wakeLock', true) ? 'On' : 'Off') + '</button></div>' +
+    (!fillScreen && !navigator.standalone && /iPhone|iPod/.test(navigator.userAgent) ? '<p class="help">For full screen, tap Share, then Add to Home Screen.</p>' : '') +
     '<button class="cta" id="rename">' + (app.editMode ? 'Finish editing' : 'Edit names and saved sounds') + '</button>' +
     '<button class="cta" id="recSettings"' + ($('record').offsetParent && !$('record').disabled ? '' : ' hidden') + '>Record settings</button>' +
     (localPC ? '<a class="cta" href="/connect">Pair phones and band</a>' :
@@ -4162,53 +4293,43 @@ document.getElementById('cfgBtn').onclick = function() { haptic(10); openSetting
   };
   button.onpointerup = button.onpointerleave = button.onpointercancel = release;
 })($('panicBtn'));
+// The whole app in the browser's full screen, on every tab. An iPhone has none, and from the Home Screen the app has it already.
+var fillScreen = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
 function isFull() { return Boolean(document.fullscreenElement || document.webkitFullscreenElement); }
-// From the Home Screen the page has the whole screen already.
 function showFull() {
-  var full = isFull(), alone = document.querySelector('.shell').classList.contains('alone');
-  setName('fsBtn', 'aria-label', alone ? 'Exit full screen' : 'Full screen');
-  if (alone) $('fsBtn').removeAttribute('aria-pressed');
-  else $('fsBtn').setAttribute('aria-pressed', String(full));
-  $('fsBtn').hidden = !app.pads && (Boolean(navigator.standalone) || !full && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
+  var full = isFull();
+  $('fsBtn').setAttribute('aria-pressed', String(full));
+  $('fsBtn').hidden = !fillScreen || Boolean(navigator.standalone) || !full && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 }
-// Stage has a full screen of its own: the sounds, Transpose, Octave, Layer and Panic. The page makes it by itself, so it is there
-// on every phone, and where the browser can give the whole screen, it does. A reload keeps it.
-function setAlone(on) {
-  app.alone = on;
-  try { sessionStorage.setItem('stagerig_alone', on ? '1' : ''); } catch (e) {}
-  render();
-}
-function showAlone(alone) {
-  var layer = $('layerBtn'), rail = document.querySelector('.rail');
-  document.querySelector('.shell').classList.toggle('alone', alone);
-  layer.classList.toggle('rail-btn', alone);
-  if (alone !== rail.contains(layer)) (alone ? rail : $('dock')).insertBefore(layer, $(alone ? 'keyStep' : 'queueBtn'));
-  showFull();
-  fitRail();
-}
-// The way out of the browser's full screen ends both. A phone that was locked or showed another app leaves it by itself, and
-// then the player comes back to where they were.
-function fullChanged() {
-  if (app.alone && !isFull() && !document.hidden && Date.now() - (app.backAt || 0) > 1000) setAlone(false);
-  showFull();
-}
-document.addEventListener('visibilitychange', function() { if (!document.hidden) app.backAt = Date.now(); });
-document.addEventListener('fullscreenchange', fullChanged);
-document.addEventListener('webkitfullscreenchange', fullChanged);
+document.addEventListener('fullscreenchange', showFull);
+document.addEventListener('webkitfullscreenchange', showFull);
 window.addEventListener('resize', showFull);
 showFull();
 $('fsBtn').onclick = function() {
   haptic(8);
-  if (!app.pads) return toggleFull();
-  setAlone(!app.alone);
-  if (app.alone !== isFull()) toggleFull(true);
-};
-function toggleFull(quiet) {
-  var el = document.documentElement;
-  var go = isFull() ? document.exitFullscreen || document.webkitExitFullscreen : el.requestFullscreen || el.webkitRequestFullscreen;
-  if (!go) return quiet || notify(/iPhone|iPod/.test(navigator.userAgent) ? 'For full screen, tap Share, then Add to Home Screen.' : 'This browser has no full screen.');
-  var asked = go.call(isFull() ? document : el);
+  var asked = isFull() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : fillScreen.call(document.documentElement);
   if (asked && asked.catch) asked.catch(function() {});
+};
+// Stage has a full screen of its own inside the app: the sounds, Transpose, Octave, Layer and Panic. The page makes it by itself. It
+// never asks the browser, which would show a notice, and neither of the two ends the other. A reload keeps it.
+function setAlone(on) {
+  var shell = document.querySelector('.shell');
+  app.alone = on;
+  try { sessionStorage.setItem('stagerig_alone', on ? '1' : ''); } catch (e) {}
+  render();
+  // The second tap of a double tap must not hit what has just come there.
+  shell.classList.add('turning');
+  clearTimeout(app.turning);
+  app.turning = setTimeout(function() { shell.classList.remove('turning'); }, 400);
+}
+$('aloneBtn').onclick = function() { haptic(8); setAlone(!app.alone); };
+function showAlone(alone) {
+  var layer = $('layerBtn'), rail = document.querySelector('.rail');
+  document.querySelector('.shell').classList.toggle('alone', alone);
+  setName('aloneBtn', 'aria-label', alone ? 'Exit full screen' : 'Stage full screen');
+  layer.classList.toggle('rail-btn', alone);
+  if (alone !== rail.contains(layer)) (alone ? rail : $('dock')).insertBefore(layer, $(alone ? 'keyStep' : 'queueBtn'));
+  fitRail();
 }
 
 /* === iOS SAFARI + OLD PHONE RESILIENT STREAMING === */
@@ -4413,6 +4534,7 @@ function connectSSE() {
   }
   Clock.reset();
   Meters.look(true);
+  PlayedKeys.look(true);
   var es = new EventSource('/api/events?songs=1');
   app.sseObj = es;
   app.lastEventMs = Date.now();
@@ -4452,7 +4574,7 @@ setInterval(function() {
 document.addEventListener('visibilitychange', function() {
   // A finger can't hold a fader of a page that is gone, and its end would never come.
   if (!seen()) Array.prototype.forEach.call(document.querySelectorAll('[role=slider]'), function(el) { if (el.letGo) el.letGo(); });
-  if (!seen()) Meters.look();
+  if (!seen()) { Meters.look(); PlayedKeys.look(); }
   if (seen()) {
     connectSSE();
   } else if (app.sseObj) {
@@ -4468,21 +4590,8 @@ window.addEventListener('online', connectSSE);
 var savedTheme = 'dark';
 try { savedTheme = localStorage.getItem('stagerig_theme') || 'dark'; } catch (e) {}
 applyTheme(savedTheme);
-var deferredInstall = null;
-window.addEventListener('beforeinstallprompt', function(e) {
-  e.preventDefault();
-  deferredInstall = e;
-  var bar = document.getElementById('installBar');
-  if (bar) bar.style.display = 'flex';
-});
-var ib = document.getElementById('doInstallBtn');
-if (ib) ib.onclick = function() {
-  if (!deferredInstall) return;
-  deferredInstall.prompt();
-  deferredInstall.userChoice.then(function() { deferredInstall = null; document.getElementById('installBar').style.display = 'none'; });
-};
-var sb = document.getElementById('skipInstallBtn');
-if (sb) sb.onclick = function() { document.getElementById('installBar').style.display = 'none'; };
+// Else the browser covers the page with a bar of its own that offers to install it.
+window.addEventListener('beforeinstallprompt', function(e) { e.preventDefault(); });
 // This page has found the PC in another network, see ways.js. It opens there as it was left.
 Ways.open = function() { return {tab:app.tab, typed:Song.typed()}; };
 try {

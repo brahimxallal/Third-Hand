@@ -25,7 +25,11 @@
 - Tap any **Play** button twice, and the song starts from the beginning. The Mixer has Play too.
 - Hold a sound on **Stage** to move or rename it. The same goes for a channel's name in the Mixer, a saved sound and a song. Your
   order stays on the PC and changes nothing in Live.
-- **Stage** has a full screen of its own: only your sounds with their octaves, Transpose, Layer and Panic.
+- A small keyboard on **Stage** shows the notes you press, the name of the chord and the key, while you play. With the new MIDI
+  service of Windows 11 the PC hears your keyboard beside Live, and Live keeps it. On an older Windows, choose your keyboard
+  once as **Input** beside AbletonOSC in Live's settings.
+- **Stage** has a full screen of its own: only your sounds with their octaves, Transpose, Layer and Panic. It is apart from the
+  full screen of the whole app, so each of them stays until you end it.
 - **Reset** in the Mixer brings every channel back to normal. It asks first, and one **Undo** brings the levels back. Tap a fader
   twice for 0 dB, or three times for its whole channel.
 - Hold **Solo**, **Mute** or **Layer**, and it counts only until you let go.
@@ -80,8 +84,8 @@
 - Before a song plays, its chart shows the chord it starts with.
 - Song titles are short and stay in one line. What uploaders add to them, like "(Official Music Video)" or "[Lyrics]", is left
   out, and a live or acoustic recording says so in the line below. **This song** on its chart shows the whole title, and files keep it.
-- Whatever deletes something asks in its own place: "Delete?", and a second tap does it. No question stops the page any more,
-  so Panic and Stop always work.
+- Whatever deletes something asks in its own place: "Delete?", and a second tap does it. No box and no bar of the browser comes
+  up any more, so Panic and Stop always work.
 - An empty list can be renamed and deleted.
 - Chords have real signs, B♭, F♯, C° and Bø, drawn by a small font of Third Hand, so they look the same on every phone.
 - The Mixer writes long names on two lines, so sounds with similar names can be told apart.
@@ -107,6 +111,8 @@
 - With a phone's larger text, Balance and the menu of a chart stay in reach while the song plays, and what they open comes into
   sight.
 - A double tap on Stop starts nothing and changes no sound.
+- Let go of a fader, a knob, Pan or the bars of a part while your finger still moves, and tap Mute or anything else right after:
+  that tap counts.
 - Muting an instrument or changing the pitch closes nothing, and keeps the chosen part and the capo, on the band page too.
 - While a part repeats, "Up next" shows the chord it goes back to, on the band page too. Before, it named the chord
   behind the part.

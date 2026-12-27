@@ -71,6 +71,12 @@ def key_name(tonic, mode):
     return names(tonic, mode)[tonic % 12] + ("m" if mode == "minor" else "")
 
 
+def read_key(name):
+    """A key as key_name() writes it, back into its tonic and mode, or None."""
+    tonic, mode = (name[:-1], "minor") if name and name.endswith("m") else (name, "major")
+    return next(((notes.index(tonic), mode) for notes in (FLAT, SHARP) if tonic in notes), None)
+
+
 def label(root, bass, quality, tonic, mode, style="Pro"):
     """A chord as the player reads it. A root below 0 is a bar without a chord."""
     if root < 0:

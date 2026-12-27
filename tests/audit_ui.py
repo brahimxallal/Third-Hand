@@ -33,6 +33,11 @@ pairs = [
     ("dark ink-1/surface",  "#F3F2EE", "#181A1D", 7.0),
     ("dark ink-2/surface",  "#A6ACB5", "#181A1D", 4.5),
     ("dark accent-ink/acc", "#111214", "#F5B700", 7.0),
+    ("dark key/surface",    "#616875", "#181A1D", 3.0),  # The small keyboard
+    ("dark key/black key",  "#616875", "#111214", 3.0),
+    ("dark key/lit key",    "#616875", "#F5B700", 3.0),
+    ("light key/lit key",   "#FFFFFF", "#C23E0A", 3.0),
+    ("light black/lit key", "#141517", "#C23E0A", 3.0),
     ("dark kill-ink/kill",  "#FFFFFF", "#C62828", 4.5),
     ("light ink-1/canvas",  "#141517", "#E6E4DE", 7.0),
     ("light ink-1/surface", "#141517", "#F2F0EB", 7.0),

@@ -92,7 +92,7 @@ class Set:
         rig._schedule_broadcast = lambda immediate=False: None
         rig._retry_load = lambda: None
         rig.send_osc = self.leave
-        rig.performance, rig.levels = Performance(rig), live_picture.Levels()
+        rig.performance, rig.levels, rig.played = Performance(rig), live_picture.Levels(), server.Played()
         self.ticks, self.beat = 0, self.live.now
         rig.request_full_sync("startup")
 

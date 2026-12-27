@@ -10,11 +10,13 @@ import time
 
 try:  # Inside Live these files are a package.
     from .stagerig_follow import Follow
+    from .stagerig_keys import Keys
     from .stagerig_live import Faults, Later, MixGuard, Transport, song_of
     from .stagerig_take import OURS, Take, add_audio
     from .stagerig_songs import Songs, music_folder
 except ImportError:
     from stagerig_follow import Follow
+    from stagerig_keys import Keys
     from stagerig_live import Faults, Later, MixGuard, Transport, song_of
     from stagerig_take import OURS, Take, add_audio
     from stagerig_songs import Songs, music_folder
@@ -111,8 +113,9 @@ def _script(files, faults, parts, manager, song, args):
     names = [name for name, can in able.items() if can]
     for part in parts:
         names += part.can() if hasattr(part, "can") else ()  # What else a part can do here.
-    return 1, json.dumps({"script": SCRIPT, "files": files, "live": _version(), "can": sorted(names), "faults": faults.count,
-                          "fault": faults.last}, separators=(",", ":"))
+    inputs = next((part.inputs() for part in parts if hasattr(part, "inputs")), None)
+    return 1, json.dumps({"script": SCRIPT, "files": files, "live": _version(), "can": sorted(names), "inputs": inputs,
+                          "faults": faults.count, "fault": faults.last}, separators=(",", ":"))
 
 
 def _returns(manager, song, args):
@@ -414,14 +417,15 @@ def attach(manager):
 
     follow.role = role
     recording = take.busy
-    parts, songs = (take, guard, follow, live), None
+    keys = Keys(manager, voice.say, faults)
+    parts, songs = (take, guard, follow, live, keys), None
     follow.busy = lambda: ("Stop the recording first." if recording() else
                            "Wait until the song is ready, then try again." if songs and songs.work else "")
     try:
         songs = Songs(manager, voice.say, take)
         take.song_file, take.owns = songs.playing_file, songs.owns
         songs.shift, songs.hush = lambda song, wish: _shift(follow, manager, song, (0, wish)), quiet.stop
-        parts = (take, songs, guard, follow, live)
+        parts = (take, songs, guard, follow, live, keys)
     except Exception:
         faults.note()  # Then the app says that songs can't be managed in this Live. Recording and the mixer must still work.
 
@@ -429,6 +433,7 @@ def attach(manager):
         if args == [1]:
             take.panic()
             quiet.panic()
+            keys.clear()
             return (1,)
 
     # A question to all of them is answered in this order. What the app has to know first comes first.

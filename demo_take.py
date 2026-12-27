@@ -39,13 +39,17 @@ class DemoLive:
 
     CAN = ["automation", "gestures", "levels", "remove", "undo", "pan"]
 
+    # A turn of four chords in any key, as half tones above its first note
+    TURN = {"major": ((0, 12, 16, 19), (-1, 7, 11, 14), (-3, 7, 12, 16), (-7, 9, 12, 16)),
+            "minor": ((0, 12, 15, 19), (-4, 12, 15, 19), (3, 10, 15, 19), (-2, 10, 14, 17))}
+
     def __init__(self, rig):
         self.rig = rig
         self.auto, self.number = False, 0
         self.written = {(3, "volume"): .85}  # The automation of the song: the level of one track
         self.over = set()                    # What a move has switched off
         self.done, self.undone = [], []      # The steps that Undo and Redo know, the newest last: see _step()
-        self.sounding = False
+        self.sounding = self.playing = False
 
     def state(self):
         return {"live": {"script": "demo", "major": 12, "version": "12.3", "view": "arrangement", "can": self.CAN, "update": ""},
@@ -63,6 +67,20 @@ class DemoLive:
         if not self.sounding:
             self.sounding = True
             threading.Thread(target=run, name="demo-levels", daemon=True).start()
+
+    def play_keys(self):
+        """Somebody looks at the small keyboard, so somebody plays, with the song and in its key, until nobody looks any more."""
+        def run():
+            while self.rig.played.eyes:
+                beat, (tonic, mode) = time.monotonic() * self.rig.tempo / 60, self.rig.played.song or (0, "major")
+                pressed = self.rig.is_playing and beat % 4 < 3.7
+                self.rig.played.hold("demo", {(0, 48 + tonic + step) for step in self.TURN[mode][int(beat / 4) % 4]} if pressed else ())
+                time.sleep(.02)
+            self.playing = False
+            self.rig.played.gone("demo")
+        if not self.playing:
+            self.playing = True
+            threading.Thread(target=run, name="demo-keys", daemon=True).start()
 
     def levels(self):
         """How loud the sounds that are on would be while a song plays, each in a rhythm of its own."""

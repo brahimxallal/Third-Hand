@@ -480,6 +480,10 @@ class Track(Thing):
     @property
     def available_input_routing_types(self):
         """A track that was just made does not know them yet."""
+        if self.has_midi_input:
+            return [*(Routing(self.live, name) for name in ("All Ins", "Computer Keyboard", *self.live.keyboards)),
+                    *(Routing(self.live, track.name, 4, track) for track in self.live.song.tracks if track is not self),
+                    Routing(self.live, "No Input")]
         kinds = [Routing(self.live, "All Ins")]
         if self.has_audio_input and self.live.steps - self.born > self.live.delay:
             kinds += [Routing(self.live, name, 2) for name in self.live.resampling]
@@ -1197,6 +1201,7 @@ class Manager:
 
     def __init__(self, live):
         self.live, self.osc_server, self.midi, self.owned, self.messages = live, Osc(live), [], [], []
+        self._c_instance, self.maps, self.wanted, self.forwarded, self.ears = SimpleNamespace(handle=lambda: 7), 0, True, {}, []
         self.schedule_message(0, self.tick)
 
     @property
@@ -1206,6 +1211,27 @@ class Manager:
     def tick(self):
         self.osc_server.process()
         self.schedule_message(1, self.tick)
+        if self.wanted:  # Live builds the map once the script is there, and again whenever a script asks for it.
+            self.wanted, self.forwarded, self.maps = False, {}, self.maps + 1
+            self.build_midi_map(100 + self.maps)
+
+    def build_midi_map(self, handle):
+        pass  # AbletonOSC maps only what somebody has asked it for.
+
+    def request_rebuild_midi_map(self):
+        self.wanted = True
+
+    def forward(self, script, handle, channel, note, consume):
+        assert (script, handle) == (7, 100 + self.maps), "It asks for a note outside of the map that is being built."
+        assert 0 <= channel < 16 and 0 <= note < 128
+        self.forwarded[channel, note] = consume
+        return True
+
+    def add_received_midi_listener(self, callback):
+        self.ears.append(callback)
+
+    def remove_received_midi_listener(self, callback):
+        self.ears.remove(callback)
 
     def schedule_message(self, ticks, callback):
         self.messages.append((self.live.steps + max(1, ticks * 10), callback))
@@ -1261,7 +1287,10 @@ class FakeLive:
         self.module = SimpleNamespace(
             Base=SimpleNamespace(Timer=lambda callback, interval, repeat=False, start=False:
                                  Timer(self, callback, interval, repeat, start)),
-            Application=SimpleNamespace(get_application=lambda: self.wrap(self.app)))
+            Application=SimpleNamespace(get_application=lambda: self.wrap(self.app)),
+            MidiMap=SimpleNamespace(forward_midi_note=lambda *asked: self.manager.forward(*asked)))
+        self.sounded = []                         # The keys that the tracks have heard: (channel, note, velocity)
+        self.keyboards = ["Upper Keys"]           # The inputs whose Track switch is on in Live's settings
 
     # --- For tests ---
 
@@ -1274,6 +1303,15 @@ class FakeLive:
         track.arrangement_clips = track.arrangement_clips + [Clip(self, track, start, end, name, file, notes)]
         track.changed("arrangement_clips")
         return track.arrangement_clips[-1]
+
+    def press(self, note, velocity=100, channel=0, status=0x90):
+        """A key of the keyboard that is chosen as Input for the script, in Live's settings."""
+        forwarded = self.manager.forwarded.get((channel, note)) if status in (0x80, 0x90) else None
+        if not forwarded:
+            self.sounded.append((channel, note, velocity))
+        if forwarded is not None:
+            for ear in list(self.manager.ears):
+                ear(status | channel, note, velocity)
 
     def ask(self, address, *args, sender="127.0.0.1"):
         """A packet for AbletonOSC. OSC numbers have 32 bits, so 33.3 arrives as 33.29999923706055."""
