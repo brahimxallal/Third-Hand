@@ -103,8 +103,9 @@ STAMP = "%Y-%m-%dT%H:%M:%S"
 HOME = os.path.expanduser("~")
 # As it is, in quotes inside a message of Python, and as web pages write it.
 HOMES = [name for name in {HOME, HOME.replace("\\", "\\\\"), HOME.replace("\\", "/")} if len(name) > 3]
-# Addresses that can hold a key: the end of a long one, everything after "?", and the code of a pairing link.
-KEYED = re.compile(r"(https?://[^\s?#'\"]{1,80})[^\s'\"]*|(/pair/|/move/\w*/\w*/)[^\s/?'\"]+")
+# Addresses that can hold a key: the code of a pairing link, and of any other the end of a long one and everything after "?".
+PAIRING = re.compile(r"(/pair/|/move/\w*/\w*/)[^\s/?#'\"]+")
+KEYED = re.compile(r"(https?://[^\s?#'\"]{1,80})[^\s'\"]*")
 
 
 def known_codes() -> list:
@@ -125,7 +126,7 @@ def for_log(value, room=300):
     text = str(value).encode("utf-8", "replace").decode("utf-8")  # JSON can carry half characters, a file can't.
     for code in known_codes():
         text = text.replace(code, "***")
-    text = KEYED.sub(lambda found: found[2] + "***" if found[2] else found[1] + "***" * (found[0] != found[1]), text)
+    text = KEYED.sub(lambda found: found[1] + "***" * (found[0] != found[1]), PAIRING.sub(r"\1***", text))
     for home in HOMES:
         text = text.replace(home, "~")
     return text if len(text) <= room else text[:room] + "…"

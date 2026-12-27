@@ -151,7 +151,8 @@ class ServerTests(PageCase):
         self.assertEqual(self.arrive(news).status, 403)
 
     def test_neither_a_proof_nor_a_way_in_stands_in_a_log(self):
-        self.assertEqual(server.for_log("GET /move/control/0011223344556677/abcdef0123456789 failed"), "GET /move/control/0011223344556677/*** failed")
+        for text in ("GET /move/control/0011223344556677/%s failed", "http://10.0.0.5:8765/move/control/0011223344556677/%s", "http://10.0.0.5:8765/pair/%s"):
+            self.assertEqual(server.for_log(text % "abcdef0123456789"), text % "***")
 
     def test_the_address_at_which_a_phone_is_counts_as_a_way_to_come_back(self):
         with patch.object(self.net, "met") as met:
