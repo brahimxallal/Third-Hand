@@ -178,7 +178,8 @@ def other_setup(folder, iscc, name, exe):
         (copy / part).mkdir(parents=True)
     for file in ("scripts/ThirdHand.iss", "stagerig.ico", "LICENSE", "THIRD-PARTY-NOTICES.txt"):
         shutil.copy(ROOT / file, copy / file)
-    shutil.copy(exe, copy / "dist" / "ThirdHand.exe")
+    shutil.copytree(ROOT / "dist" / "ThirdHand", copy / "dist" / "ThirdHand")
+    shutil.copy(exe, copy / "dist" / "ThirdHand" / "ThirdHand.exe")
     subprocess.run([iscc, "/Qp", "/DAppVersion=" + name.split()[0], "/DAppRelease=" + name,
                     str(copy / "scripts" / "ThirdHand.iss")], check=True)
     return (copy / "dist" / "ThirdHand-Setup.exe").read_bytes()
@@ -235,6 +236,7 @@ def check(older, newer, broken, new):
     assert "Kept" in (APP / "rig_data.json").read_text(encoding="utf-8"), "The rig is gone."
     assert digest(APP / "runtime" / "pairing.json") == keys, "The phones have to pair again."
     assert not any(link.exists() for link in links), "A deleted shortcut is back."
+    assert len(list(APP.glob("files-*"))) == 1, "The files of the older version are still there."
     ask("local/shutdown", {})
     wait(release, None, 30)
 
@@ -303,7 +305,7 @@ def check_released(released, folder, iscc, new):
     install(released)
     # Only a final version is for everyone. This is the same program in a Setup that calls itself one.
     number = new.split()[0]
-    final = other_setup(folder, iscc, number, ROOT / "dist" / "ThirdHand.exe")
+    final = other_setup(folder, iscc, number, ROOT / "dist" / "ThirdHand" / "ThirdHand.exe")
     process = start(time.time())
     assert release() == was
     end(process)

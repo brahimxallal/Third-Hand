@@ -56,7 +56,7 @@ VSVersionInfo(ffi=FixedFileInfo(filevers=($tuple), prodvers=($tuple)), kids=[
 "@ | Set-Content -Encoding ascii -LiteralPath "$stage\version.txt"
 
     $piArgs = @(
-        '-m','PyInstaller','--noconfirm','--clean','--onefile','--noconsole',
+        '-m','PyInstaller','--noconfirm','--noconsole',
         '--name','ThirdHand','--icon',"$root\stagerig.ico",'--version-file',"$stage\version.txt",
         '--paths',$root,'--distpath',$dist,'--workpath',"$stage\work",'--specpath',$stage,
         '--add-data',"$root\ui.html;.",'--add-data',"$root\connect.html;.",
@@ -68,17 +68,20 @@ VSVersionInfo(ffi=FixedFileInfo(filevers=($tuple), prodvers=($tuple)), kids=[
         '--add-data',"$root\scripts\song_audio.py;scripts",'--add-data',"$root\scripts\song_chords.py;scripts",'--add-data',"$root\scripts\studio_daemon.py;scripts",
         '--add-data',"$root\studio_device.py;.",'--add-data',"$root\song.py;.",'--add-data',"$root\chords.py;.",'--add-data',"$root\song.js;.",'--add-data',"$root\song.css;.",
         '--add-data',"$root\THIRD-PARTY-NOTICES.txt;.",'--add-data',"$root\LICENSE;.",
-        '--add-data',"$stage\AbletonOSC;bundled\AbletonOSC",
-        "$root\stagerig_app.py"
+        '--add-data',"$stage\AbletonOSC;bundled\AbletonOSC"
     )
-    & $python @piArgs
+    & $python @piArgs '--clean' '--onefile' "$root\stagerig_app.py"
     if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
-    # Before Setup is built, so the installed and the portable EXE are the same file.
     & $python "$PSScriptRoot\mark_exe.py" "$dist\ThirdHand.exe"
     if ($LASTEXITCODE) { throw 'Could not mark ThirdHand.exe for USB drives.' }
     Write-Output "Built $dist\ThirdHand.exe ($version)"
 
     if (-not $PortableOnly) {
+        # That one file unpacks itself at every start. What Setup installs is unpacked already, so it opens sooner. Its files are in a folder
+        # with a new name for every build, see ThirdHand.iss.
+        $folder = 'files-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        & $python @piArgs '--onedir' '--contents-directory' $folder "$root\stagerig_app.py"
+        if ($LASTEXITCODE) { throw 'PyInstaller failed for Setup.' }
         & $Iscc /Qp "/DAppVersion=$version" "/DAppRelease=$release" "$PSScriptRoot\ThirdHand.iss"
         if ($LASTEXITCODE) { throw 'Inno Setup failed.' }
         Write-Output "Built $dist\ThirdHand-Setup.exe ($version)"

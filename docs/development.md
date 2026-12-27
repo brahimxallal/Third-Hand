@@ -29,6 +29,8 @@ With the path of [MediaMTX](https://github.com/bluenviron/mediamtx/releases/tag/
 powershell -ExecutionPolicy Bypass -File scripts/build-exe.ps1
 ```
 
+`ThirdHand.exe` is one file for a USB drive, and unpacks itself at every start. Setup installs the same program already unpacked, so it opens sooner. Its files are in a folder `files-` with a new name for every build. An update puts the new folder beside the old one, replaces `ThirdHand.exe` last, and then removes the old folder.
+
 GitHub Actions runs these on every change. On Windows it also builds the two files, runs the download tools with them, installs, updates and uninstalls, and pulls a virtual USB drive from under the portable version.
 
 | File | Purpose |

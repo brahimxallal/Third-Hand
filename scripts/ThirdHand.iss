@@ -31,8 +31,17 @@ CloseApplications=force
 RestartApplications=no
 WizardStyle=modern dynamic
 
+; The files of every build are in a folder with a name of its own, see build-exe.ps1. They come first, so the version before stays whole until
+; the last moment, when its ThirdHand.exe is replaced. After that its folder goes, see RemoveOldFiles.
+#define Search FindFirst(AddBackslash(SourcePath) + "..\dist\ThirdHand\files-*", faDirectory)
+#if !Search
+  #error Run build-exe.ps1 first.
+#endif
+#define Folder FindGetFileName(Search)
+
 [Files]
-Source: "..\dist\ThirdHand.exe"; DestDir: "{app}"; Flags: replacesameversion
+Source: "..\dist\ThirdHand\{#Folder}\*"; DestDir: "{app}\{#Folder}"; Flags: recursesubdirs ignoreversion
+Source: "..\dist\ThirdHand\ThirdHand.exe"; DestDir: "{app}"; Flags: replacesameversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 
@@ -59,6 +68,7 @@ Filename: "{app}\ThirdHand.exe"; Flags: nowait skipifsilent
 Type: filesandordirs; Name: "{localappdata}\StageRig\runtime"
 Type: filesandordirs; Name: "{localappdata}\StageRig\cache"
 Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\files-*"
 Type: dirifempty; Name: "{localappdata}\StageRig"
 Type: dirifempty; Name: "{app}"
 
@@ -195,8 +205,9 @@ var
 begin
   Result := False;
   try
-    ExtractTemporaryFile('ThirdHand.exe');
-    Result := Exec(ExpandConstant('{tmp}\ThirdHand.exe'), '--self-test', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    ExtractTemporaryFiles('{app}\{#Folder}\*');  // Below the temporary folder this puts one that is really called {app}.
+    ExtractTemporaryFiles('{app}\ThirdHand.exe');
+    Result := Exec(ExpandConstant('{tmp}') + '\{app}\ThirdHand.exe', '--self-test', '', SW_HIDE, ewWaitUntilTerminated, Code)
       and (Code = 0);
     Log('The new ThirdHand.exe ended with code ' + IntToStr(Code));
   except
@@ -306,6 +317,20 @@ begin
   DeleteFile(ExpandConstant('{userdesktop}\StageRig.lnk'));
 end;
 
+procedure RemoveOldFiles;
+var
+  Found: TFindRec;
+begin
+  if not FindFirst(ExpandConstant('{app}\files-*'), Found) then Exit;
+  try
+    repeat
+      if CompareText(Found.Name, '{#Folder}') <> 0 then DelTree(ExpandConstant('{app}\') + Found.Name, True, True, True);
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Index, Code: Integer;
@@ -320,4 +345,5 @@ begin
       BringRig(OldFolder(Index));
     end;
   RemoveOldName;
+  RemoveOldFiles;
 end;

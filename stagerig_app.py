@@ -158,6 +158,10 @@ def serve(port: int):
 
 
 def main():
+    # ThirdHand.exe notes here for its own parts where its files are. Whatever it opens gets that too and can open Third Hand again, the
+    # browser with the button of away.html for example. That one would take itself for a part of this one, and look for files that are gone.
+    for name in [name for name in os.environ if name.startswith("_PYI_")]:
+        del os.environ[name]
     p = argparse.ArgumentParser(description="Third Hand")
     p.add_argument("--port", type=int)
     p.add_argument("--demo", action="store_true", help="Try the stage controls without Ableton Live")

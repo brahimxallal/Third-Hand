@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$payload = Get-Item -LiteralPath "$root\dist\ThirdHand.exe"
+$payload = Get-Item -LiteralPath "$root\dist\ThirdHand\ThirdHand.exe"
 $version = $payload.VersionInfo.FileVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Build ThirdHand.exe before testing the installer.' }
 if (-not $Iscc) {
@@ -30,7 +30,7 @@ $app = Join-Path $test 'test install'
 $src = Join-Path $test 'test download'
 New-Item -ItemType Directory -Path "$test\dist","$test\scripts",$src,$app -Force | Out-Null
 try {
-    Copy-Item -LiteralPath $payload.FullName -Destination "$test\dist"
+    Copy-Item -Recurse -LiteralPath "$root\dist\ThirdHand" -Destination "$test\dist"
     Copy-Item -LiteralPath "$root\stagerig.ico","$root\LICENSE","$root\THIRD-PARTY-NOTICES.txt" -Destination $test
     # Keep installation and migration logic, but disable profile registration, shortcuts and startup.
     $iss = Get-Content -Raw -LiteralPath "$PSScriptRoot\ThirdHand.iss"
@@ -75,7 +75,7 @@ try {
     }
     # A first install starts with the rig and the phones of a portable copy, and leaves that copy alone.
     New-Item -ItemType Directory -Path "$src\downloads\runtime" -Force | Out-Null
-    Copy-Item -LiteralPath $payload.FullName -Destination "$src\downloads"
+    Copy-Item -LiteralPath "$root\dist\ThirdHand.exe" -Destination "$src\downloads"
     Set-Content -Encoding ascii -LiteralPath "$src\downloads\rig_data.json" -Value '{"combos":[{"name":"portable"}]}'
     Set-Content -Encoding ascii -LiteralPath "$src\downloads\runtime\pairing.json" -Value '{}'
     if (Test-Path -LiteralPath "$app\rig_data.json") { Remove-Item -LiteralPath "$app\rig_data.json" }
@@ -107,11 +107,14 @@ try {
         try { $health = Invoke-RestMethod 'http://127.0.0.1:8765/api/health' -TimeoutSec 10; break } catch { Start-Sleep -Milliseconds 500 }
     }
     if ($health.version -ne $version) { throw 'The installed Third Hand did not start.' }
+    New-Item -ItemType Directory -Path "$app\files-older" | Out-Null
+    Set-Content -LiteralPath "$app\files-older\one.dll" -Value 'x'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     Invoke-IsolatedSetup $setup $app
     if (-not $running.WaitForExit(1000)) { throw 'Setup left the old Third Hand running.' }
     if ($timer.Elapsed.TotalSeconds -gt 25) { throw "Upgrading a running Third Hand took $($timer.Elapsed.TotalSeconds) seconds." }
     Write-Output "Upgraded a running copy in $([int]$timer.Elapsed.TotalSeconds) seconds."
+    if (@(Get-ChildItem -LiteralPath $app -Filter 'files-*').Count -ne 1) { throw 'The files of the older version are still there.' }
     & $Iscc /Q /DAppVersion=0.0.1 /FOlder-Setup $script
     if ($LASTEXITCODE) { throw 'Downgrade fixture compilation failed.' }
     Invoke-IsolatedSetup "$test\dist\Older-Setup.exe" $app 7

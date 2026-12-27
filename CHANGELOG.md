@@ -47,6 +47,7 @@
 - One line says what stands in the way of the next take, and how far its video is.
 
 ### Changed
+- An installed Third Hand opens faster, because it no longer unpacks itself at every start.
 - Calmer screens, with everything you use while playing still in its place on every size of screen: the key and full screen
   in the top bar of every tab, each octave above its sounds, and Layer, Queue and your saved sounds below them.
 - Every channel of the Mixer has its fader, Solo and Mute. **Pan and FX** opens the rest inside that channel, with further

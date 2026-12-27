@@ -129,8 +129,10 @@ jobs:
           function Answers([scriptblock]$start) {
             $timer = [Diagnostics.Stopwatch]::StartNew()
             & $start
-            foreach ($i in 1..600) { try { Invoke-RestMethod "$base/api/health" -TimeoutSec 10 | Out-Null; break } catch { Start-Sleep -Milliseconds 50 } }
+            $there = $false
+            foreach ($i in 1..600) { try { Invoke-RestMethod "$base/api/health" -TimeoutSec 10 | Out-Null; $there = $true; break } catch { Start-Sleep -Milliseconds 50 } }
             Write-Host "Third Hand answered after $([math]::Round($timer.Elapsed.TotalSeconds, 1)) seconds."
+            if (-not $there) { throw 'Third Hand did not open.' }
           }
           function Tap([string]$name) { Invoke-RestMethod "$base/api/local/$name" -Method Post -ContentType application/json -Body '{}' -TimeoutSec 10 | Out-Null }
           function Leaves {
@@ -140,6 +142,11 @@ jobs:
           # The button of the page that a window shows while Third Hand isn't running.
           Answers { Start-Process 'thirdhand:open' }
           if ((Invoke-WebRequest "$base/away.js" -TimeoutSec 20).Content -notmatch "var installed = 'yes'") { throw 'The page without Third Hand has no button.' }
+          Leaves
+          # The same from a browser that version 2.1 has opened. It hands on where that one had its files, and they are gone.
+          $env:_PYI_ARCHIVE_FILE, $env:_PYI_APPLICATION_HOME_DIR, $env:_PYI_PARENT_PROCESS_LEVEL = "$app\ThirdHand.exe", "$env:TEMP\_MEI1232", '1'
+          Answers { Start-Process 'thirdhand:open' }
+          Remove-Item env:_PYI_*
           # Live opens it with the same link, and doesn't after the player has turned that off in the window.
           $live = 'import stagerig_bridge; stagerig_bridge.Together(None).open()'
           Tap 'with-live-off'
@@ -212,7 +219,7 @@ jobs:
             if (-not (Test-Path $kept)) { throw "Uninstall removed $kept" }
           }
           if (-not $exe.HasExited) { throw 'Uninstall left Third Hand running.' }
-          foreach ($file in $links + "$app\ThirdHand.exe" + 'HKCU:\Software\Classes\thirdhand') { if (Test-Path $file) { throw "Uninstall left $file" } }
+          foreach ($file in $links + "$app\ThirdHand.exe" + "$app\files-*" + 'HKCU:\Software\Classes\thirdhand') { if (Test-Path $file) { throw "Uninstall left $file" } }
           if ((Get-Content -Raw "$app\rig_data.json") -notmatch 'Kept') { throw 'Uninstall removed the saved rig.' }
           Write-Output 'Install, use and uninstall passed.'
       - name: StageRig 2.0 becomes Third Hand and keeps the rig and the pairing

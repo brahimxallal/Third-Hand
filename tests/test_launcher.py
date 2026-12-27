@@ -124,6 +124,19 @@ class LauncherTests(unittest.TestCase):
             run.assert_called_once_with(8765)
         self.assertEqual(self.start("--window-waits", side_effect=SystemExit("Something is in the way.")), ["Something is in the way."])
 
+    def test_what_third_hand_opens_can_open_it_again(self):
+        """The browser with the button of away.html, or Live. They hand on what they were given. With these names a new ThirdHand.exe takes
+        itself for a part of the one before, and looks for its files, which are gone by then."""
+        given = dict(_PYI_ARCHIVE_FILE="ThirdHand.exe", _PYI_APPLICATION_HOME_DIR="_MEI1", _PYI_PARENT_PROCESS_LEVEL="1", OTHER="stays")
+        for running in (True, False):
+            handed_on = []
+            with (patch.dict(os.environ, given), patch("sys.argv", ["ThirdHand.exe"]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"),
+                  patch.object(app, "look", return_value=(8765, running)), patch.object(app.threading, "Thread"),
+                  patch.object(app, "open_desktop_window", lambda url: handed_on.append(dict(os.environ))),
+                  patch.object(app.server, "run_server", side_effect=lambda port: app.server.show_window()), patch.object(app.server, "show_window", None)):
+                app.main()
+            self.assertEqual([[name for name in given if name in one] for one in handed_on], [["OTHER"]])
+
     def test_the_window_can_come_later(self):
         """Live opens Third Hand the same way. Where no phone finds it, the server asks for the window, see Rig._show_code."""
         with (patch("sys.argv", ["ThirdHand.exe", "--window-waits"]), patch.object(app.server, "DEMO", False), patch.object(app, "preload"),
@@ -263,6 +276,13 @@ class PlaceTests(unittest.TestCase):
             self.assertEqual(app.look([port], False), (port, False))
             with app.server.PlainServer(("", port), None):
                 self.assertFalse(app.unused(port, alone=False))
+
+    def test_setup_replaces_the_program_last(self):
+        """If the PC goes off halfway, the version before still opens: its files are in another folder, and ThirdHand.exe is one file."""
+        scripts = Path(app.__file__).with_name("scripts")
+        order = re.findall(r'^Source: "..\\dist\\ThirdHand\\(.*?)"', scripts.joinpath("ThirdHand.iss").read_text(encoding="utf-8"), re.M)
+        self.assertEqual(order, ["{#Folder}\\*", "ThirdHand.exe"])
+        self.assertIn("'files-' + [guid]::NewGuid()", scripts.joinpath("build-exe.ps1").read_text(encoding="utf-8"))
 
     def test_setup_looks_where_third_hand_can_be(self):
         setup = Path(app.__file__).with_name("scripts").joinpath("ThirdHand.iss").read_text(encoding="utf-8")
