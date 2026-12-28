@@ -37,7 +37,7 @@ from api import Refused, flow
 from camera import Camera
 from camera_ingest import PIECE, Whip
 from chords import read_key
-from connectivity import LONELY, ConnectivityMonitor, for_video, label
+from connectivity import LONELY, ConnectivityMonitor, as_admin, for_video, label
 from demo_songs import DemoSongs
 from demo_take import DemoCamera, DemoLive  # demo
 from hardware import HardwareProfiler
@@ -3391,6 +3391,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise Refused("This PC doesn't let Third Hand change that. Ask the person who looks after it.", status=409, reason=why)
                 self._send_json({"ok": True, "firewall_ok": ok})
                 return
+            if action == "unlock-osc":
+                if rig.osc_install.get("status") == "locked":
+                    error = ableton_setup.unlock(rig.osc_install["path"], as_admin)
+                    obs.log("ableton-osc-unlock", reason="no" if error == 1223 else f"error {error}" if error else "done")
+                action = "detect"
             if action in ("install-osc", "detect"):
                 rig.osc_install = res = ensure_ableton_osc_installed(force=action == "install-osc")
                 rig.live_program = ableton_setup.live_program(res.get("live", ""))

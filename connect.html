@@ -184,7 +184,7 @@ details .actions { margin-bottom:14px }
 </main>
 <script>
 var $ = function(id) { return document.getElementById(id); };
-var role = 'control', network = [], pins = {}, cam = {}, camList = '', link = '', busy = false, stopped = false, changed = false, looks = true, release = '', timer;
+var role = 'control', network = [], pins = {}, cam = {}, camList = '', link = '', busy = false, stopped = false, changed = false, locked = false, looks = true, release = '', timer;
 // away: the part in the browser that has a page for the time without Third Hand, see away.js. lost: questions in a row without an answer.
 var away = null, lost = 0, installing = false;
 var asked = false, asking = false;  // Whether this window has let Windows ask by itself, and whether the question is there now.
@@ -418,7 +418,7 @@ function display(h) {
       {opening: 'Live is opening', restart: 'Close Live and open it again', choose: 'Choose AbletonOSC in Live', stuck: 'Live doesn’t answer',
         taken: 'Another program is in the way'}[missing] || 'Waiting for Live';
   if ($('headline').textContent !== headline) $('headline').textContent = headline;  // A screen reader hears it once.
-  $('openLive').hidden=on || waits || open || missing === 'taken' || !h.live_program;
+  $('openLive').hidden=on || waits || open || osc.status === 'locked' || missing === 'taken' || !h.live_program;
   $('openLive').textContent='Open ' + h.live_program;
   $('forget').hidden=h.demo;
   $('liveRow').classList.toggle('ok', on);
@@ -444,7 +444,8 @@ function display(h) {
       (osc.configured ? 'Using the library selected in Live.' : 'Using your Ableton User Library.');
   if ($('rigNotice').textContent !== h.rig_notice) $('rigNotice').textContent = h.rig_notice;
   $('fix').hidden = osc.ok && !changed || h.demo;
-  $('fix').textContent = changed ? 'Repair' : 'Check again';
+  locked = osc.status === 'locked';
+  $('fix').textContent = changed || locked ? 'Repair' : 'Check again';
   var partly = h.phone_link.firewall === 'partly', down = h.phone_link.status === 'down';
   var any = network.some(function(way) { return wifi.none || likely(way); });
   $('netRow').classList.toggle('ok', any && h.firewall_ok && !down);
@@ -502,7 +503,7 @@ function action(name, more) {
       }
       if (name==='forget' && result.ok) { $('code').removeAttribute('src'); showCode(); }
       // The AbletonOSC row already explains its own problems, and so does the light side where no other code is.
-      var explained = name === 'detect' || name === 'install-osc' || name === 'wifi-on' && !network.some(likely);
+      var explained = name === 'detect' || name === 'install-osc' || name === 'unlock-osc' || name === 'wifi-on' && !network.some(likely);
       $('feedback').textContent = result.ok ? (result.backup ? 'Your own AbletonOSC is now in the folder Third Hand Backups of your User Library.' : '') :
         explained ? '' : errorText(result, 'That did not work. Try again.');
       refresh();
@@ -541,7 +542,7 @@ $('copy').onclick = function() {
 };
 $('allow').onclick = $('camAllow').onclick = function() { letIn(); refresh(); };
 $('rescan').onclick = function() { action('detect'); };
-$('fix').onclick = function() { if (changed) $('repair').click(); else action('detect'); };
+$('fix').onclick = function() { if (changed) $('repair').click(); else action(locked ? 'unlock-osc' : 'detect'); };
 $('repair').onclick = function() { action('install-osc'); };  // It keeps a copy of what was there.
 $('openLive').onclick=function(){action('open-live');};
 // All phones have to scan again, so the button asks first, in its own place. A box of the browser would stop the window.

@@ -258,18 +258,23 @@ class _Execute(Structure):  # SHELLEXECUTEINFOW
 
 
 def _netsh_as_admin(commands):
-    """Windows asks the user on the screen whether this may happen, and then netsh does it all at once, without a window.
-    0, or the number of Windows' error. The rules say what has come of it."""
+    """netsh does it all at once, and the rules say what has come of it."""
+    # /d: nothing that starts with every cmd. /s: only the first and the last quotation mark go.
+    return as_admin("cmd.exe", '/d /s /c "' + " & ".join(f'"{{system}}\\netsh.exe" {command}' for command in commands) + '"')
+
+
+def as_admin(program, arguments):
+    """Windows asks the user on the screen whether this may happen, and then a program of its own does it, without a window.
+    0, or the number of Windows' error. {system} in the arguments is the folder of these programs."""
     kernel, shell = ctypes.WinDLL("kernel32"), ctypes.WinDLL("shell32", use_last_error=True)
     ole, user = ctypes.WinDLL("ole32"), ctypes.WinDLL("user32")
     kernel.WaitForSingleObject.argtypes, kernel.CloseHandle.argtypes = (c_void_p, c_uint32), (c_void_p,)
     user.GetForegroundWindow.restype = c_void_p
     folder = ctypes.create_unicode_buffer(260)
     kernel.GetSystemDirectoryW(folder, len(folder))  # Not from a variable, which any program of the user could have changed.
-    # /d: nothing that starts with every cmd. /s: only the first and the last quotation mark go.
-    line = " & ".join(f'"{folder.value}\\netsh.exe" {command}' for command in commands)
-    asked = _Execute(length=ctypes.sizeof(_Execute), mask=0x140, verb="runas", file=folder.value + "\\cmd.exe",  # Wait, and keep the process.
-                     arguments=f'/d /s /c "{line}"', folder=folder.value, window=user.GetForegroundWindow())  # So that it opens in front.
+    asked = _Execute(length=ctypes.sizeof(_Execute), mask=0x140, verb="runas", file=f"{folder.value}\\{program}",  # Wait, and keep the process.
+                     arguments=arguments.replace("{system}", folder.value), folder=folder.value,
+                     window=user.GetForegroundWindow())  # So that it opens in front.
     begun = ole.CoInitializeEx(None, 6)  # Microsoft wants that before ShellExecuteEx: one thread for itself, without OLE 1.
     try:
         if not shell.ShellExecuteExW(byref(asked)):

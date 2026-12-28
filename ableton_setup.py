@@ -24,8 +24,8 @@ _V1_FINGERPRINT = "966ef65e859a819539ccc46ee2ea26b3321196721e8016a1590834ee94a04
 _LIVE_OPEN = "Close Ableton Live to finish the update of AbletonOSC. Then open it again."
 _BLOCKED = ("Windows is blocking the AbletonOSC folder. Close Ableton Live and any window showing that folder, then click "
             "Check again. If this stays, allow ThirdHand.exe in Windows Security under Controlled folder access.")
-_LOCKED = ("Windows lets only an administrator open the AbletonOSC folder, so Ableton Live can't read it, and Third Hand could "
-           "not put a new one in its place. Close Ableton Live and any window showing that folder, then click Check again.")
+_LOCKED = ("Windows lets only an administrator open the AbletonOSC folder, so Ableton Live can't read it. Click Repair. Windows "
+           "asks once, and there you click Yes.")
 
 
 def _programs():
@@ -320,6 +320,12 @@ def _install(bundle, force, info, parent):
     result = dict(path=str(dest), live=info["version"], configured=info["configured"])
     available = (bundle / "__init__.py").is_file()
     locked = dest.is_dir() and _locked(dest)
+def unlock(folder, as_admin):
+    """Give this folder the access of the User Library around it again. as_admin starts a program of Windows after the user said yes."""
+    # /L: a link in there changes only itself.
+    return as_admin("icacls.exe", f'"{folder}" /reset /T /C /L /Q')
+
+
     installed = not locked and (dest / "__init__.py").is_file()
     if info["configured"] and not parent.parent.is_dir():
         return dict(result, ok=False, status="library_offline")
@@ -330,7 +336,9 @@ def _install(bundle, force, info, parent):
     if not fingerprint:
         return dict(result, ok=False, status="bundle_invalid")
     result["fingerprint"] = fingerprint  # The script in Live says the same, or it is another one.
-    if dest.exists() and not locked:
+    if locked:  # Also no move: Windows refuses that for the same reason. See unlock().
+        return dict(result, ok=False, status="locked", error=_LOCKED)
+    if dest.exists():
         if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)() or not dest.is_dir():
             return dict(result, ok=installed, status="linked_script")
         current = _fingerprint(dest)
@@ -363,12 +371,7 @@ def _install(bundle, force, info, parent):
             backups.mkdir(exist_ok=True)
             backup = backups / ("AbletonOSC-" + uuid.uuid4().hex[:12])
             # A rename is all or nothing, so a refused update leaves the installed script complete.
-            try:
-                _rename(dest, backup)
-            except PermissionError as exc:
-                if locked:
-                    return dict(result, ok=False, status="locked", error=_LOCKED, detail=str(exc))
-                raise
+            _rename(dest, backup)
             result["backup"] = str(backup)
         try:
             _rename(staged, dest)
