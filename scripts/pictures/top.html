@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf-8"><!-- The top picture of the README. make.py shows it moment by moment: scene(WIDE or SMALL, seconds). -->
+<style>
+@import url("/fonts/fonts.css");
+html,body{margin:0;background:#111214}#box{position:relative;overflow:hidden}svg{display:block;position:absolute;inset:0}
+.screen{position:absolute;background:#0B0C0E;border:3px solid #464C56;box-sizing:border-box;overflow:hidden}.screen div{position:absolute;overflow:hidden}.screen img{position:absolute;display:block;width:100%;height:100%}
+h1,p{position:absolute;margin:0;font-family:"Space Grotesk";white-space:nowrap}h1{color:#F3F2EE;font-weight:700;letter-spacing:-.035em;line-height:1}p{color:#A6ACB5;font-weight:500;letter-spacing:-.01em;line-height:1.3}
+</style><div id="box"></div><script src="scene.js"></script><script>
+// The third hand of the banner: a clip with teeth, its point to the right, open by an angle. Its pivot is at 0, 0.
+const turn = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+const JAW = [[178, 1087], [340, 1040], [770, 770], [775, 718], [755, 748], [716, 733], [708, 770], [670, 757], [662, 795], [623, 780], [615, 818], [573, 803], [566, 843], [526, 826], [515, 866], [478, 850], [463, 895], [355, 940], [250, 925], [150, 905], [108, 995]]
+  .map(p => turn([(p[0] - 192) / 4, (p[1] - 970) / 4], .56));
+function jaw(side, open, fill) { return `<path d="M${JAW.map(p => { const q = turn([p[0], p[1] * side], open * side / 2); return q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('L')}Z" fill="${fill}" stroke="${fill}" stroke-width="4" stroke-linejoin="round"/>`; }
+const at = (x, y, a, s, what) => `<g transform="translate(${x} ${y}) rotate(${a}) scale(${s})">${what}</g>`;
+const holes = (fill, back) => `<circle r="22" fill="${fill}"/><circle cx="27" r="14" fill="${fill}"/><circle r="13" fill="${back}"/><circle cx="27" r="8.5" fill="${back}"/>`;
+const box = document.getElementById('box');
+function phone(p, src, inside = '') {  // p: x, y, w, h of the body, its border, how round, and its turn
+  const e = p.edge, r = p.round;
+  const k = (p.w - 6 - 2 * e) / p.of, film = inside && `<div style="left:0;top:0;width:${p.of}px;transform:scale(${k});transform-origin:0 0;overflow:visible">${inside}</div>`;
+  return `<div class="screen" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;border-radius:${r}px;transform:rotate(${p.turn || 0}deg)"><div style="left:${e}px;top:${e}px;right:${e}px;bottom:${e}px;border-radius:${r - e}px"><img src="${src}">${film}</div></div>`;
+}
+const layer = (w, h, what) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${what}</svg>`;
+const PLAY = '<svg viewBox="0 0 72 72" width="72" height="72" style="inset:auto;left:0;top:0"><circle cx="36" cy="36" r="36" fill="#111214" fill-opacity=".62"/><path d="M27 24.5v23L46.500 36Z" fill="#F3F2EE"/></svg>';
+// My film at a place of a page: where, what it shows, how close, and whether the page's play button lies on it.
+const shown = ([x, y, w, h], now, close = 1, play = false, line = 1.5) => `<div style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div style="inset:0;transform:scale(${close})">${picture(w, h, now, {...FILM, line})}</div>${play ? `<div style="left:${w / 2 - 36}px;top:${h / 2 - 36}px;width:72px;height:72px">${PLAY}</div>` : ''}</div>`;
+const CAM = [67.2, 14, 255.6, 454.5], COVER = [194, 48, 160, 285], BEAT = 60 / 108, PLAYED = 16 * BEAT, STEPS = ['audio', 'levels', 'frame', 'export'], STEP = .62, MADE = PLAYED + 4 * STEP, END = MADE + 3.6;
+function at_time(t) {  // What happens at this second of the loop
+  if (t < PLAYED - 1e-6) {
+    const beats = t / BEAT, bar = Math.floor(beats / 4 + 1e-9), up = beats - 4 * bar >= HELD, now = up && bar === 3 ? between(fingers(TURN[3], 0), rest(), soft((beats - 15.7) / .6)) : pose(beats);
+    return {ctl: `bar${bar + 1}${up ? '-up' : ''}`, cam: `cam-rec${Math.floor(t + 1e-6)}`, now, film: {now}};
+  }
+  const now = t > END - .3 ? between(rest(), fingers(TURN[0], 0), soft((t - END + .3) / .3)) : between(fingers(TURN[3], 0), rest(), soft((t / BEAT - 15.7) / .6));
+  if (t < MADE - 1e-6) { const s = STEPS[Math.floor((t - PLAYED) / STEP + 1e-6)]; return {ctl: 'edit-' + s, cam: 'cam-edit-' + s, now, film: {now}, cover: {now: pose(0), play: true}}; }
+  const f = t - MADE, film = {now: pose(f / BEAT), close: 1 + .15 * soft(f / 3.4)};
+  return {ctl: 'play' + Math.min(7, Math.floor(f / 3.6 * 8)), cam: 'cam-saved', now, film, cover: film};
+}
+const PICTURES = {};
+function scene(L, t) {
+  const S = at_time(t);
+  hero(L, {ctl: PICTURES[S.ctl], cam: PICTURES[S.cam], now: S.now, inCam: shown(CAM, S.film.now, S.film.close), inCtl: S.cover ? shown(COVER, S.cover.now, S.cover.close, S.cover.play, 1.2) : ''});
+}
+function times() {  // When something changes, and every 40 ms while something moves
+  const all = new Set([0]), add = t => { if (t < END - 1e-6) all.add(Math.round(t * 100) / 100); };
+  for (let s = 1; s < PLAYED; s++) add(s);
+  for (let bar = 0; bar < 4; bar++) { add(4 * bar * BEAT); for (let t = (4 * bar + HELD) * BEAT; t < 4 * (bar + 1) * BEAT; t += .04) add(t); }
+  for (let t = PLAYED; t < PLAYED + .24; t += .04) add(t);
+  for (let n = 0; n < 4; n++) add(PLAYED + n * STEP + .005);
+  for (let t = MADE + .005; t < END; t += .1) add(t);
+  const sorted = [...all].sort((a, b) => a - b);
+  return sorted.filter((t, i) => !i || !(sorted[i + 1] - t < .028));  // A browser shows a picture for no less than 20 ms.
+}
+function hero(L, S) {  // L: where everything is, S: what happens now
+  const see = eye(L.eye.pos, L.eye.at, L.eye.f, L.w / 2 + (L.eye.dx || 0), L.eye.cy), a = L.arm, ink = a.ink;
+  const board = poly(see, [[-900, 151, 26], [900, 151, 26], [900, L.board, 26], [-900, L.board, 26]], '#1D2024') + poly(see, [[-900, 150, -8], [900, 150, -8], [900, 151, 26], [-900, 151, 26]], '#0B0C0E') + poly(see, [[-900, 148, 0], [900, 148, 0], [900, 150, 4], [-900, 150, 4]], '#C62828');
+  const lip = poly(see, [[-900, -1, -26], [900, -1, -26], [900, -30, -26], [-900, -30, -26]], '#1D2024');
+  const stand = `<path d="M${a.x - 74} ${a.foot}L${a.x - 52} ${a.foot - 40}H${a.x + 52}L${a.x + 74} ${a.foot}Z" fill="#111214" stroke="${ink}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M${a.x} ${a.foot - 42}V${a.y}" stroke="${ink}" stroke-width="15"/><path d="M${a.clip.x} ${a.clip.y}L${a.x} ${a.y}${a.open ? `L${a.open.x} ${a.open.y}` : ''}" stroke="${ink}" stroke-width="13" fill="none"/>
+    <circle cx="${a.x}" cy="${a.y}" r="22" fill="#111214" stroke="${ink}" stroke-width="7"/>`;
+  const c = a.clip, o = a.open, behind = at(c.x, c.y, c.turn, c.size, jaw(1, .16, ink)), front = at(c.x, c.y, c.turn, c.size, jaw(-1, .16, ink) + holes(ink, '#111214'));
+  const free = o ? at(o.x, o.y, o.turn, o.size, jaw(1, .72, ink) + jaw(-1, .72, ink) + holes(ink, '#111214')) : '';
+  box.style.width = L.w + 'px'; box.style.height = L.h + 'px';
+  box.innerHTML = layer(L.w, L.h, `<rect width="${L.w}" height="${L.h}" fill="#111214"/>${board}`) + `<h1 style="left:${L.title.x}px;top:${L.title.y}px;font-size:${L.title.size}px">Third Hand</h1><p style="left:${L.line.x}px;top:${L.line.y}px;font-size:${L.line.size}px">${L.line.text}</p>`
+    + layer(L.w, L.h, stand + free + behind) + phone(L.cam, S.cam, S.inCam) + layer(L.w, L.h, front) + phone(L.ctl, S.ctl, S.inCtl)
+    + layer(L.w, L.h, lip + keys(see, 24, 96, S.now.down) + hand(see, -1, ...S.now.left, S.now.lift, {width: L.eye.line, out: 60}) + hand(see, 1, ...S.now.right, S.now.lift, {width: L.eye.line, out: 60}));
+}
+const TAG = 'You play. It films you and edits the video.', FILM = {pos: [-90, -150, 560], at: [-36, -4, 0], f: .86, mid: .5, roll: -.62, line: 3};
+const WIDE = {w: 1692, h: 1150, board: 260, eye: {pos: [-28, -350, 425], at: [-28, 60, 0], f: 1700, cy: 905, dx: 0, line: 4}, title: {x: 66, y: 44, size: 118}, line: {x: 71, y: 172, size: 41, text: TAG},
+  ctl: {of: 844, x: 60, y: 256, w: 940, h: 446, edge: 9, round: 42}, cam: {of: 390, x: 1062, y: 44, w: 296, h: 620, edge: 9, round: 42, turn: -8},
+  arm: {ink: '#F3F2EE', x: 1520, y: 430, foot: 712, clip: {x: 1412, y: 300, turn: 187, size: .78}, open: {x: 1598, y: 540, turn: -30, size: .5}}};
+const SMALL = {w: 780, h: 1390, board: 260, eye: {pos: [-66, -350, 425], at: [-66, 60, 0], f: 960, cy: 1246, dx: 0, line: 3}, title: {x: 34, y: 34, size: 112}, line: {x: 38, y: 158, size: 35, text: TAG},
+  ctl: {of: 844, x: 22, y: 752, w: 736, h: 350, edge: 8, round: 36}, cam: {of: 390, x: 150, y: 236, w: 236, h: 494, edge: 8, round: 34, turn: -8},
+  arm: {ink: '#F3F2EE', x: 566, y: 566, foot: 1080, clip: {x: 438, y: 440, turn: 187, size: .7}, open: {x: 664, y: 664, turn: -30, size: .5}}};
+</script>

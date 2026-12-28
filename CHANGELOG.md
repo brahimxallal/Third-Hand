@@ -60,6 +60,8 @@
 - One line says what stands in the way of the next take, and how far its video is.
 
 ### Changed
+- The camera of the demo films sharp hands that play the chords you see, in place of a small blurry picture. On a PC, a Mac or
+  Linux the demo needs nothing but Python, and the README shows how to start it.
 - Windows asks for administrator rights once, at the end of the first install, for everything that a phone needs. Whoever comes
   from an older version gets that one question when Third Hand opens. It no longer comes when you turn on the camera.
 - An installed Third Hand opens faster, because it no longer unpacks itself at every start.

@@ -3,7 +3,6 @@
 It takes the same messages and answers with the same reports, so the demo phones behave like real ones.
 """
 
-import base64
 import json
 import math
 import secrets
@@ -11,6 +10,7 @@ import struct
 import tempfile
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import cover
@@ -18,20 +18,12 @@ import live_picture
 from api import Refused
 
 TICK = 0.1
-# What the demo's camera films: a keyboard and the word Demo, two pictures of 256 by 144 in VP8, as a browser wrote them.
-PICTURES = [base64.b64decode(picture) for picture in (
-    "cBkAnQEqAAGQAAqHCIWFiJmEiDgCIkt4unK/zNLJdHLtQn6A9EWHCOutm1sMweVqRH/W/q8qWdzKYl6iNrUfEZ5WpEgDWJ5QzinawHWHJc8+Y/SXhP3e5RnS"
-    "z+0QQC95/rYZg8rUeqjrrZs49VIkHmze5miQWRui/XtEZtZy8q2HXZIy267/uT0CPfZNcewfMeQUvqbSFaa1zy9LWta1rWta1eePiMa5aAWY8xhSZ56f1+0z"
-    "0Mgmaq7zOdSu7rR5RbGFJnhbzsBGFFIN72+HEmABQDsA/pZuI/nGzBKMdHQUSGRIfIqJ6A190tLInFsByVkmD8K8zvx7GHsPbK6cdje/hu51GoHRK5ERzwHO"
-    "uyhIASSCiaqCsGPbRK+TGPYhEumugVaqSx8E/iTptey6jLULc6FNj1LLwbYzjFY5BBxBuz0oJ/BUwk07bc9SDYnRP/iLpv2xwUuiQuSoq2aZz1OhXfb4PGR1"
-    "2ctcCjThFUEbEm5pwA4iKBIdnl084RwrfB4yOuzfa3HIe7Mi3ZZNUxg9rRgyudlHNUSmjH3wJgJDyjLgMvxoaVITgHavyMDuHiA3niUBcq3iy+MMRD4WbDiU"
-    "wA==",
-    "cBkAnQEqAAGQAAqHCIWFiJmEiDgCIkawg3K79YpZfo5dqSZYr/KaDJiRtswqNPFDwf5xxXAS8ryQEfxOxkOVSNtmFQFIxrJbjxvK8FVGAktW0CCEio6mhaGJ"
-    "9NAL3n9BkxI22X7EMmJGyJP/wXs2TgLFkYYaE9v71uF4kSRA7wRGVsk5CstX7TV/uBIEEEYiPuNHzY97oXhQ9LjDxNn6F/ZXnWlRrdfhDqISBTC/m4gcYGCB"
-    "qG+X2fN/wVMJXr4KWnmsQ3XwBiPhA3G54NSI8q9C8HAA/pZs4/nGuBGKdHQUSGMF7cO3jjSX0tLInFr9KMbFtXbzsEwKIz4XL3XiRKbEqH/9nzS6Kxmh53Kr"
-    "X7jIASSCiaqCsGPbRK+TzRCk9nbld8cR8cvdQzSWCmIpwxJQKAn7vg8slwnRVv3zIC5YMAWCbeLodgA9sEBIiPR0n5COA3753Bd3RP7nEF5bh9dUa1wC+Zkp"
-    "7Kn5COA375jgeoCaecNIU3weL/s6/0fZtZ6s9p4D1p7K1V/aqBEW4oQNGu8YwKGauokc3PMj9nqsIX8nOVDGsykzSmQRNzrfRiJ+duS+KWtSkwHf7HNsYGTd"
-    "1AA=")]
+
+def pictures():
+    """What the camera of the demo sees: the hands that hold the first of DemoLive's four chords, the hands on their way to it, and so on.
+    Such a file has a picture in VP8 inside, as a film needs it. scripts/pictures/make.py draws them."""
+    found = [path.read_bytes() for path in sorted((Path(__file__).resolve().parent / "demo").glob("*.webp"))]
+    return [data[20:20 + int.from_bytes(data[16:20], "little")] for data in found]
 
 
 class DemoLive:
@@ -42,6 +34,7 @@ class DemoLive:
     # A turn of four chords in any key, as half tones above its first note
     TURN = {"major": ((0, 12, 16, 19), (-1, 7, 11, 14), (-3, 7, 12, 16), (-7, 9, 12, 16)),
             "minor": ((0, 12, 15, 19), (-4, 12, 15, 19), (3, 10, 15, 19), (-2, 10, 14, 17))}
+    HELD = 3.7  # Of the four beats of a chord. Then the hands go to the next one.
 
     def __init__(self, rig):
         self.rig = rig
@@ -73,7 +66,7 @@ class DemoLive:
         def run():
             while self.rig.played.eyes:
                 beat, (tonic, mode) = time.monotonic() * self.rig.tempo / 60, self.rig.played.song or (0, "major")
-                pressed = self.rig.is_playing and beat % 4 < 3.7
+                pressed = self.rig.is_playing and beat % 4 < self.HELD
                 self.rig.played.hold("demo", {(0, 48 + tonic + step) for step in self.TURN[mode][int(beat / 4) % 4]} if pressed else ())
                 time.sleep(.02)
             self.playing = False
@@ -155,8 +148,9 @@ class DemoLive:
         return True
 
 
-def film(seconds):
-    """A silent WebM film of the two pictures in turn, in which a browser finds every place at once."""
+def film(seconds, began=0.0, tempo=120.0):
+    """A silent WebM film of somebody who plays what the small keyboard showed since then, see DemoLive.play_keys(). A browser finds every
+    place in it at once, because each picture stands for itself."""
     def part(name, *inside):
         body = b"".join(inside)
         return bytes.fromhex(name) + (1 << 56 | len(body)).to_bytes(8, "big") + body
@@ -164,10 +158,17 @@ def film(seconds):
     def number(name, value):
         return part(name, value.to_bytes(4, "big"))
 
-    rows = [part("1f43b675", number("e7", 500 * n), part("a3", b"\x81\0\0\x80", PICTURES[n % 2])) for n in range(int(2 * seconds) + 1)]
+    seen, beat, shown = pictures(), 60 / tempo, {}
+    for bar in range(int(began / beat / 4), int((began + seconds) / beat / 4) + 1):
+        for beats, picture in ((4 * bar, seen[2 * (bar % 4)]), (4 * bar + DemoLive.HELD, seen[2 * ((bar + 1) % 4) + 1])):
+            if beats * beat < began + seconds:
+                shown[max(0, math.ceil(1000 * (beats * beat - began)))] = picture  # The last one before the film began is its first.
+    shown.setdefault(int(1000 * seconds), shown[max(shown)])
+    rows = [part("1f43b675", number("e7", at), part("a3", b"\x81\0\0\x80", picture)) for at, picture in shown.items()]
+    wide, high = struct.unpack("<HH", seen[0][6:10])
     about = part("1549a966", number("2ad7b1", 1000000), part("4489", struct.pack(">d", 1000 * seconds)), part("4d80", b"demo"),
                  part("5741", b"demo")) + part("1654ae6b", part("ae", number("d7", 1), number("73c5", 1), number("83", 1), part("86", b"V_VP8"),
-                                                                part("e0", number("b0", 256), number("ba", 144))))
+                                                                part("e0", number("b0", wide), number("ba", high))))
     return part("1a45dfa3", number("4286", 1), number("42f7", 1), number("42f2", 4), number("42f3", 8), part("4282", b"webm"),
                 number("4287", 2), number("4285", 2)) + part("18538067", about, *rows)
 
@@ -253,7 +254,7 @@ class DemoCamera:
         last = self.known.get(key)
         if last and keep:
             last.state, last.since = "sending", time.monotonic()
-            last.long = last.since - last.began
+            last.long, last.tempo = last.since - last.began, self.rig.tempo
             last.shown = {"late": 0, "plans": {style: [
                 {"start": 0, "end": last.long, "fade_in": .3, "fade_out": .8, "aim": [.5, .5],
                  "keyframes": [[0, 1], *([last.long * at, 1.15] for at in places), [last.long, 1]]} for places in ways]
@@ -308,7 +309,7 @@ class DemoCamera:
 
         def opened(mode):
             stream = tempfile.TemporaryFile()
-            stream.write(film(last.long))
+            stream.write(film(last.long, last.began, last.tempo))
             stream.seek(0)
             return stream
         return last and SimpleNamespace(name=last.name, open=opened)

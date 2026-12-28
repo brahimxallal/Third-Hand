@@ -3915,8 +3915,10 @@ def demo_camera(browser, base):
     film = page.evaluate("""async key => { const plan = await (await fetch('/api/cover/' + key + '/plan')).json(), video = document.createElement('video');
         video.src = '/api/cover/' + key + '/preview?sound=raw&n=1#t=1';
         await new Promise((done, bad) => { video.onseeked = done; video.onerror = () => bad(video.error); });
-        return [video.duration, video.currentTime, plan.plans.normal[0].end, Object.keys(plan.plans)]; }""", cover["key"])
+        return [video.duration, video.currentTime, plan.plans.normal[0].end, Object.keys(plan.plans), video.videoWidth, video.videoHeight]; }""",
+                         cover["key"])
     assert abs(film[0] - film[2]) < .01 and film[1] == 1 and film[3] == ["normal", "downbeats", "studied"], film
+    assert film[4:] == [720, 1280], film  # Upright and sharp, as the camera of a phone films it.
 
     # Another sound only writes the video anew, another edit frames it again.
     for tap, step in (({"type": "coverAudio", "sound": "raw"}, "export"), ({"type": "coverStyle", "style": "normal", "mix": 0}, "frame")):
