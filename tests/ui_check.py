@@ -3146,15 +3146,17 @@ def own_order(browser, base):
     def pad(name):
         return f'.pad:has-text("{name}")'
 
-    def carry(name, to):
+    def carry(name, to, rest=30):
         """Takes one to the place of another. Both are measured at once: a redraw between two questions leaves one without a place."""
         right, down = page.evaluate("""names => { const [a, b] = names.map(name => Array.from(document.querySelectorAll('.pad')).find(p => p.textContent.includes(name)).getBoundingClientRect());
             return [b.left - a.left, b.top - a.top]; }""", [name, to])
-        hold(page, pad(name), right, down)
+        hold(page, pad(name), right, down, rest)
 
     def both(*keyboards):
         for phone in (page, other):
-            phone.wait_for_function(f"want => JSON.stringify({KEYBOARDS}) === JSON.stringify(want)", arg=list(keyboards))
+            with contextlib.suppress(AssertionError):
+                until(lambda: phone.evaluate(KEYBOARDS) == list(keyboards))
+            assert phone.evaluate(KEYBOARDS) == list(keyboards), f"{phone.evaluate(KEYBOARDS)} instead of {keyboards}"
 
     both("Suitcase, Grand Piano, Dirty Clav, Warm Pad", "Finger Bass, Mono Synth, Upright, Slap Bass")
     # Let go where it was: its name. A color that it has stays, and the keyboard stays the one that Live says.
@@ -3174,10 +3176,10 @@ def own_order(browser, base):
     assert rig.data["trackMeta"][raw] == {"color": "#336699", "label": "Church Piano", "bus": ""}, rig.data["trackMeta"]
     assert sent == ["configure"] and page.evaluate(SOUNDS_ON) == playing, f"Holding a sound did {sent}"
 
-    # Taken along: to the first place, and to the other keyboard.
+    # Taken along: to the first place, and to the other keyboard in one go. Where the finger lets go counts, also in full swing.
     carry("Warm Pad", "Suitcase")
     both("Warm Pad, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright, Slap Bass")
-    carry("Slap Bass", "Suitcase")
+    carry("Slap Bass", "Suitcase", rest=0)
     both("Warm Pad, Slap Bass, Suitcase, Church Piano, Dirty Clav", "Finger Bass, Mono Synth, Upright")
     assert set(sent) == {"configure"} and page.evaluate(SOUNDS_ON) == playing and dialog.count() == 0, f"Moving a sound did {sent}"
     page.click("#tabMix")
@@ -6443,6 +6445,7 @@ def answers(browser, base):
     page.wait_for_function("$('songsWord').textContent === 'Songs failed'")
     page.click("#tabSong")
     page.locator(".row.bad", has_text="fail to load").wait_for()
+    until(lambda: songs.active["title"] == "Good One")
 
     # A lost request is not a video that this phone can't show.
     asked = []
@@ -6571,10 +6574,11 @@ def touch(page, selector):
     def send(kind, *points):
         line.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y} for x, y in points]})
 
-    def move(right, down, steps=6):
+    def move(right, down, steps=6, rest=30):
         for step in range(1, steps + 1):
             send("touchMove", (at[0] + right * step / steps, at[1] + down * step / steps))
-            page.wait_for_timeout(30)
+            if rest:
+                page.wait_for_timeout(rest)
         at[0] += right
         at[1] += down
     return SimpleNamespace(down=lambda: send("touchStart", at), move=move, up=lambda: send("touchEnd"), cancel=lambda: send("touchCancel"))
@@ -6590,8 +6594,8 @@ MENU = """el => { const box = el.getBoundingClientRect(), at = {bubbles: true, c
     clientY: box.y + box.height / 2}; return !document.elementFromPoint(at.clientX, at.clientY).dispatchEvent(new MouseEvent('contextmenu', at)); }"""
 
 
-def hold(page, selector, right=0, down=0):
-    """Holds something until it is in hand, takes it somewhere, and lets go."""
+def hold(page, selector, right=0, down=0, rest=30):
+    """Holds something until it is in hand, takes it somewhere, and lets go. Without a rest it lets go in full swing."""
     finger = touch(page, selector)
     finger.down()
     page.wait_for_function("app.dragging > 0 || document.querySelector('.inhand')")
@@ -6600,7 +6604,7 @@ def hold(page, selector, right=0, down=0):
     assert page.locator(selector).first.evaluate(MENU), f"{selector}: Android opens its own menu there."
     assert page.evaluate(state) == before, f"{selector}: Android's menu took it out of the hand."
     if right or down:
-        finger.move(right, down)
+        finger.move(right, down, rest=rest)
     finger.up()
     page.wait_for_function("!app.dragging && !document.querySelector('.inhand')")
 

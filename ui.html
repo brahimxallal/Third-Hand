@@ -1847,6 +1847,18 @@ function inHand(box, options) {
     }
   });
 }
+// Sortable looks every 50 ms where the finger is, and not at what still flies to its new place. Where the finger lets go counts, also
+// in full swing: all are at their places then, and it looks once more before it puts down what it has.
+document.addEventListener('pointerup', function() {
+  var from = Sortable.active;
+  if (!from) return;
+  document.querySelectorAll(from.option('draggable')).forEach(function(el) {
+    clearTimeout(el.animated);
+    el.animated = el.animatingX = el.animatingY = false;
+    el.style.transition = el.style.transform = '';
+  });
+  from._emulateDragOver();
+}, true);
 // Hold something that stays where it is. held(el) comes while the finger is still down, over(x) goes along with it and done()
 // comes when it leaves. The click of that finger is no tap. The other mouse button and the menu key do the same.
 var letGo = null;
