@@ -4,7 +4,7 @@ import ctypes
 import sys
 import time
 
-WM_CLOSE, CONTROL, COMMA, ALT, NOTHING, UP = 0x10, 0x11, 0xBC, 0x12, 0xE8, 2  # No keyboard has the key NOTHING.
+CONTROL, COMMA, ALT, NOTHING, UP = 0x11, 0xBC, 0x12, 0xE8, 2  # No keyboard has the key NOTHING.
 
 
 def _user32():
@@ -46,7 +46,8 @@ def close(processes):
         return False
     user = _user32()
     windows = [found[0] for process in processes if (found := _windows(user, {process}))]
-    return bool(windows) and all([user.PostMessageW(window, WM_CLOSE, 0, 0) for window in windows])
+    # WM_SYSCOMMAND with SC_CLOSE, which is what the X sends. A bare WM_CLOSE also comes from the Task Manager.
+    return bool(windows) and all([user.PostMessageW(window, 0x112, 0xF060, 0) for window in windows])
 
 
 def _to_front(user, window):
