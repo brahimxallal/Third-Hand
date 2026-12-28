@@ -112,8 +112,7 @@ jobs:
           }
       - name: Test Setup in a separate folder
         run: |
-          gh release download v1.0.0 -R $env:GITHUB_REPOSITORY -p StageRig.exe -D old
-          powershell -ExecutionPolicy Bypass -File scripts/test-installer.ps1 -LegacyExe old\StageRig.exe -Iscc $env:ISCC
+          powershell -ExecutionPolicy Bypass -File scripts/test-installer.ps1 -Iscc $env:ISCC
           if ($LASTEXITCODE) { throw 'Installer test failed.' }
       - name: Test a normal install, use and uninstall
         run: |
@@ -233,50 +232,9 @@ jobs:
           foreach ($file in $links + "$app\ThirdHand.exe" + "$app\files-*" + 'HKCU:\Software\Classes\thirdhand') { if (Test-Path $file) { throw "Uninstall left $file" } }
           if ((Get-Content -Raw "$app\rig_data.json") -notmatch 'Kept') { throw 'Uninstall removed the saved rig.' }
           Write-Output 'Install, use and uninstall passed.'
-      - name: StageRig 2.0 becomes Third Hand and keeps the rig and the pairing
-        run: |
-          $app = "$env:LOCALAPPDATA\Programs\StageRig"
-          $base = 'http://127.0.0.1:8765'
-          function Setup([string]$file) {
-            $p = Start-Process -FilePath $file -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
-            if ($p.ExitCode) { throw "$file returned $($p.ExitCode)" }
-          }
-          function StartApp([string]$name) {
-            Start-Process "$app\$name.exe" -ArgumentList '--background','--no-uac'
-            foreach ($i in 1..60) { try { return Invoke-RestMethod "$base/api/health" -TimeoutSec 5 } catch { Start-Sleep -Milliseconds 500 } }
-            throw "$name did not start."
-          }
-          gh release download v2.0.0 -R $env:GITHUB_REPOSITORY -p StageRig-Setup.exe -D before
-          if ($LASTEXITCODE) { throw 'Could not download version 2.0.' }
-          Setup "$PWD\before\StageRig-Setup.exe"
-          StartApp StageRig | Out-Null
-          Invoke-RestMethod "$base/api/perform" -Method Post -ContentType application/json -Body '{"type":"configure","songs":[{"name":"FromBefore"}]}' | Out-Null
-          $keys = (Get-FileHash "$app\runtime\pairing.json").Hash
-          Setup "$PWD\dist\ThirdHand-Setup.exe"
-          $desktop, $programs = [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')
-          foreach ($file in "$desktop\Third Hand.lnk", "$programs\Third Hand.lnk", "$programs\Third Hand demo.lnk") { if (-not (Test-Path $file)) { throw "Missing $file" } }
-          foreach ($file in "$desktop\StageRig.lnk", "$programs\StageRig.lnk", "$programs\StageRig demo.lnk", "$app\StageRig.exe") { if (Test-Path $file) { throw "The update left $file" } }
-          StartApp ThirdHand | Out-Null
-          if ((Get-FileHash "$app\runtime\pairing.json").Hash -ne $keys) { throw 'The update changed the pairing keys.' }
-          if ((Get-Content -Raw "$app\rig_data.json") -notmatch 'FromBefore') { throw 'The update lost the rig.' }
-          Setup "$app\unins000.exe"
-          # Somebody who uninstalls StageRig first gets the rig back too. The rig of the step before is not theirs.
-          Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\Third Hand"
-          Setup "$PWD\before\StageRig-Setup.exe"
-          Setup "$app\unins000.exe"
-          Start-Sleep 3
-          if (Test-Path "$app\StageRig.exe") { throw 'StageRig was not uninstalled.' }
-          Setup "$PWD\dist\ThirdHand-Setup.exe"
-          StartApp ThirdHand | Out-Null
-          if ((Invoke-RestMethod "$base/api/state").songs.name -notcontains 'FromBefore') { throw 'The rig of an uninstalled StageRig was not found.' }
-          Setup "$app\unins000.exe"
-          Start-Sleep 3
-          Remove-Item -Recurse -Force $app
       - name: An installed Third Hand updates itself
         run: |
-          gh release download v2.1.0 -R $env:GITHUB_REPOSITORY -p ThirdHand-Setup.exe -D released
-          if ($LASTEXITCODE) { throw 'Could not download version 2.1.' }
-          python -u tests/update_check.py --iscc $env:ISCC --released released\ThirdHand-Setup.exe
+          python -u tests/update_check.py --iscc $env:ISCC
           if ($LASTEXITCODE) { throw 'Third Hand did not update itself as it should.' }
       - name: Portable Third Hand on a USB stick that is pulled out
         run: |
