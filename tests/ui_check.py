@@ -7342,6 +7342,7 @@ def stage_keys(browser, base):
                 page.wait_for_selector(".pad")
                 for width, height in ((390, 664), (320, 568), (740, 300)):
                     page.set_viewport_size({"width": width, "height": height})
+                    drawn(page)
                     shows(words)
                     assert not page.evaluate(KEYS_LINE), f"{width}x{height}, {ears}: {page.evaluate(KEYS_LINE)}"
                     assert page.locator("#playLine").bounding_box()["height"] <= 49, f"{width}x{height}, {ears}: {page.locator('#playLine').bounding_box()}"
