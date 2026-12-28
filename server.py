@@ -33,6 +33,7 @@ import ableton_setup
 import api
 import cover
 import live_picture
+import live_window
 from api import Refused, flow
 from camera import Camera
 from camera_ingest import PIECE, Whip
@@ -585,6 +586,7 @@ class RigController:
     script = None    # What the log knows about the script in Live
     guards = None, 0  # The script that held Automation Arm off, and how often the log knows of
     touched = -60.0  # When a phone last asked for something.
+    reopening, CLOSES = False, 180  # Whether Live closes to open again, and the seconds that somebody may take to save the set.
     quiet = "", ""   # Why nothing comes from Live, see ableton_setup.why_silent()
     beat, songs_told = 0.0, None  # When the heartbeat last came around, and what it found out for health().
     data_lock = threading.Lock()  # One change of the saved rig at a time, so that `lock` stays free while the disk works.
@@ -1424,6 +1426,39 @@ class RigController:
         if self.quiet != before and self.quiet[0]:
             obs.log("live-silent", reason=self.quiet[0], program=self.quiet[1])
 
+    def reopen_live(self) -> None:
+        """Close Live, finish what waits for that, and open it again. Whoever clicks Cancel in Live's question about the set keeps it open."""
+        with self.lock:
+            if self.reopening:
+                return
+            if self.connected and (self.is_playing or self.is_recording()):
+                raise Refused("Stop Live first.", status=409)
+            program = ableton_setup.live_program(self.osc_install.get("live", ""))  # Now, while it can still be seen where it runs.
+            if not program:
+                raise Refused("Close Live yourself and open it again.", status=409)
+            if ableton_setup.live_running() and not live_window.close(ableton_setup.lives()):
+                raise Refused("Windows doesn't let Third Hand close Live. Close it yourself and open it again.", status=409)
+            self.reopening = True
+        threading.Thread(target=self._reopen, args=(program,), daemon=True).start()
+
+    def _reopen(self, program) -> None:
+        try:
+            until = time.monotonic() + self.CLOSES
+            while ableton_setup.live_running():
+                if time.monotonic() > until:
+                    obs.log("live-reopen", level="warn", reason="Live stayed open")
+                    return
+                time.sleep(.5)
+            self.osc_install = ensure_ableton_osc_installed()
+            self.live_program = program
+            with own_files_aside():
+                os.startfile(program)
+            obs.log("live-reopen", reason="opened again")
+        except (OSError, AttributeError) as e:
+            obs.record_error("live-reopen", e)
+        finally:
+            self.reopening = False
+
     def _show_code(self) -> None:
         """Live has opened Third Hand, so nobody sees a window. Where phones have no way to this PC yet, the one with the code comes by
         itself, but never over somebody who plays or has a phone here."""
@@ -2133,7 +2168,8 @@ class RigController:
         told = tell() if tell else {"state": "silent"} if not self.connected else \
             {"script": "", "state": "ok" if self.performance.bridge and self.performance.can_shift else "old"}
         return {**told, "connected": self.connected, "heard_ms": int((now - self.last_rx_mono) * 1000) if self.last_rx_mono > 0 else None,
-                "installed": self.osc_install.get("status", ""), "missing": self.quiet[0], "in_the_way": self.quiet[1]}
+                "installed": self.osc_install.get("status", ""), "missing": "closing" if self.reopening else self.quiet[0],
+                "in_the_way": self.quiet[1]}
 
     def _camera_health(self, told) -> dict:
         """told: what the phones know about it. To ask the camera itself would mean a look at the disk."""
@@ -3390,6 +3426,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if why not in ("", "no"):  # A no is an answer like a yes. This one isn't the user's.
                     raise Refused("This PC doesn't let Third Hand change that. Ask the person who looks after it.", status=409, reason=why)
                 self._send_json({"ok": True, "firewall_ok": ok})
+                return
+            if action == "reopen-live":
+                rig.reopen_live()
+                self._send_json({"ok": True})
+                return
+            if action == "live-settings":
+                if not live_window.show_settings(ableton_setup.lives()):
+                    raise Refused("Go to Live and press Ctrl and comma. That opens its settings.", status=409)
+                self._send_json({"ok": True})
                 return
             if action == "unlock-osc":
                 if rig.osc_install.get("status") == "locked":

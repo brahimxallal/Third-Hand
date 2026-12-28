@@ -66,6 +66,11 @@ def _lives():
     return {number: name for number, name in _programs() if re.match(r"ableton live\b.*\.exe$", name, re.I)}
 
 
+def lives():
+    """The numbers of the Lives that run, for live_window.py."""
+    return list(_lives())
+
+
 def live_running():
     return bool(_lives())
 
@@ -315,17 +320,17 @@ def install(bundle, force=False):
     return dict(result, others=others)
 
 
-def _install(bundle, force, info, parent):
-    dest = parent / "AbletonOSC"
-    result = dict(path=str(dest), live=info["version"], configured=info["configured"])
-    available = (bundle / "__init__.py").is_file()
-    locked = dest.is_dir() and _locked(dest)
 def unlock(folder, as_admin):
     """Give this folder the access of the User Library around it again. as_admin starts a program of Windows after the user said yes."""
     # /L: a link in there changes only itself.
     return as_admin("icacls.exe", f'"{folder}" /reset /T /C /L /Q')
 
 
+def _install(bundle, force, info, parent):
+    dest = parent / "AbletonOSC"
+    result = dict(path=str(dest), live=info["version"], configured=info["configured"])
+    available = (bundle / "__init__.py").is_file()
+    locked = dest.is_dir() and _locked(dest)
     installed = not locked and (dest / "__init__.py").is_file()
     if info["configured"] and not parent.parent.is_dir():
         return dict(result, ok=False, status="library_offline")
