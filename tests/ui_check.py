@@ -1826,6 +1826,15 @@ def at_the_turn(browser, base):
     for way in ("shown", "late"):
         assert len(page.evaluate(way)) == 1, f"Two bars are lit at once: {way}."
         assert page.evaluate(way)[0] > 0, f"After standing still the chart shows the bar behind the part: {way}."
+    # What the PC said last, and the moment the page draws in, can lie a hair before the turn. Only a Live that plays behind the part is shown there.
+    bars = page.evaluate("""() => { const [start, end] = app.state.looping, tempo = app.state.tempo, real = performance.now; let t = performance.now();
+        performance.now = () => t;
+        const lit = (said, drawn) => { Clock.reset(); Clock.sample({song_time: start, tempo: tempo, is_playing: false, sent: t, age: 0});
+            Clock.sample({song_time: said, tempo: tempo, is_playing: true, sent: t, age: 0}); t += (drawn - said) * 60000 / tempo; Song.fit();
+            return Array.from(document.querySelectorAll('.map .bar.at')).map(b => b.dataset.beat - start); };
+        const all = [lit(end - .00007, end + .03), lit(end - .5, end - .0005), lit(end - .0005, end - .0005), lit(end, end + .03)];
+        performance.now = real; Clock.reset(); return all; }""")
+    assert bars == [[0], [0], [0], [8]], f"A hair before the turn the chart shows the bar behind the part: {bars}"
     rig.perform({"type": "stop"})
     songs.do({"do": "close"})
     page.close()

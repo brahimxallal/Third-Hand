@@ -620,7 +620,7 @@ var Song = (function() {
     // Live turns back at the end of a part that repeats. The phone hears of it a moment later, so it turns by itself, however long
     // it stood still. Only when Live itself said that it plays behind that end, it does.
     var turn = live && plays() && app.state.looping;
-    if (turn && t >= turn[1] && Clock.said() < turn[1] - .001) t = turn[0] + (t - turn[0]) % (turn[1] - turn[0]);
+    if (turn && t > turn[1] - .002 && Clock.said() < turn[1]) t = turn[0] + Math.max(0, t - turn[1]) % (turn[1] - turn[0]);  // A bar begins a hair early here, see barAt.
     if (!band && id('songNeedle')) {
       var start = drawn.lines[0], running = plays() || takePhase() !== 'idle';
       id('songNeedle').style.left = Math.min(100,Math.max(0,100*(t-start)/(chart.end-start))) + '%';
