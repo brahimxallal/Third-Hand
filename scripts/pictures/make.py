@@ -48,6 +48,7 @@ def drawing(size, scale=1):
     page = browser.new_page(viewport={"width": size[0], "height": size[1]}, device_scale_factor=scale)
     page.route("**/pictures/*", lambda route: route.fulfill(path=HERE / route.request.url.rsplit("/", 1)[1]))
     page.goto(base + "/pictures/top.html")
+    page.evaluate("Hands.load('pictures/hand.glb')")
     return page
 
 
@@ -74,7 +75,7 @@ def film():
     page = drawing((720, 1280))
     page.add_style_tag(content='b{position:absolute;left:44px;top:40px;font:700 44px "Space Grotesk";color:#A6ACB5;letter-spacing:-.02em}')
     for n in range(8):
-        page.evaluate("""n => { box.style.cssText = 'width:720px;height:1280px'; box.innerHTML = picture(720, 1280, fingers(TURN[n >> 1], 1 - n % 2), {...FILM, line: 4}) + '<b>Demo</b>'; }""", n)
+        page.evaluate("""n => { box.style.cssText = 'width:720px;height:1280px'; box.innerHTML = picture(720, 1280, fingers(TURN[n >> 1], 1 - n % 2), {...FILM, line: 4}) + '<b>Demo</b>'; return drawn(); }""", n)
         page.evaluate("document.fonts.ready")
         picture_of(page.screenshot()).save(ROOT / "demo" / f"{n // 2 + 1}-{'up' if n % 2 else 'held'}.webp", quality=60, method=6)
     page.close()
@@ -162,7 +163,7 @@ def top():
         page.evaluate("document.fonts.ready")
         times, images = page.evaluate("times()"), []
         for t in times:
-            page.evaluate(f"t => {{ scene({layout}, t); return Promise.all(Array.from(document.images, i => i.decode())); }}", t)
+            page.evaluate(f"t => {{ scene({layout}, t); return drawn(); }}", t)
             images.append(picture_of(page.screenshot()))
         save(name, images, times + [page.evaluate("END")], 192, rounded(size, (0, 0) + size, corner))
         page.close()
@@ -289,7 +290,7 @@ if __name__ == "__main__":
         time.sleep(.05)
     base, chosen = f"http://127.0.0.1:{port}", os.environ.get("STAGERIG_BROWSER", "chrome")
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(args=["--no-proxy-server"], **({"executable_path": chosen} if os.path.isfile(chosen) else {"channel": chosen}))
+        browser = playwright.chromium.launch(args=["--no-proxy-server", "--enable-unsafe-swiftshader"], **({"executable_path": chosen} if os.path.isfile(chosen) else {"channel": chosen}))
         for part in sys.argv[1:] or ("film", "top", "stage", "song", "mixer", "window"):
             begun = time.monotonic()
             globals()[part]()

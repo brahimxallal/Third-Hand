@@ -4,7 +4,7 @@ Third Hand itself is released under the MIT License (see LICENSE). This file lis
 the app contains and what it downloads. Versions are the ones pinned in the build, in
 studio.py and in camera_ingest.py. Licenses were read from package data on PyPI, license
 files on GitHub, model pages on Hugging Face and the files inside the downloads, between 23
-and 26 December 2026.
+and 28 December 2026.
 
 
 Inside ThirdHand.exe and ThirdHand-Setup.exe
@@ -115,3 +115,10 @@ HTDemucs 6-source separation model (htdemucs_6s_fp16weights.onnx)
   https://github.com/facebookresearch/demucs
   ONNX file: https://huggingface.co/StemSplitio/htdemucs-6s-onnx, under the MIT License there.
   Not checked: whether the training recordings allow selling an app that uses these weights.
+
+
+Only in the repository, for the pictures of the README and the film of the demo
+
+Hand model "generic-hand" of the WebXR Input Profiles 1.0.20 (scripts/pictures/hand.glb)
+  MIT License, Copyright (c) 2019 Amazon, see scripts/pictures/hand-LICENSE.md.
+  https://www.npmjs.com/package/@webxr-input-profiles/assets

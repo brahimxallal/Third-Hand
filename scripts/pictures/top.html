@@ -4,7 +4,7 @@
 html,body{margin:0;background:#111214}#box{position:relative;overflow:hidden}svg{display:block;position:absolute;inset:0}
 .screen{position:absolute;background:#0B0C0E;border:3px solid #464C56;box-sizing:border-box;overflow:hidden}.screen div{position:absolute;overflow:hidden}.screen img{position:absolute;display:block;width:100%;height:100%}
 h1,p{position:absolute;margin:0;font-family:"Space Grotesk";white-space:nowrap}h1{color:#F3F2EE;font-weight:700;letter-spacing:-.035em;line-height:1}p{color:#A6ACB5;font-weight:500;letter-spacing:-.01em;line-height:1.3}
-</style><div id="box"></div><script src="scene.js"></script><script>
+</style><div id="box"></div><script src="scene.js"></script><script src="hands.js"></script><script>
 // The third hand of the banner: a clip with teeth, its point to the right, open by an angle. Its pivot is at 0, 0.
 const turn = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
 const JAW = [[178, 1087], [340, 1040], [770, 770], [775, 718], [755, 748], [716, 733], [708, 770], [670, 757], [662, 795], [623, 780], [615, 818], [573, 803], [566, 843], [526, 826], [515, 866], [478, 850], [463, 895], [355, 940], [250, 925], [150, 905], [108, 995]]
@@ -33,7 +33,7 @@ function at_time(t) {  // What happens at this second of the loop
   const f = t - MADE, film = {now: pose(f / BEAT), close: 1 + .15 * soft(f / 3.4)};
   return {ctl: 'play' + Math.min(7, Math.floor(f / 3.6 * 8)), cam: 'cam-saved', now, film, cover: film};
 }
-const PICTURES = {};
+const PICTURES = {}, drawn = () => Promise.all([...document.querySelectorAll('img, image')].map(i => i.decode()));
 function scene(L, t) {
   const S = at_time(t);
   hero(L, {ctl: PICTURES[S.ctl], cam: PICTURES[S.cam], now: S.now, inCam: shown(CAM, S.film.now, S.film.close), inCtl: S.cover ? shown(COVER, S.cover.now, S.cover.close, S.cover.play, 1.2) : ''});
@@ -49,7 +49,7 @@ function times() {  // When something changes, and every 40 ms while something m
   return sorted.filter((t, i) => !i || !(sorted[i + 1] - t < .028));  // A browser shows a picture for no less than 20 ms.
 }
 function hero(L, S) {  // L: where everything is, S: what happens now
-  const see = eye(L.eye.pos, L.eye.at, L.eye.f, L.w / 2 + (L.eye.dx || 0), L.eye.cy), a = L.arm, ink = a.ink;
+  const see = eye(L.eye.pos, L.eye.at, L.eye.f, L.w / 2, L.eye.cy), a = L.arm, ink = a.ink;
   const board = poly(see, [[-900, 151, 26], [900, 151, 26], [900, L.board, 26], [-900, L.board, 26]], '#1D2024') + poly(see, [[-900, 150, -8], [900, 150, -8], [900, 151, 26], [-900, 151, 26]], '#0B0C0E') + poly(see, [[-900, 148, 0], [900, 148, 0], [900, 150, 4], [-900, 150, 4]], '#C62828');
   const lip = poly(see, [[-900, -1, -26], [900, -1, -26], [900, -30, -26], [-900, -30, -26]], '#1D2024');
   const stand = `<path d="M${a.x - 74} ${a.foot}L${a.x - 52} ${a.foot - 40}H${a.x + 52}L${a.x + 74} ${a.foot}Z" fill="#111214" stroke="${ink}" stroke-width="7" stroke-linejoin="round"/>
@@ -60,13 +60,13 @@ function hero(L, S) {  // L: where everything is, S: what happens now
   box.style.width = L.w + 'px'; box.style.height = L.h + 'px';
   box.innerHTML = layer(L.w, L.h, `<rect width="${L.w}" height="${L.h}" fill="#111214"/>${board}`) + `<h1 style="left:${L.title.x}px;top:${L.title.y}px;font-size:${L.title.size}px">Third Hand</h1><p style="left:${L.line.x}px;top:${L.line.y}px;font-size:${L.line.size}px">${L.line.text}</p>`
     + layer(L.w, L.h, stand + free + behind) + phone(L.cam, S.cam, S.inCam) + layer(L.w, L.h, front) + phone(L.ctl, S.ctl, S.inCtl)
-    + layer(L.w, L.h, lip + keys(see, 24, 96, S.now.down) + hand(see, -1, ...S.now.left, S.now.lift, {width: L.eye.line, out: 60}) + hand(see, 1, ...S.now.right, S.now.lift, {width: L.eye.line, out: 60}));
+    + layer(L.w, L.h, lip + keys(see, 24, 96, S.now.down) + Hands.layer(L.w, L.h, see, S.now, L.eye.line));
 }
 const TAG = 'You play. It films you and edits the video.', FILM = {pos: [-90, -150, 560], at: [-36, -4, 0], f: .86, mid: .5, roll: -.62, line: 3};
-const WIDE = {w: 1692, h: 1150, board: 260, eye: {pos: [-28, -350, 425], at: [-28, 60, 0], f: 1700, cy: 905, dx: 0, line: 4}, title: {x: 66, y: 44, size: 118}, line: {x: 71, y: 172, size: 41, text: TAG},
+const WIDE = {w: 1692, h: 1230, board: 330, eye: {pos: [-28, -470, 840], at: [-28, 40, 0], f: 2400, cy: 950, line: 4}, title: {x: 66, y: 44, size: 118}, line: {x: 71, y: 172, size: 41, text: TAG},
   ctl: {of: 844, x: 60, y: 256, w: 940, h: 446, edge: 9, round: 42}, cam: {of: 390, x: 1062, y: 44, w: 296, h: 620, edge: 9, round: 42, turn: -8},
   arm: {ink: '#F3F2EE', x: 1520, y: 430, foot: 712, clip: {x: 1412, y: 300, turn: 187, size: .78}, open: {x: 1598, y: 540, turn: -30, size: .5}}};
-const SMALL = {w: 780, h: 1390, board: 260, eye: {pos: [-66, -350, 425], at: [-66, 60, 0], f: 960, cy: 1246, dx: 0, line: 3}, title: {x: 34, y: 34, size: 112}, line: {x: 38, y: 158, size: 35, text: TAG},
+const SMALL = {w: 780, h: 1480, board: 330, eye: {pos: [-66, -470, 840], at: [-66, 40, 0], f: 1690, cy: 1282, line: 3}, title: {x: 34, y: 34, size: 112}, line: {x: 38, y: 158, size: 35, text: TAG},
   ctl: {of: 844, x: 22, y: 752, w: 736, h: 350, edge: 8, round: 36}, cam: {of: 390, x: 150, y: 236, w: 236, h: 494, edge: 8, round: 34, turn: -8},
   arm: {ink: '#F3F2EE', x: 566, y: 566, foot: 1080, clip: {x: 438, y: 440, turn: 187, size: .7}, open: {x: 664, y: 664, turn: -30, size: .5}}};
 </script>

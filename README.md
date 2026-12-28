@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer, and any iPhone or Android phone.<br />This page shows version 3.0, which is in testing. Until it is out, the button gives you 2.1.</sub>
+  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />The pictures show version 3.0. Until it is released, the button gives you 2.1.</sub>
 </p>
 
 ## Try it without Ableton
@@ -103,8 +103,8 @@ From then on Third Hand opens by itself when you open Live. It keeps itself up t
 | Problem | What helps |
 | :--- | :--- |
 | AbletonOSC isn't in Live's list | Close Live and open it again. If it is still missing, choose **Repair AbletonOSC** in Third Hand's window, under **Other ways to connect, and repairs**. |
-| The phone can't open the page | Phone and PC must be in the same network. Choose **Allow phone connections** if the window shows it. Guest Wi-Fi often keeps devices apart. Then click **Page doesn't open?** below the code. |
-| There is no Wi-Fi | There is nothing to set up. Open Live and scan the two codes that Third Hand's window shows. [More about it](docs/guide.md#no-wi-fi-where-you-play) |
+| The phone can't open the page | Phone and PC must be in the same network. Choose **Allow phone connections** if the window shows it. Guest Wi-Fi often keeps devices apart. If the window shows **Page doesn't open?** below the code, click it. |
+| There is no Wi-Fi | There is nothing to set up. Open Live and scan the two codes that Third Hand's window shows. If the PC can't make a Wi-Fi, turn on the hotspot of your phone. [More about it](docs/guide.md#no-wi-fi-where-you-play) |
 | No pads on the phone | Put an instrument on a MIDI track in Live. |
 | The small keyboard on the phone stays dark | In Live, open **Settings > Tempo & MIDI** and choose your keyboard as **Input** beside AbletonOSC. [More about it](docs/guide.md#the-small-keyboard-on-stage) |
 | The phone can't scan the code | Open **Can't scan? Connect manually** in the window, and type the address and the PIN. |
@@ -112,15 +112,6 @@ From then on Third Hand opens by itself when you open Live. It keeps itself up t
 Still stuck? [Open an issue](https://github.com/brahimxallal/Third-Hand/issues) and write what you see.
 
 </details>
-
-## Good to know
-
-- Chords, key and sections are estimates. Check them before a gig.
-- I tested songs, recording and filming with automatic checks, a stand-in for Live and an iPhone, and not yet on a stage. Try them at home first.
-- Searching for a song goes to YouTube. Only use recordings you have permission to download.
-- The connection to your phone isn't encrypted, so use a network you trust. [SECURITY.md](SECURITY.md) has the details.
-- There is no Mac installer. The server starts on macOS and Linux [from source](docs/development.md), but nobody has tried it there with Live.
-- Until version 2.0 this was called StageRig. If you have it, run the new Setup once. It keeps your rig, songs and paired phones, and folders that are already named StageRig stay where they are.
 
 ## Credits and license
 
