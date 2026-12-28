@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/brahimxallal/Third-Hand/releases/latest/download/ThirdHand-Setup.exe"><img src="docs/download.svg" alt="Download for Windows" height="60" /></a>
+  <a href="https://github.com/brahimxallal/Third-Hand/releases/download/v3.0.0-beta.1/ThirdHand-Setup.exe"><img src="docs/download.svg" alt="Download for Windows" height="60" /></a>
 </p>
 
 <p align="center">
-  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />The pictures show version 3.0. Until it is released, the button gives you 2.1.</sub>
+  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />This is version 3.0 beta 1. The last final version is <a href="https://github.com/brahimxallal/Third-Hand/releases/latest">2.1</a>.</sub>
 </p>
 
 ## Try it without Ableton
@@ -29,7 +29,7 @@ cd Third-Hand
 python3 stagerig_app.py --demo
 ```
 
-On Windows, type `python` instead of `python3`. If you have installed Third Hand, open **Third Hand demo** in the Start menu. In version 2.1 it has no camera yet.
+On Windows, type `python` instead of `python3`. If you have installed Third Hand, open **Third Hand demo** in the Start menu.
 
 ## On your phone
 
@@ -79,7 +79,7 @@ The [guide](docs/guide.md) explains each part.
 
 ## Set it up with Ableton Live
 
-1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases/latest/download/ThirdHand-Setup.exe) and open it.** Windows asks once whether phones may connect. Click **Yes**, and Third Hand starts. It never asks for administrator rights again.
+1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases/download/v3.0.0-beta.1/ThirdHand-Setup.exe) and open it.** Windows asks once whether phones may connect. Click **Yes**, and Third Hand starts. It never asks for administrator rights again.
 2. **Tell Live about it, once.** In Live, open **Settings > Tempo & MIDI** and choose **AbletonOSC** in an empty row under Control Surface.
 3. **Scan the code** in Third Hand's window with your phone. Your pads appear.
 
