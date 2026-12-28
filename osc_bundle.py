@@ -37,9 +37,14 @@ def prepare_bundle(destination) -> None:
         raise ValueError("Unexpected AbletonOSC entry point.")
     source = source.replace(
         "    return Manager(c_instance)",
-        "    from .stagerig_bridge import attach\n"
         "    manager = Manager(c_instance)\n"
-        "    attach(manager)\n"
+        "    try:  # AbletonOSC still answers without our part, and tells Third Hand why.\n"
+        "        from .stagerig_bridge import attach\n"
+        "        attach(manager)\n"
+        "    except Exception:\n"
+        "        import logging\n"
+        "        import traceback\n"
+        "        logging.getLogger(\"abletonosc\").error(\"AbletonOSC: Third Hand could not start: %s\", traceback.format_exc())\n"
         "    return manager",
     )
     init.write_bytes(source.encode("utf-8"))

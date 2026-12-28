@@ -571,6 +571,7 @@ class RigController:
     # track by track, and send changes by track number.
     picture = None
     osc_install = {}
+    live_program = None  # The Ableton Live to open
     songs = None  # Songs, or DemoSongs in the demo.
     page = ""
     heard = 0.0  # When the position that was last sent arrived.
@@ -1405,7 +1406,11 @@ class RigController:
         if not self.connected and tick % 15 == 0:
             info = ableton_setup.discover()
             selected = os.path.join(info["directories"][0], "AbletonOSC")
+            # Somebody may install Live, or open it for the first time, while Third Hand runs.
+            known = self.live_program if self.live_program and self.live_program.is_file() else None  # Perhaps it was seen while it ran.
+            self.live_program = ableton_setup.live_program(info["version"]) or known
             if (selected != self.osc_install.get("path") or not self.osc_install.get("ok")
+                    or info["version"] != self.osc_install.get("live", info["version"])
                     or not os.path.isfile(os.path.join(selected, "__init__.py"))):
                 self.osc_install = ensure_ableton_osc_installed()
         if tick % 9 == 0 and self.connected:
@@ -3369,8 +3374,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if action == "open-live":
                 if not ableton_setup.live_running():
                     rig.osc_install = ensure_ableton_osc_installed()  # Live looks for scripts only when it starts.
-                rig.live_program = ableton_setup.live_program(rig.osc_install.get("live", ""))
-                if not rig.live_program:
+                program = rig.live_program
+                rig.live_program = ableton_setup.live_program(rig.osc_install.get("live", "")) or program
+                if not rig.live_program or not rig.live_program.is_file():
                     raise Refused("Open Ableton Live yourself.", status=409)
                 self._open(rig.live_program, "Ableton Live did not open. Open it yourself.")
                 return

@@ -176,19 +176,54 @@ def _configured_path(cfg):
     return None
 
 
+def _path(process):
+    """The file of a process that runs, or None."""
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.OpenProcess(0x1000, False, process)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        size = wintypes.DWORD(32768)
+        text = ctypes.create_unicode_buffer(size.value)
+        return Path(text.value) if kernel.QueryFullProcessImageNameW(handle, 0, text, ctypes.byref(size)) else None
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _elsewhere():
+    """Live in a folder that somebody has chosen: the one that runs, and the one that opens Live sets by a double click."""
+    found = []
+    try:
+        found += filter(None, map(_path, _lives()))
+    except (OSError, AttributeError):
+        pass
+    try:
+        import winreg  # Only Windows has it.
+        kind = winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, ".als")
+        found.append(Path(winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, kind + r"\shell\open\command").split('"')[1]))
+    except (ImportError, OSError, LookupError):
+        pass
+    return found
+
+
 def live_program(used=""):
     """The Ableton Live to open: the one that was used last, because AbletonOSC is chosen in the settings of that one. Else the newest."""
     if sys.platform != "win32":
         return None
-    candidates, last = [], re.match(r"Live (\d+)", used)
+    candidates, programs, last = [], _elsewhere(), re.match(r"Live (\d+)", used)
     for key in ("PROGRAMDATA", "ProgramFiles"):
         if not os.environ.get(key):
             continue
-        root = Path(os.environ[key]) / "Ableton"
-        for program in root.glob("Live */Program/Ableton Live *.exe"):
-            match = re.fullmatch(r"Ableton Live (\d+)(?:\.\d+)*(?: (?:Lite|Intro|Standard|Suite|Trial))?( Beta)?", program.stem)
-            if match and program.is_file() and not program.is_symlink():
-                candidates.append((bool(last) and match[1] == last[1], not match[2], int(match[1]), program))
+        programs += (Path(os.environ[key]) / "Ableton").glob("Live */Program/Ableton Live *.exe")
+    for program in programs:
+        match = re.fullmatch(r"Ableton Live (\d+)(?:\.\d+)*(?: (?:Lite|Intro|Standard|Suite|Trial))?( Beta)?", program.stem)
+        if match and program.is_file() and not program.is_symlink():
+            candidates.append((bool(last) and match[1] == last[1], not match[2], int(match[1]), program))
     return max(candidates)[-1] if candidates else None
 
 
