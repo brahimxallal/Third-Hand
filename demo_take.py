@@ -161,8 +161,9 @@ def film(seconds, began=0.0, tempo=120.0):
     seen, beat, shown = pictures(), 60 / tempo, {}
     for bar in range(int(began / beat / 4), int((began + seconds) / beat / 4) + 1):
         for beats, picture in ((4 * bar, seen[2 * (bar % 4)]), (4 * bar + DemoLive.HELD, seen[2 * ((bar + 1) % 4) + 1])):
-            if beats * beat < began + seconds:
-                shown[max(0, math.ceil(1000 * (beats * beat - began)))] = picture  # The last one before the film began is its first.
+            at = max(0, math.ceil(1000 * (beats * beat - began)))
+            if beats * beat < began + seconds and at <= 1000 * seconds:
+                shown[at] = picture  # The last one before the film began is its first.
     shown.setdefault(int(1000 * seconds), shown[max(shown)])
     rows = [part("1f43b675", number("e7", at), part("a3", b"\x81\0\0\x80", picture)) for at, picture in shown.items()]
     wide, high = struct.unpack("<HH", seen[0][6:10])

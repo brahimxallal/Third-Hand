@@ -82,6 +82,10 @@ class DemoFilmTests(unittest.TestCase):
             self.assertEqual((picture[0] & 1, picture[3:6]), (0, b"\x9d\x01\x2a"))  # It needs no other picture before it.
             self.assertEqual(struct.unpack("<HH", picture[6:10]), (film.wide, film.high))
 
+    def test_a_picture_that_would_begin_in_the_last_instant_is_left_out(self):
+        times = [time for time, _ in read(demo_take.film(2.0558, 0, 108)).pictures]  # The next one would come at 2.0556 s.
+        self.assertEqual(times, sorted(times))
+
     def test_it_is_upright_and_sharp_like_the_film_of_a_phone(self):
         film = read(demo_take.film(1))
         self.assertEqual((film.wide, film.high), (720, 1280))
