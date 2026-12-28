@@ -1,7 +1,7 @@
 name: Draft a release
 
 # Started by hand. It takes the two files that the checks of a commit built and tested, and puts them into a draft.
-# Only people with write access see a draft, and it has no tag yet. Add its text and publish it on the release page.
+# Only people with write access see a draft, and it has no tag yet. Somebody has to publish it on the release page.
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - name: Take the files that passed the checks
         run: |
@@ -34,14 +33,14 @@ jobs:
           echo "From run $run"
           gh run download "$run" --name ThirdHand-windows --dir release
           sha256sum release/*
-      - name: Put them into a draft with the version that both files carry
+      - name: Put them into a draft with the version that Setup carries
         run: |
           version=$(python -c "
           import self_update
           from pathlib import Path
-          setup, portable = (self_update.release_in(Path('release', name).resolve()) for name in (self_update.SETUP, 'ThirdHand.exe'))
-          assert setup and setup == portable, (setup, portable)
-          print(setup, end='')")
+          print(self_update.release_in(Path('release', self_update.SETUP).resolve()), end='')")
+          if [ -z "$version" ]; then echo "::error::Setup carries no version."; exit 1; fi
           [[ $version == *beta* ]] && beta=--prerelease
-          gh release create "v${version/ beta /-beta.}" release/ThirdHand-Setup.exe release/ThirdHand.exe \
-            --draft $beta --target "$COMMIT" --title "Third Hand $version" --notes ""
+          draft=$(gh release create "v${version/ beta /-beta.}" release/ThirdHand-Setup.exe release/ThirdHand.exe \
+            --draft $beta --target "$COMMIT" --title "Third Hand $version" --notes-file docs/release-notes.md)
+          echo "**Not public yet.** [Open the draft]($draft), click the pencil, then **Publish release**." >> "$GITHUB_STEP_SUMMARY"

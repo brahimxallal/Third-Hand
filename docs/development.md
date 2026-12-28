@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-exe.ps1
 
 GitHub Actions runs these on every change. On Windows it also builds the two files, runs the download tools with them, installs, updates and uninstalls, and pulls a virtual USB drive from under the portable version.
 
-To release a version, start **Draft a release** on the Actions page once all checks of the newest commit are green. It puts the two files that those checks tested into a draft. Add the text there and publish it. After that nobody can change its files or its tag.
+To release a version, write what is new into `docs/release-notes.md`. Once all checks of the newest commit are green, start **Draft a release** on the Actions page. It puts that text and the two files that those checks tested into a draft. Publish it on the release page. After that nobody can change its files or its tag.
 
 | File | Purpose |
 | :--- | :--- |
