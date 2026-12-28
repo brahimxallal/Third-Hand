@@ -41,6 +41,7 @@ var Clock = (function() {
       if (p > shown || shown - p > .25) shown = p;
       return shown;
     },
+    said: function() { return still; },  // Where Live was at the last news.
     silent: function() { return playing ? performance.now() - heard - 3 * every : 0; },
     playing: function() { return playing; },
     reset: function() { links = []; places = []; }  // A new connection, perhaps to a restarted PC.
@@ -616,11 +617,10 @@ var Song = (function() {
   function paint() {
     if (!root || !root.isConnected || !chart || document.hidden || id('songChart').hidden) return;
     var live = !viewing && (shown() !== now.next || !now.next), t = live ? Clock.read() : viewing ? place() : 0;
-    // Live turns back at the end of a part that repeats. The phone hears of it a moment later, so it turns by itself.
+    // Live turns back at the end of a part that repeats. The phone hears of it a moment later, so it turns by itself, however long
+    // it stood still. Only when Live itself said that it plays behind that end, it does.
     var turn = live && plays() && app.state.looping;
-    // Without news the clock runs on for 0.6 seconds, so a page that stood still can come that far past the turn.
-    if (!turn || t < turn[1]) drawn.near = turn && t >= turn[1] - Math.max(1, app.state.tempo / 80);
-    else if (drawn.near && t < turn[1] + 2) t -= turn[1] - turn[0];
+    if (turn && t >= turn[1] && Clock.said() < turn[1] - .001) t = turn[0] + (t - turn[0]) % (turn[1] - turn[0]);
     if (!band && id('songNeedle')) {
       var start = drawn.lines[0], running = plays() || takePhase() !== 'idle';
       id('songNeedle').style.left = Math.min(100,Math.max(0,100*(t-start)/(chart.end-start))) + '%';

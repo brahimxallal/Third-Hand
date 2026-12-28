@@ -1809,15 +1809,18 @@ def at_the_turn(browser, base):
         page.click('[data-act="nudge"][data-step="-1"]')
     page.evaluate("""() => { const heard = Clock.sample; Clock.sample = d => { heard(d);
         const loop = app.state.looping, left = loop && Clock.playing() ? loop[1] - Clock.read() : 0;
-        if (window.shown !== undefined || left < 1.02 || left > 1.3) return;
-        Song.fit();
-        for (const end = performance.now() + 700; performance.now() < end;);
-        Song.fit();
-        window.shown = Array.from(document.querySelectorAll('.map .bar.at')).map(b => loop[1] - b.dataset.beat); }; }""")
+        const lit = () => { Song.fit(); return Array.from(document.querySelectorAll('.map .bar.at')).map(b => loop[1] - b.dataset.beat); };
+        const stand = beats => { const long = beats * 60000 / d.tempo; for (const end = performance.now() + long; performance.now() < end;); return long; };
+        if (!window.shown && left > 1.02 && left < 1.3) { lit(); stand(1.4); window.shown = lit(); }
+        // It can stand still for longer. What the PC said shortly before the turn is the first thing it hears then.
+        if (window.shown && !window.late && left > 2.2 && left < 2.8) {
+            lit(); const long = stand(left - .1); stand(.4);
+            heard({...d, sent: d.sent + long, song_time: d.song_time + long * d.tempo / 60000}); window.late = lit(); } }; }""")
     tap(page, "#play")
-    page.wait_for_function("window.shown !== undefined", timeout=30000)
-    assert len(page.evaluate("shown")) == 1, "Two bars are lit at once."
-    assert page.evaluate("shown[0]") > 0, "After standing still the chart shows the bar behind the part."
+    page.wait_for_function("window.late", timeout=30000)
+    for way in ("shown", "late"):
+        assert len(page.evaluate(way)) == 1, f"Two bars are lit at once: {way}."
+        assert page.evaluate(way)[0] > 0, f"After standing still the chart shows the bar behind the part: {way}."
     rig.perform({"type": "stop"})
     songs.do({"do": "close"})
     page.close()
