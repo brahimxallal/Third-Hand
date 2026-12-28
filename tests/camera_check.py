@@ -622,7 +622,7 @@ def main():
         # A phone whose page is put aside still hands over what it has filmed, and the choice is the player's.
         rig.camera.roll(test=True)
         title(phone, "Recording")
-        time.sleep(3)
+        until(lambda: rig.camera.test.size, "the first piece")  # Safari keeps the one that it is still filling.
         phone.evaluate("Object.defineProperty(document, 'hidden', {value: true}); document.dispatchEvent(new Event('visibilitychange'))")
         until(lambda: rig.camera.test.state == "short", "the film of the page that was put aside")
         assert rig.camera.test.why == "hidden" and rig.camera.test.path, rig.camera.test.why
