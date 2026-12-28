@@ -290,6 +290,23 @@ def ensure_firewall(by_hand=False) -> bool:
     return ok
 
 
+@contextlib.contextmanager
+def own_files_aside():
+    """ThirdHand.exe has told Windows to look for libraries in its own folder. A program that it opens gets that too, and Live has to find
+    its own ones: https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html"""
+    if not (IS_FROZEN and sys.platform == "win32"):
+        yield
+        return
+    import ctypes
+    look = ctypes.WinDLL("kernel32").SetDllDirectoryW
+    look.argtypes = (ctypes.c_wchar_p,)
+    look(None)
+    try:
+        yield
+    finally:
+        look(ASSET_DIR)
+
+
 def lets_video_in(program) -> bool:
     """Whether Windows lets the camera's video in to MediaMTX. It may not start before that, because Windows would ask by itself then."""
     network.firewall.look()
@@ -566,6 +583,7 @@ class RigController:
     script = None    # What the log knows about the script in Live
     guards = None, 0  # The script that held Automation Arm off, and how often the log knows of
     touched = -60.0  # When a phone last asked for something.
+    quiet = "", ""   # Why nothing comes from Live, see ableton_setup.why_silent()
     beat, songs_told = 0.0, None  # When the heartbeat last came around, and what it found out for health().
     data_lock = threading.Lock()  # One change of the saved rig at a time, so that `lock` stays free while the disk works.
 
@@ -611,7 +629,7 @@ class RigController:
         self.use_songs(DemoSongs(self) if DEMO else Songs(self, app=RELEASE, jobs=jobs, hardware=hardware))
         self.songs.live.tuned, self.songs.live.on = self.performance.tuned, self.performance.song_is_on
         self.osc_install = ensure_ableton_osc_installed(force=False)
-        self.live_program = None if DEMO else ableton_setup.live_program()
+        self.live_program = None if DEMO else ableton_setup.live_program(self.osc_install.get("live", ""))
 
         self.sse_lock = threading.Lock()  # Guards the phones' queues and the state they were last sent.
         self.sse_clients = set()
@@ -1378,6 +1396,7 @@ class RigController:
                 silent = True
         if silent:
             self.request_full_sync("picture-silent")
+        self._look_for_live()
         if self.follows:
             return
         if not self.connected:
@@ -1391,6 +1410,13 @@ class RigController:
                 self.osc_install = ensure_ableton_osc_installed()
         if tick % 9 == 0 and self.connected:
             self._refresh_routings_and_devices()
+
+    def _look_for_live(self) -> None:
+        """While nothing comes from Live, find out what is missing there, so that the window can say it."""
+        before = self.quiet
+        self.quiet = ("", "") if self.connected else ableton_setup.why_silent(OSC_SEND_PORT, self.osc_install.get("path"))
+        if self.quiet != before and self.quiet[0]:
+            obs.log("live-silent", reason=self.quiet[0], program=self.quiet[1])
 
     def _show_code(self) -> None:
         """Live has opened Third Hand, so nobody sees a window. Where phones have no way to this PC yet, the one with the code comes by
@@ -2101,7 +2127,7 @@ class RigController:
         told = tell() if tell else {"state": "silent"} if not self.connected else \
             {"script": "", "state": "ok" if self.performance.bridge and self.performance.can_shift else "old"}
         return {**told, "connected": self.connected, "heard_ms": int((now - self.last_rx_mono) * 1000) if self.last_rx_mono > 0 else None,
-                "installed": self.osc_install.get("status", "")}
+                "installed": self.osc_install.get("status", ""), "missing": self.quiet[0], "in_the_way": self.quiet[1]}
 
     def _camera_health(self, told) -> dict:
         """told: what the phones know about it. To ask the camera itself would mean a look at the disk."""
@@ -2399,8 +2425,8 @@ FOR_PHONES = ("app", "version", "release", "demo", "status", "why", "live_versio
 
 
 def health_for_phones(told: dict) -> dict:
-    inside = {"phone_link": "ways", "ableton_osc": "last_fault"}
-    return {name: {key: value for key, value in told[name].items() if key != inside[name]} if name in inside else told[name]
+    inside = {"phone_link": ("ways",), "ableton_osc": ("last_fault", "in_the_way")}
+    return {name: {key: value for key, value in told[name].items() if key not in inside[name]} if name in inside else told[name]
             for name in FOR_PHONES}
 
 
@@ -2834,7 +2860,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if isinstance(what, list):
                 subprocess.Popen(what, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             else:
-                os.startfile(what)
+                with own_files_aside():
+                    os.startfile(what)
         except (OSError, AttributeError) as e:  # Only Windows has startfile.
             raise Refused(trouble, status=409) from e
         self._send_json({"ok": True})
@@ -3340,7 +3367,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._refuse("The demo can't do this.", 409)
                 return
             if action == "open-live":
-                if not rig.live_program or rig.live_program != ableton_setup.live_program():
+                if not ableton_setup.live_running():
+                    rig.osc_install = ensure_ableton_osc_installed()  # Live looks for scripts only when it starts.
+                rig.live_program = ableton_setup.live_program(rig.osc_install.get("live", ""))
+                if not rig.live_program:
                     raise Refused("Open Ableton Live yourself.", status=409)
                 self._open(rig.live_program, "Ableton Live did not open. Open it yourself.")
                 return
@@ -3355,8 +3385,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "firewall_ok": ok})
                 return
             if action in ("install-osc", "detect"):
-                rig.live_program = ableton_setup.live_program()
                 rig.osc_install = res = ensure_ableton_osc_installed(force=action == "install-osc")
+                rig.live_program = ableton_setup.live_program(res.get("live", ""))
                 waits = res["status"] == "live_running"  # Confirmed, and done as soon as Live is closed.
                 if action == "install-osc" and not res["ok"] and not waits:
                     raise Refused(res.get("error") or "AbletonOSC could not be installed.", status=409, reason=res["status"])

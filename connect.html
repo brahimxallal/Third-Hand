@@ -127,7 +127,7 @@ details .actions { margin-bottom:14px }
       <h1><span id="headline" role="status">Checking your setup…</span></h1>
       <div class="row" id="liveRow"><h2 id="live">Ableton Live</h2><p id="guidance"></p>
         <ol id="first" hidden>
-          <li>Open Ableton Live. If it was open while you installed Third Hand, close it and open it again.</li>
+          <li id="firstOpen">Open Ableton Live. If it was open while you installed Third Hand, close it and open it again.</li>
           <li>In Live, open Settings and choose Tempo &amp; MIDI. In some versions it is called Link, Tempo &amp; MIDI.</li>
           <li>Under Control Surface, choose AbletonOSC in an empty row.</li>
         </ol>
@@ -411,10 +411,14 @@ function display(h) {
   guests = h.sse_clients;
   allowed = h.firewall_ok;
   $('version').textContent = 'v' + h.release;
+  // What is missing in Live while it says nothing, see why_silent() in ableton_setup.py. Trouble with AbletonOSC itself comes first.
+  var missing = on || waits || h.demo || !osc.ok ? '' : h.ableton_osc && h.ableton_osc.missing || '', open = Boolean(missing) && missing !== 'closed' && missing !== 'taken';
   var headline = h.demo ? 'Demo rig' : on ? (h.tracks ? 'Ready to play' : 'Live connected') :
-      waits ? 'Close Live to finish' : !osc.ok ? 'Check AbletonOSC' : 'Waiting for Live';
+      waits ? 'Close Live to finish' : !osc.ok ? 'Check AbletonOSC' :
+      {opening: 'Live is opening', restart: 'Close Live and open it again', choose: 'Choose AbletonOSC in Live', stuck: 'Live doesn’t answer',
+        taken: 'Another program is in the way'}[missing] || 'Waiting for Live';
   if ($('headline').textContent !== headline) $('headline').textContent = headline;  // A screen reader hears it once.
-  $('openLive').hidden=on || waits || !h.live_program;
+  $('openLive').hidden=on || waits || open || missing === 'taken' || !h.live_program;
   $('openLive').textContent='Open ' + h.live_program;
   $('forget').hidden=h.demo;
   $('liveRow').classList.toggle('ok', on);
@@ -422,8 +426,13 @@ function display(h) {
   $('guidance').textContent = on ? (h.tracks ? h.tracks + ' instruments across ' + h.buses + (h.buses === 1 ? ' input.' : ' inputs.') :
     'Add a MIDI instrument in Live. Pads appear automatically.') :
     waits ? 'Live is open. Save your set, then close it.' :
-    osc.ok ? 'You do this only once. This window changes by itself when Live is connected.' : '';
-  $('first').hidden = on || h.demo || !osc.ok || waits;
+    {restart: 'Live was open before AbletonOSC was there. Save your set, close Live and open it again.',
+      choose: 'Live is open and doesn’t use AbletonOSC yet. You do this only once, and this window changes by itself. If you have chosen it already, close Live and open it again.',
+      stuck: 'AbletonOSC runs in Live and doesn’t answer. If Live asks you something, answer that first. If not, save your set, close Live and open it again.',
+      taken: (h.ableton_osc && h.ableton_osc.in_the_way || 'Another program') + ' uses the connection that Live needs. Close it, then open Live again.'}[missing] ||
+    (osc.ok ? 'You do this only once. This window changes by itself when Live is connected.' : '');
+  $('first').hidden = on || h.demo || !osc.ok || waits || ['restart', 'stuck', 'taken'].indexOf(missing) >= 0;
+  $('firstOpen').hidden = open;
   $('oscRow').classList.toggle('ok', osc.ok && (!changed || h.bridge));
   $('osc').textContent = h.demo ? 'Live is untouched' : 'AbletonOSC' + (waits ? ' update is waiting' : h.bridge ? ' connected' : osc.ok ? ' installed' : ' needs attention');
   $('library').textContent = h.demo ? 'Changes stay in this session.' :

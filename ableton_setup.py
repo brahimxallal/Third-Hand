@@ -5,6 +5,8 @@ import hashlib
 import os
 import re
 import shutil
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -15,6 +17,7 @@ from pathlib import Path
 
 _INSTALL_LOCK = threading.Lock()
 _MARKER = ".stagerig-managed"
+OPENING = 40  # Seconds that Live may take until its scripts run
 # Python files shipped inside the v1.0.0 portable Windows release.
 _V1_FINGERPRINT = "966ef65e859a819539ccc46ee2ea26b3321196721e8016a1590834ee94a04f5b"
 
@@ -24,10 +27,8 @@ _BLOCKED = ("Windows is blocking the AbletonOSC folder. Close Ableton Live and a
             "Check again. If this stays, allow ThirdHand.exe in Windows Security under Controlled folder access.")
 
 
-def live_running():
-    """Look for Ableton Live among Windows processes, without starting another program."""
-    if sys.platform != "win32":
-        return False
+def _programs():
+    """The (number, name) of every process of Windows, without starting another program."""
     from ctypes import wintypes
 
     class Entry(ctypes.Structure):
@@ -43,19 +44,97 @@ def live_running():
     for walk in (kernel.Process32FirstW, kernel.Process32NextW):
         walk.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    found, snapshot = [], kernel.CreateToolhelp32Snapshot(2, 0)
     if snapshot in (None, wintypes.HANDLE(-1).value):
-        return False
+        return found
     try:
         entry = Entry(dwSize=ctypes.sizeof(Entry))
         more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            if re.match(r"ableton live\b.*\.exe$", entry.szExeFile, re.I):
-                return True
+            found.append((entry.th32ProcessID, entry.szExeFile))
             more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel.CloseHandle(snapshot)
-    return False
+    return found
+
+
+def _lives():
+    """Every Ableton Live that runs: {number of the process: name}."""
+    if sys.platform != "win32":
+        return {}
+    return {number: name for number, name in _programs() if re.match(r"ableton live\b.*\.exe$", name, re.I)}
+
+
+def live_running():
+    return bool(_lives())
+
+
+def _started(process):
+    """When a process began, in the time of time.time(), or None if Windows doesn't say it."""
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.OpenProcess(0x1000, False, process)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+            return None
+        # Windows counts tenths of a microsecond since 1601.
+        return ((times[0].dwHighDateTime << 32) + times[0].dwLowDateTime) / 1e7 - 11644473600
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _listener(port):
+    """The process that has this UDP port, or None. It only reads the list of Windows. To try the port would take it from Live for a moment."""
+    from ctypes import wintypes
+    table = ctypes.WinDLL("iphlpapi").GetExtendedUdpTable
+    table.argtypes = (ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.BOOL, wintypes.ULONG, ctypes.c_int, wintypes.ULONG)
+    size, rows = wintypes.DWORD(0), None
+    for _ in range(5):  # It can grow in between.
+        code = table(rows, ctypes.byref(size), False, 2, 1, 0)  # IPv4, with the process of each row
+        if code != 122:  # ERROR_INSUFFICIENT_BUFFER
+            break
+        rows = ctypes.create_string_buffer(size.value)
+    if code or rows is None:
+        return None
+    for row in range(struct.unpack_from("<I", rows)[0]):
+        _, place, process = struct.unpack_from("<III", rows, 4 + 12 * row)
+        if socket.ntohs(place & 0xFFFF) == port:
+            return process
+    return None
+
+
+def why_silent(port, script):
+    """Why nothing comes from Live, as (word, name of a program).
+
+    "closed": Live doesn't run. "opening": it has only just started. "restart": it was open before AbletonOSC was there, and Live looks
+    for scripts only when it starts. "choose": nobody has chosen AbletonOSC in its settings. "stuck": AbletonOSC runs in it and doesn't
+    answer. "taken": the program that is named has its place. "": this PC doesn't say it."""
+    if sys.platform != "win32":
+        return "", ""
+    try:
+        lives, owner = _lives(), _listener(port)
+        if owner is not None and owner not in lives:
+            return "taken", dict(_programs()).get(owner, "")
+        if not lives:
+            return "closed", ""
+        began = [when for when in map(_started, [owner] if owner else lives) if when]
+        if began and time.time() - max(began) < OPENING:
+            return "opening", ""
+        if owner is not None:
+            return "stuck", ""
+        marker = Path(script or "", _MARKER)
+        if began and script and marker.is_file() and marker.stat().st_mtime > max(began):
+            return "restart", ""
+        return "choose", ""
+    except (OSError, AttributeError, struct.error):
+        return "", ""
 
 
 def _rename(source, target):
@@ -97,10 +176,11 @@ def _configured_path(cfg):
     return None
 
 
-def live_program():
+def live_program(used=""):
+    """The Ableton Live to open: the one that was used last, because AbletonOSC is chosen in the settings of that one. Else the newest."""
     if sys.platform != "win32":
         return None
-    candidates = []
+    candidates, last = [], re.match(r"Live (\d+)", used)
     for key in ("PROGRAMDATA", "ProgramFiles"):
         if not os.environ.get(key):
             continue
@@ -108,7 +188,7 @@ def live_program():
         for program in root.glob("Live */Program/Ableton Live *.exe"):
             match = re.fullmatch(r"Ableton Live (\d+)(?:\.\d+)*(?: (?:Lite|Intro|Standard|Suite|Trial))?( Beta)?", program.stem)
             if match and program.is_file() and not program.is_symlink():
-                candidates.append((not match[2], int(match[1]), program))
+                candidates.append((bool(last) and match[1] == last[1], not match[2], int(match[1]), program))
     return max(candidates)[-1] if candidates else None
 
 

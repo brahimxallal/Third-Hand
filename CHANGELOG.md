@@ -97,6 +97,9 @@
   song that an older version put into your set.
 
 ### Fixed
+- When Live is open and Third Hand hears nothing from it, the window says what to do: choose AbletonOSC in Live, close Live and
+  open it again, or close another program that is in the way. Before, it only said that it waits for Live.
+- The button that opens Live opens the one you used last, and goes away while Live is open.
 - The code for a phone is there at every start, also with Live closed and after Third Hand was ended in the Task Manager. In the
   PC's own Wi-Fi every further phone gets the first code too.
 - Solo, Mute and **Pan / FX** in the Mixer have the same size, and **Unlock** of Main no longer lies over another button.
