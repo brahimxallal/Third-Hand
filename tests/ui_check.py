@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Locator, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server
@@ -40,6 +40,11 @@ def watch(page):
     page.on("pageerror", lambda e: ERRORS.append(str(e.stack)))
     page.on("request", meant)
     return page
+
+
+# News from the PC puts new elements in the place of old ones. A measurement in that instant finds nothing, so it looks again.
+measure = Locator.bounding_box
+Locator.bounding_box = lambda place, **more: measure(place, **more) or measure(place, **more)
 
 
 def drawn(page):
