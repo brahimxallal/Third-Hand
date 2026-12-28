@@ -8,7 +8,6 @@ import shutil
 import socket
 import struct
 import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -25,6 +24,8 @@ _V1_FINGERPRINT = "966ef65e859a819539ccc46ee2ea26b3321196721e8016a1590834ee94a04
 _LIVE_OPEN = "Close Ableton Live to finish the update of AbletonOSC. Then open it again."
 _BLOCKED = ("Windows is blocking the AbletonOSC folder. Close Ableton Live and any window showing that folder, then click "
             "Check again. If this stays, allow ThirdHand.exe in Windows Security under Controlled folder access.")
+_LOCKED = ("Windows lets only an administrator open the AbletonOSC folder, so Ableton Live can't read it, and Third Hand could "
+           "not put a new one in its place. Close Ableton Live and any window showing that folder, then click Check again.")
 
 
 def _programs():
@@ -276,6 +277,18 @@ def _fingerprint(folder):
     return digest.hexdigest()
 
 
+def _locked(folder):
+    """Whether Windows refuses to show us this folder. Live runs as the same person, so it can't read the script either."""
+    try:
+        os.listdir(folder)
+        with open(folder / "__init__.py", "rb"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def _failed(exc):
     if isinstance(exc, PermissionError):
         return {"ok": False, "status": "blocked", "error": _BLOCKED, "detail": str(exc)}
@@ -306,7 +319,8 @@ def _install(bundle, force, info, parent):
     dest = parent / "AbletonOSC"
     result = dict(path=str(dest), live=info["version"], configured=info["configured"])
     available = (bundle / "__init__.py").is_file()
-    installed = (dest / "__init__.py").is_file()
+    locked = dest.is_dir() and _locked(dest)
+    installed = not locked and (dest / "__init__.py").is_file()
     if info["configured"] and not parent.parent.is_dir():
         return dict(result, ok=False, status="library_offline")
     if not available:
@@ -316,7 +330,7 @@ def _install(bundle, force, info, parent):
     if not fingerprint:
         return dict(result, ok=False, status="bundle_invalid")
     result["fingerprint"] = fingerprint  # The script in Live says the same, or it is another one.
-    if dest.exists():
+    if dest.exists() and not locked:
         if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)() or not dest.is_dir():
             return dict(result, ok=installed, status="linked_script")
         current = _fingerprint(dest)
@@ -334,9 +348,12 @@ def _install(bundle, force, info, parent):
             return dict(result, ok=False, status="live_running", error=_LIVE_OPEN)
 
     parent.mkdir(parents=True, exist_ok=True)
-    backup = None
-    with tempfile.TemporaryDirectory(dir=parent, prefix=".stagerig-") as tmp:
-        staged = Path(tmp) / "AbletonOSC"
+    backup, work = None, parent / (".stagerig-" + uuid.uuid4().hex[:12])
+    # A folder of tempfile would be closed to everyone but its owner. Started as administrator, that owner is the group of
+    # the administrators, and the script would stay closed to Live after the rename.
+    work.mkdir()
+    try:
+        staged = work / "AbletonOSC"
         shutil.copytree(bundle, staged, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         if _fingerprint(staged) != fingerprint:
             return dict(result, ok=False, status="bundle_invalid")
@@ -346,7 +363,12 @@ def _install(bundle, force, info, parent):
             backups.mkdir(exist_ok=True)
             backup = backups / ("AbletonOSC-" + uuid.uuid4().hex[:12])
             # A rename is all or nothing, so a refused update leaves the installed script complete.
-            _rename(dest, backup)
+            try:
+                _rename(dest, backup)
+            except PermissionError as exc:
+                if locked:
+                    return dict(result, ok=False, status="locked", error=_LOCKED, detail=str(exc))
+                raise
             result["backup"] = str(backup)
         try:
             _rename(staged, dest)
@@ -354,4 +376,6 @@ def _install(bundle, force, info, parent):
             if backup:
                 _rename(backup, dest)
             raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return dict(result, ok=True, status="updated" if backup else "installed_offline")

@@ -251,18 +251,19 @@ obs = Observability()
 
 
 # --- Offline AbletonOSC Installer & Firewall Helpers (Zero External Dependencies) ---
-_repair_waiting = False
+_repair_waiting, _refused = False, ()
 
 
 def ensure_ableton_osc_installed(force: bool = False) -> dict:
-    global _repair_waiting
+    global _repair_waiting, _refused
     if DEMO:
         return {"ok": True, "status": "demo"}
     # A Repair the user confirmed while Live was open still counts after Live closes.
     force = force or _repair_waiting
     result = ableton_setup.install(BUNDLED_OSC_DIR, force)
     _repair_waiting = force and result["status"] in ("live_running", "blocked")
-    if result.get("detail"):
+    refused, _refused = _refused, (result["status"], result.get("detail"))
+    if result.get("detail") and _refused != refused:  # It is tried again every 15 seconds, so the log gets it once.
         obs.log("ableton-osc-install", level="warn", status=result["status"], detail=result["detail"])
     return result
 

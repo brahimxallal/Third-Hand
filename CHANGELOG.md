@@ -97,6 +97,8 @@
   song that an older version put into your set.
 
 ### Fixed
+- On a PC where Third Hand or its Setup once ran as administrator, Windows could close the AbletonOSC folder to everyone else, so
+  Live never saw the script. New folders stay open to Live, and Third Hand replaces a closed one by itself when it starts.
 - When Live is open and Third Hand hears nothing from it, the window says what to do: choose AbletonOSC in Live, close Live and
   open it again, or close another program that is in the way. Before, it only said that it waits for Live.
 - The button that opens Live opens the one you used last, and goes away while Live is open.
