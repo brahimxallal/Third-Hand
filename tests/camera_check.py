@@ -558,7 +558,7 @@ def main():
             assert not player.evaluate("document.getElementById('coverVideo').paused")
             assert player.locator("#coverSave.off").count() == 1  # That one is not made yet.
         many = len(made["plans"]["downbeats"])
-        assert many == 1 or rig.camera.covers.known[film.key].mix == (before + 1) % many
+        until(lambda: many == 1 or rig.camera.covers.known[film.key].mix == (before + 1) % many, "the next downbeats on the PC")
         shot(player, "player-styles")
         plan = made["plans"]["downbeats"][rig.camera.covers.known[film.key].mix % many]
         moved, begin = player.evaluate(look), made["late"] + plan["start"]
