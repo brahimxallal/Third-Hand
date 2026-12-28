@@ -1064,6 +1064,22 @@
         "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
+    "/api/local/reopen-live": {
+      "post": {
+        "summary": "Closes Live, which asks about a set with changes, and opens it again",
+        "x-pc-only": true,
+        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/api/local/live-settings": {
+      "post": {
+        "summary": "Brings Live to the front and opens its settings",
+        "x-pc-only": true,
+        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
     "/api/local/install-osc": {
       "post": {
         "summary": "Puts the script of Third Hand into Live",
@@ -1073,6 +1089,24 @@
           "200": {"description": "It is there", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Script"}}}},
           "202": {"description": "It comes as soon as Live is closed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Script"}}}},
           "409": {"$ref": "#/components/responses/refused", "description": "It could not be installed. The sentence says why"},
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
+    "/api/local/unlock-osc": {
+      "post": {
+        "summary": "Windows asks once, and then Live can read the folder of its script again",
+        "x-pc-only": true,
+        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
+        "responses": {
+          "200": {
+            "description": "What it found is part of /api/health",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Script"}}}
+          },
+          "202": {
+            "description": "The script comes as soon as Live is closed",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Script"}}}
+          },
           "default": {"$ref": "#/components/responses/refused"}
         }
       }
