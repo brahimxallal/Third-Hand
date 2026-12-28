@@ -6,6 +6,14 @@ Version 3.0 rebuilds the Stage, Mixer and Songs tabs, and it works where there i
 
 `ThirdHand.exe` is the portable version. It runs from any folder or USB drive.
 
+## New in beta 2
+
+- On some PCs Windows let only administrators read the AbletonOSC folder. Live never saw the script, and nothing connected. New folders stay open to Live, and **Repair** opens a closed one after one Yes in Windows.
+- Live was open already? The window says what is missing. One button closes and reopens Live, which asks about your set first. Another one opens Live's settings and shows how the row for AbletonOSC has to look.
+- Third Hand finds Live in any folder, also when you install or open it for the first time while Third Hand runs.
+
+You still choose AbletonOSC in Live's settings once. Third Hand can't do that part for you.
+
 ## Stage
 
 - Your instruments get the room, and everything else shares one line at the bottom. Hold an instrument to move or rename it.

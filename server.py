@@ -55,7 +55,7 @@ from song import Songs
 from studio_device import studio_root
 
 VERSION = "3.0.0"
-RELEASE = VERSION + " beta 1"
+RELEASE = VERSION + " beta 2"
 OWN_PITCH = "Third Hand Pitch", "StageRig Pitch"  # The same names as in stagerig_bridge.py, which runs inside Live.
 DEMO = False
 
