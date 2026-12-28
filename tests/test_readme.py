@@ -16,8 +16,12 @@ def anchors(page):
 class ReadmeTests(unittest.TestCase):
     def test_every_picture_is_there(self):
         named = re.findall(r'(?:src|srcset)="(docs/[^"]+)"', README)
-        self.assertGreater(len(named), 10)
+        self.assertGreater(len(named), 5)
         self.assertEqual([], [name for name in named if not (ROOT / name).is_file()])
+
+    def test_moving_pictures_play_for_everybody(self):
+        # On a PC for music many turn the animations of Windows off. A still picture would hide from them what Third Hand does.
+        self.assertNotIn("prefers-reduced-motion", README)
 
     def test_every_link_into_the_project_leads_somewhere(self):
         for page, place in re.findall(r"\]\((?!https?:)([^)#]+)#?([^)]*)\)", README):

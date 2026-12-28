@@ -64,10 +64,8 @@ def rounded(size, box, corner):
 
 
 def save(name, images, times, colors=160, mask=None):
-    """docs/name.gif, and its first picture as docs/name.png for everybody whose system stops moving pictures."""
-    gif.write(ROOT / "docs" / (name + ".png"), images[:1], [], colors, mask)
-    if len(images) > 1:
-        gif.write(ROOT / "docs" / (name + ".gif"), images, times, colors, mask)
+    """docs/name.gif, or docs/name.png if it is only one picture."""
+    gif.write(ROOT / "docs" / (name + (".gif" if len(images) > 1 else ".png")), images, times, colors, mask)
 
 
 def film():

@@ -1,7 +1,5 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/top-phone.png" />
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/top.png" />
     <source media="(max-width: 600px)" srcset="docs/top-phone.gif" />
     <img src="docs/top.gif" alt="Third Hand. You play. It films you and edits the video. Two hands play chords on a keyboard. One phone shows the sounds and the chord, and a second phone in a mechanical hand films from above. Then the finished video plays." width="100%" />
   </picture>
@@ -50,8 +48,6 @@ Every instrument in your Live set gets a pad. Tap one, and that is what your key
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/song-phone.png" />
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/song.png" />
     <source media="(max-width: 600px)" srcset="docs/song-phone.gif" />
     <img src="docs/song.gif" alt="The chart of a song while it plays. The chord of this bar stands there in large letters with the next one beside it, and a frame moves from bar to bar." width="100%" />
   </picture>
@@ -63,8 +59,6 @@ Type a title. Third Hand gets the recording, puts it into your Live set and writ
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/mixer-phone.png" />
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/mixer.png" />
     <source media="(max-width: 600px)" srcset="docs/mixer-phone.gif" />
     <img src="docs/mixer.gif" alt="The Mixer while the song plays. Every channel has a coloured fader, a moving dB meter and knobs for Reverb and Delay." width="100%" />
   </picture>
