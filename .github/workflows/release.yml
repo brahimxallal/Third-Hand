@@ -1,0 +1,47 @@
+name: Draft a release
+
+# Started by hand. It takes the two files that the checks of a commit built and tested, and puts them into a draft.
+# Only people with write access see a draft, and it has no tag yet. Add its text and publish it on the release page.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit whose checks are all green. Empty for the newest one.
+
+permissions: {}
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      COMMIT: ${{ inputs.commit || github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Take the files that passed the checks
+        run: |
+          run=$(gh run list --workflow ci.yml --commit "$COMMIT" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          if [ -z "$run" ]; then echo "::error::The checks of $COMMIT are not all green."; exit 1; fi
+          echo "From run $run"
+          gh run download "$run" --name ThirdHand-windows --dir release
+          sha256sum release/*
+      - name: Put them into a draft with the version that both files carry
+        run: |
+          version=$(python -c "
+          import self_update
+          from pathlib import Path
+          setup, portable = (self_update.release_in(Path('release', name).resolve()) for name in (self_update.SETUP, 'ThirdHand.exe'))
+          assert setup and setup == portable, (setup, portable)
+          print(setup, end='')")
+          [[ $version == *beta* ]] && beta=--prerelease
+          gh release create "v${version/ beta /-beta.}" release/ThirdHand-Setup.exe release/ThirdHand.exe \
+            --draft $beta --target "$COMMIT" --title "Third Hand $version" --notes ""

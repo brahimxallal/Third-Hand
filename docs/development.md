@@ -33,6 +33,8 @@ powershell -ExecutionPolicy Bypass -File scripts/build-exe.ps1
 
 GitHub Actions runs these on every change. On Windows it also builds the two files, runs the download tools with them, installs, updates and uninstalls, and pulls a virtual USB drive from under the portable version.
 
+To release a version, start **Draft a release** on the Actions page once all checks of the newest commit are green. It puts the two files that those checks tested into a draft. Add the text there and publish it. After that nobody can change its files or its tag.
+
 | File | Purpose |
 | :--- | :--- |
 | `server.py` | Rig state, AbletonOSC link and web server |
