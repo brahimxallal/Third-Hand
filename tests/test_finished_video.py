@@ -844,19 +844,21 @@ job = json.loads(sys.stdin.readline())
 folder, what = os.path.dirname(job["own"]), job["do"]
 def span(text):
     with open(os.path.join(folder, "spans.txt"), "a") as out: out.write(text)
-def write(path, text):  # Whole or not at all, like the real one.
+def write(path, text):  # Whole or not at all, and it waits while somebody else has the file open, like the real one.
     open(path + ".new", "w").write(text)
-    os.replace(path + ".new", path)
-try:
-    todo = open(os.path.join(folder, "todo.txt")).read().split("\\n")
-except OSError:
-    todo = []
-now = next((line for line in todo if line.startswith(what)), "")
-if now:  # Two of us can run at once, so nobody may read half a list.
-    todo.remove(now)
-    open(os.path.join(folder, "todo.new"), "w").write("\\n".join(todo))
-    os.replace(os.path.join(folder, "todo.new"), os.path.join(folder, "todo.txt"))
-now = now.partition(" ")[2]
+    until = time.monotonic() + 10
+    while True:
+        try: return os.replace(path + ".new", path)
+        except PermissionError:
+            if time.monotonic() > until: raise
+            time.sleep(.02)
+now = ""
+for name in sorted(os.listdir(folder)):  # Two of us can run at once. Who takes the file away does what its name says.
+    if name.startswith("todo ") and name.split(" ")[2] == what:
+        try: os.remove(os.path.join(folder, name))
+        except FileNotFoundError: continue
+        now = name.split(" ", 3)[3]
+        break
 # A file for each run. On Windows two that add to the same file at the same moment write over each other.
 write(os.path.join(folder, f"run {time.time_ns()} {os.getpid()}"),
       json.dumps({**job, "video": os.path.basename(job["video"]), "raw": open(job["raw"]).read()}))
@@ -952,7 +954,10 @@ class Desk(unittest.TestCase):
         self.fail("Nobody can read the finished video.")
 
     def todo(self, *what):
-        (self.folder / "todo.txt").write_text("\n".join(what))
+        for old in self.folder.glob("todo *"):
+            old.unlink(missing_ok=True)
+        for n, piece in enumerate(what):
+            (self.folder / f"todo {n} {piece}").touch()
 
     def runs(self, *names):
         """What the maker was asked for, in this order. With names only that of each piece of work."""
