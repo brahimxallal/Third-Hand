@@ -998,14 +998,17 @@ class RigController:
         if old is None:
             return new
         message = clock = band = ""
+        # Live going silent empties the position. A phone keeps the last one it got instead.
+        silenced = not new["connected"] and not new["song_time"] and old["song_time"]
         changed, tracks = state_patch(old, new)
+        # From a start, a stop or another tempo the page counts on at once, before the clock event behind the patch.
+        if changed.keys() & {"is_playing", "tempo", "transpose"} and not silenced:
+            changed["song_time"] = new["song_time"]
         if changed or tracks:
             self.version += 1
             new["version"] = self.version
             message = sse_event("patch", {"run": new["run"], "base": old["version"], "version": self.version,
                                           "set": changed, "tracks": tracks})
-        # Live going silent empties the position. A phone keeps the last one it got instead.
-        silenced = not new["connected"] and not new["song_time"] and old["song_time"]
         if (old["song_time"], old["count_in"]) != (new["song_time"], new["count_in"]) and not silenced:
             self.heard = time.monotonic()
             clock = sse_event("clock", {k: new[k] for k in (

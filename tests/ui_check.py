@@ -6123,16 +6123,22 @@ def first_taps(browser, base):
     settings(page)
     assert not page.is_visible("#from"), "Record settings offers a start that a chosen part doesn't use."
     page.click("#recClose")
+    # Live stands behind that part, as after a stop further on. Its bar is not marked when the part begins either.
+    with rig.lock:
+        rig.performance.song_time = page.evaluate("Song.part().end + 8")
+    rig._broadcast_now()
+    page.wait_for_function("Clock.said() === Song.part().end + 8")
     # What the page draws counts. Between the PC's news and that, the old bar is still marked for a moment.
-    page.evaluate("""() => { window.past = 0; new MutationObserver(drawn => drawn.forEach(({target}) => {
+    page.evaluate("""() => { window.past = []; new MutationObserver(drawn => drawn.forEach(({target}) => {
         const loop = app.state.looping;
-        if (loop && Clock.playing() && target.classList.contains('at') && Number(target.dataset.beat) >= loop[1]) past++;
+        if (loop && Clock.playing() && target.classList.contains('at') && Number(target.dataset.beat) >= loop[1])
+            past.push(`bar at ${target.dataset.beat}, part ${loop}, page at ${Clock.read()}, Live at ${Clock.said()}`);
     })).observe($('map'), {subtree: true, attributes: true, attributeFilter: ['class']}); }""")
     tap(page, "#play")
     page.wait_for_function("Clock.playing() && app.state.looping")
     turns = page.evaluate("(app.state.looping[1] - app.state.looping[0]) * 60000 / app.state.tempo * 2.5")
     page.wait_for_timeout(turns)
-    assert not page.evaluate("past"), "At the turn of a loop the chart shows the bar behind it."
+    assert not page.evaluate("past"), f"At the turn of a loop the chart shows the bar behind it: {page.evaluate('past')}"
     settings(page)
     page.click("#toStart")
     assert page.inner_text("#toStart") == "Restart?" and page.evaluate("Boolean(app.state.looping)"), "Back to start cut the song off."

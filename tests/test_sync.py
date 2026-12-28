@@ -162,6 +162,26 @@ class PatchTests(SyncCase):
         self.assertEqual([name for name, _ in phone.seen], ["clock"])
         self.assertEqual(self.rig.version, version)
 
+    def test_a_start_says_at_once_where_it_starts(self):
+        """The page counts on from there right away, so it must not begin where Live stood before."""
+        phone, begins = Phone(self, self.rig), []
+        self.rig.performance.song_time = 40.0
+        self.rig._broadcast_now()
+        phone.read()
+        apply = phone.apply
+
+        def note(name, data):
+            apply(name, data)
+            if name == "patch":
+                begins.append(phone.state["song_time"])
+        phone.apply = note
+        for beat, what, value in ((4.0, "is_playing", True), (7.0, "tempo", 99.0), (9.0, "is_playing", False)):
+            self.rig.performance.song_time = beat
+            setattr(self.rig, what, value)
+            self.rig._broadcast_now()
+            phone.read()
+        self.assertEqual(begins, [4.0, 7.0, 9.0])
+
     def test_a_state_asked_for_between_two_broadcasts_fits_the_next_patch(self):
         phone = Phone(self, self.rig)
         self.rig.raw_tracks[1]["arm"] = True
