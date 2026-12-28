@@ -56,3 +56,4 @@ GitHub Actions runs these on every change. On Windows it also builds the two fil
 | `certificates.py`, `camera_setup.html` | The certificates of the camera's page, and the steps with which an iPhone trusts them |
 | `cover.py`, `scripts/cover_*.py`, `scripts/mastering.py` | Get Live's sound of a filmed take, line it up with the video, choose where the picture moves in, make the sound as loud as other videos, and make the finished video |
 | `scripts/ThirdHand.iss` | Windows installer |
+| `scripts/pictures/` | Makes the pictures of the README and of the demo's film from the real pages. `python scripts/pictures/make.py` makes them again after a page has changed |
