@@ -908,7 +908,7 @@ class JobTests(Case):
 
     def test_the_list_says_when_a_song_is_in_live(self):
         w = self.world()
-        w.play()  # So nobody listens to it yet.
+        no_room(w)  # So nobody listens to it yet.
         w.tap("grab", text="Alpha")
         w.until(lambda: w.row()["live"])
         job = w.jobs.last("analysis", w.row()["rendition"])
