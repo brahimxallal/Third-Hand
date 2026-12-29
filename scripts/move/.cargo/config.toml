@@ -1,0 +1,3 @@
+# The library must not need Visual C++'s own files, which a new Windows doesn't have.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -40,6 +40,11 @@ try:
 except ImportError:
     cover_card = None
 try:
+    import cover_move
+    cover_move.library()
+except (ImportError, OSError):
+    cover_move = None
+try:
     from imageio_ffmpeg import get_ffmpeg_exe  # The same FFmpeg that Studio brings.
 except ImportError:
     get_ffmpeg_exe = None
@@ -76,6 +81,49 @@ def play(notes, seconds=None):
 
 
 @unittest.skipUnless(np, "Optional Studio dependency")
+@unittest.skipIf(np is None or cover_move is None, "needs the library in scripts/move")
+class LibraryTests(unittest.TestCase):
+    """The moves in Rust make the pictures that the sums say, for every shape of film."""
+
+    def test_its_pictures_are_those_of_the_sums(self):
+        some = np.random.default_rng(1)
+        for (wide, high), fit in (((640, 360), (108, 60)), ((360, 640), (108, 192)), ((320, 180), (1080, 608)), ((200, 200), (108, 108)),
+                                  ((1926, 82), (1080, 46)), ((64, 640), (20, 192))):
+            for zoom, aim, threads in ((1, (.5, .5), 1), (1.13, (0, 1), 3), (1.3, (1, .27), 64)):
+                with self.subTest(film=(wide, high), zoom=zoom):
+                    data, planes, at = some.integers(0, 256, wide * high * 3 // 2, np.uint8), [], 0
+                    for less in (1, 2, 2):
+                        a, b = wide // less, high // less
+                        plane, at = data[at:at + a * b].reshape(b, a).astype(float), at + a * b
+                        planes.append((cover_move.weights(b, fit[1] // less, zoom, aim[1]) @ plane
+                                       @ cover_move.weights(a, fit[0] // less, zoom, aim[0]).T).ravel())
+                    before = data.copy()
+                    out, = cover_move.Mover((wide, high), fit, threads).move(data, zoom, aim)
+                    np.testing.assert_allclose(out, np.concatenate(planes).clip(0, 255), atol=1)
+                    np.testing.assert_array_equal(data, before)
+
+    def test_a_slow_move_never_jumps(self):
+        """An edge has to go on by the same small step in each picture, or the zoom would shake."""
+        wide, high, fit = 1920, 1080, (1080, 608)
+        line = ((np.arange(wide) - 500) / 6 + .5).clip(0, 1) * 219 + 16
+        data = np.concatenate([np.tile(line.astype(np.uint8), high), np.full(wide * high // 2, 128, np.uint8)])
+        mover, places = cover_move.Mover((wide, high), fit, 2), []
+        for zoom in np.linspace(1, 1.02, 40):
+            row = mover.move(data, float(zoom), (.5, .5))[0][fit[0] * 300:fit[0] * 301].astype(float)
+            n = int(np.argmax(row >= 125))
+            places.append(n - 1 + (125 - row[n - 1]) / (row[n] - row[n - 1]))
+        steps = np.diff(places)
+        self.assertLess(np.abs(steps - steps.mean()).max(), .1)
+
+    def test_a_library_that_does_not_fit_is_not_used(self):
+        for broken in (Mock(side_effect=OSError), lambda: Mock(thirdhand_move=lambda *_: 1), lambda: Mock(thirdhand_move=lambda *_: 0)):
+            with patch.object(cover_move, "library", broken), self.assertRaises(OSError):
+                cover_move.Mover((64, 36), (32, 18), 1)
+        for size, fit in (((63, 36), (32, 18)), ((64, 36), (33, 18)), ((0, 36), (32, 18))):
+            with self.assertRaises(OSError):
+                cover_move.Mover(size, fit, 1).move(np.zeros(9999, np.uint8), 1, (.5, .5))
+
+
 class PlanTests(unittest.TestCase):
     SONGS = {  # Where the bars are, and what is played: steady, sparse, a waltz, slow, very fast, without a metronome.
         "steady": (BARS, groove(3, 40)),
@@ -244,6 +292,11 @@ class MakerTests(unittest.TestCase):
                        patch.object(cover_maker, "say", lambda **message: self.said.append(message))):
             target.start()
             self.addCleanup(target.stop)
+        self.library = None
+        if cover_move:  # Each test says for itself what moves the pictures. Without a word it is FFmpeg.
+            self.library = patch.object(cover_move, "library", Mock(side_effect=OSError))
+            self.library.start()
+            self.addCleanup(self.library.stop)
         self.clicks = [1.0 + n for n in range(self.SECONDS - 1)]
 
     def ffmpeg(self, *args, data=None):
@@ -344,15 +397,42 @@ class MakerTests(unittest.TestCase):
             self.fits("studied", 0)
         self.assertGreater(len(used), 300)
 
+    @unittest.skipIf(cover_move is None, "needs the library in scripts/move")
+    def test_sound_picture_and_moves_fit_with_the_library(self):
+        self.library.stop()
+        real, used = cover_move.Mover.move, []
+        with patch.object(cover_move.Mover, "move", lambda mover, *a: used.append(1) or real(mover, *a)):
+            self.fits("studied", 0)
+        self.assertGreater(len(used), 300)
+        self.library.start()
+
+    @unittest.skipIf(cover_card is None or cover_move is None, "needs onnxruntime and the library in scripts/move")
+    def test_the_library_goes_on_where_a_card_gives_up_and_takes_over_from_a_slow_one(self):
+        self.stand_in()
+        self.library.stop()
+        job, real, used = self.job(notes=[]), cover_move.Mover.move, []
+        self.do(job, "look")
+        with patch.object(cover_maker, "took", lambda mover: 1), patch.object(cover_card.Card.func, "move", Mock(side_effect=RuntimeError)), \
+                patch.object(cover_card.Card.func, "__init__", lambda card, size, fit, **_: card.__dict__.update(size=size, fit=fit)), \
+                patch.object(cover_move.Mover, "move", lambda mover, *a: used.append(1) or real(mover, *a)):
+            self.do(job, "film")
+        self.assertGreater(len(used), 300)
+        size = {"size": (64, 36), "threads": 2}
+        with patch.object(cover_maker, "took", lambda mover: 1 + isinstance(mover, cover_card.Card.func)):
+            self.assertIsInstance(cover_maker.movers(size)[0], cover_card.Card.func)
+        with patch.object(cover_maker, "took", lambda mover: 1 + 2 * isinstance(mover, cover_card.Card.func)):
+            self.assertIsInstance(cover_maker.movers(size)[0], cover_move.Mover)
+        self.library.start()
+
     @unittest.skipIf(cover_card is None, "needs onnxruntime")
     def test_a_card_with_other_pictures_is_not_used(self):
         self.stand_in()
-        self.assertIsNotNone(cover_maker.card({"size": (64, 36)}))
-        self.assertIsNone(cover_maker.card({"size": (64, 36), "careful": True}))
-        self.assertIsNone(cover_maker.card({"size": (0, 0)}))
+        self.assertEqual(len(cover_maker.movers({"size": (64, 36)})), 1)
+        self.assertEqual(cover_maker.movers({"size": (64, 36), "careful": True}), [])
+        self.assertEqual(cover_maker.movers({"size": (0, 0)}), [])
         shades = iter((100, 103))
         with patch.object(cover_card.Card.func, "move", lambda *_: [np.full((1, 1, 2, 2), next(shades), np.uint8)]):
-            self.assertIsNone(cover_maker.card({"size": (64, 36)}))
+            self.assertEqual(cover_maker.movers({"size": (64, 36)}), [])
 
     @unittest.skipIf(cover_card is None, "needs onnxruntime")
     def test_a_card_that_gives_up_halfway_costs_only_time(self):
@@ -626,7 +706,7 @@ class MakerTests(unittest.TestCase):
                     self.skipTest("needs onnxruntime")
                 if card:
                     self.stand_in()
-                with patch.object(cover_maker, "card", cover_maker.card if card else lambda job: None):
+                with patch.object(cover_maker, "movers", cover_maker.movers if card else lambda job: []):
                     self.do(job, "film")
                 words = self.ffmpeg("-i", job["out"], "-f", "null", "-").stderr
                 self.assertRegex(words, rb"yuv420p\((tv, )?progressive\)")
@@ -650,7 +730,7 @@ class MakerTests(unittest.TestCase):
             with self.subTest(card=card):
                 if card:
                     self.stand_in()
-                with patch.object(cover_maker, "card", cover_maker.card if card else lambda job: None):
+                with patch.object(cover_maker, "movers", cover_maker.movers if card else lambda job: []):
                     self.do(job, "film")
                 self.assertFalse(any("broken" in one for one in self.said))
                 times, pictures = self.pictures(job["out"])
@@ -692,7 +772,7 @@ class MakerTests(unittest.TestCase):
             return real(job, encoder, ["-hwaccel", "nonsense"] if way else [], card, sound)
 
         with patch.object(cover_maker, "decoder", lambda job: ["-hwaccel", "any"]), \
-                patch.object(cover_maker, "card", lambda job: None), patch.object(cover_maker, "render", render):
+                patch.object(cover_maker, "movers", lambda job: []), patch.object(cover_maker, "render", render):
             self.do(job, "look", "film")
         self.assertEqual(ways, [["-hwaccel", "any"], []])
         self.assertTrue(Path(job["out"]).exists())

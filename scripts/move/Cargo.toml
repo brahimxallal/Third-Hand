@@ -1,0 +1,17 @@
+[package]
+name = "thirdhand_move"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Moves the picture of a take inside its finished video, on the processor"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

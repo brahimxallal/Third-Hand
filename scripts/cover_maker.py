@@ -356,21 +356,37 @@ def picture_filter(job, plan):
     return ",".join([*steps, fitted(), *framed(plan)])
 
 
-def card(job):
-    """What moves the pictures on the graphics card, many times as fast. Nothing if this PC has no card that does it right."""
-    size = job["size"]
+def movers(job):
+    """What can move the pictures many times as fast as FFmpeg's own filter: the graphics card, then the small library in
+    scripts/move. Each of them has shown first that it makes the right pictures on this PC. Often there is only one."""
+    size, found = job["size"], []
     if job.get("careful") or not all(size):
-        return None
+        return found
     scale = min(WIDE / size[0], HIGH / size[1])
-    try:
+    fit = [int(n * scale + .5) // 2 * 2 for n in size]
+    with contextlib.suppress(Exception):  # No ONNX Runtime, no card, or one that can't be trusted.
         import cover_card
-        return cover_card.Card(size, [int(n * scale + .5) // 2 * 2 for n in size])
-    except Exception:  # No ONNX Runtime, no card, or one that can't be trusted.
-        return None
+        found.append(cover_card.Card(size, fit))
+    with contextlib.suppress(Exception):  # No library for this PC, or one that can't be trusted.
+        import cover_move
+        found.append(cover_move.Mover(size, fit, job["threads"]))
+    if len(found) > 1 and took(found[0]) > 2 * took(found[1]):  # The processor has the film and the encoder as well.
+        found.reverse()  # An old card that is only there for the desktop.
+    return found
+
+
+def took(mover):
+    """Seconds for a picture."""
+    data, times = np.zeros(mover.size[0] * mover.size[1] * 3 // 2, np.uint8), []
+    for _ in range(3):
+        begun = time.perf_counter()
+        mover.move(data, 1.1, (.5, .5))
+        times.append(time.perf_counter() - begun)
+    return min(times)
 
 
 def through(card, plan, source, sink):
-    """Takes every picture from the film to the card, and from there to the finished video, all three at the same time."""
+    """Takes every picture from the film to what moves it, and from there to the finished video, all three at the same time."""
     big, small = queue.Queue(3), queue.Queue(3)
 
     def read():
@@ -501,11 +517,12 @@ def film(job):
 
     def ways():
         job["size"] = size_of(job)
-        return together(lambda: card(job), lambda: decoder(job))
+        return together(lambda: movers(job), lambda: decoder(job))
 
-    (mover, way), sound = together(ways, lambda: voice(job, tell))
+    (quick, way), sound = together(ways, lambda: voice(job, tell))
     way, best, sure = tuple(way), 0, len(job["encoders"]) - 1
-    tries = list(dict.fromkeys([(best, way, mover), (sure, way, mover), (sure, way, None), (sure, (), None)]))
+    quick = [*quick, None]
+    tries = list(dict.fromkeys([(best, way, quick[0]), *((sure, way, mover) for mover in quick), (sure, (), None)]))
     try:
         for one in tries:
             encoder, *rest = one

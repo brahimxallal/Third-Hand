@@ -165,6 +165,9 @@ def main():
                 with patch.object(studio.subprocess, "Popen", side_effect=AssertionError("It was tested already.")):
                     assert addon.try_card(stop) == cap
 
+            if packaged:  # The library for the moves of a video comes with the app, and works in the add-on's Python.
+                subprocess.run([addon.tools / "python.exe", "-c", "import sys; sys.path.append(sys.argv[1]); import cover_move;"
+                                " cover_move.Mover((3840, 2160), (1080, 608), 4)", studio.SCRIPTS], check=True, timeout=60)
             make_video(addon.tools, home)
 
             # The analysis itself, on a generated progression, with the add-on's Python.

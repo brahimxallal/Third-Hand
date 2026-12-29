@@ -55,6 +55,15 @@ VSVersionInfo(ffi=FixedFileInfo(filevers=($tuple), prodvers=($tuple)), kids=[
 ])
 "@ | Set-Content -Encoding ascii -LiteralPath "$stage\version.txt"
 
+    # What moves the pictures of a finished video on a PC without a graphics card that can. Without it FFmpeg does that, which takes longer.
+    $move = "$root\scripts\move\target\release\thirdhand_move.dll"
+    if (Get-Command cargo -ErrorAction SilentlyContinue) {
+        Push-Location "$root\scripts\move"  # Cargo reads the settings of the folder that it is started in.
+        try { & cargo build --release --locked --quiet } finally { Pop-Location }
+        if ($LASTEXITCODE) { throw 'Could not build scripts\move.' }
+    } elseif ($env:CI) { throw 'Rust is required.' }
+    else { Write-Warning 'Rust is not installed, so finished videos take longer on a PC without a graphics card.' }
+
     $piArgs = @(
         '-m','PyInstaller','--noconfirm','--noconsole',
         '--name','ThirdHand','--icon',"$root\stagerig.ico",'--version-file',"$stage\version.txt",
@@ -66,12 +75,13 @@ VSVersionInfo(ffi=FixedFileInfo(filevers=($tuple), prodvers=($tuple)), kids=[
         '--add-data',"$root\camera.html;.",'--add-data',"$root\camera_setup.html;.",'--add-data',"$root\camera.js;.",
         '--add-data',"$root\video-actions.js;.",'--add-data',"$root\video-actions.css;.",
         '--add-data',"$root\scripts\studio_audio.py;scripts",
-        '--add-data',"$root\scripts\cover_maker.py;scripts",'--add-data',"$root\scripts\cover_plan.py;scripts",'--add-data',"$root\scripts\cover_card.py;scripts",'--add-data',"$root\scripts\mastering.py;scripts",
+        '--add-data',"$root\scripts\cover_maker.py;scripts",'--add-data',"$root\scripts\cover_plan.py;scripts",'--add-data',"$root\scripts\cover_card.py;scripts",'--add-data',"$root\scripts\cover_move.py;scripts",'--add-data',"$root\scripts\mastering.py;scripts",
         '--add-data',"$root\scripts\song_audio.py;scripts",'--add-data',"$root\scripts\song_chords.py;scripts",'--add-data',"$root\scripts\studio_daemon.py;scripts",
         '--add-data',"$root\studio_device.py;.",'--add-data',"$root\song.py;.",'--add-data',"$root\chords.py;.",'--add-data',"$root\song.js;.",'--add-data',"$root\song.css;.",
         '--add-data',"$root\THIRD-PARTY-NOTICES.txt;.",'--add-data',"$root\LICENSE;.",
         '--add-data',"$stage\AbletonOSC;bundled\AbletonOSC"
     )
+    if (Test-Path -LiteralPath $move) { $piArgs += '--add-data',"$move;scripts" }
     & $python @piArgs '--clean' '--onefile' "$root\stagerig_app.py"
     if ($LASTEXITCODE) { throw 'PyInstaller failed.' }
     & $python "$PSScriptRoot\mark_exe.py" "$dist\ThirdHand.exe"

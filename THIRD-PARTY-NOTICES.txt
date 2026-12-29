@@ -30,6 +30,9 @@ Wi-Fi of the PC
   https://github.com/python/typing_extensions).
 Inno Setup 7, in ThirdHand-Setup.exe only
   Inno Setup License. https://github.com/jrsoftware/issrc
+Rust standard library, inside thirdhand_move.dll, which moves the picture of a finished video
+  MIT License or Apache License 2.0. https://github.com/rust-lang/rust
+  The library itself is part of Third Hand, see scripts/move.
 AbletonOSC, commit 0ca68214bd62c9b5cb641ca34006cfd70ba94430
   MIT License, Copyright (c) Daniel John Jones and contributors.
   https://github.com/ideoforms/AbletonOSC

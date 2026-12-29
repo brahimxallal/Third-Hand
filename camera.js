@@ -195,10 +195,10 @@ async function look() {
   } catch (e) {} finally { clearTimeout(timeout); }
   return 1000;
 }
-// Many looks in a row find a moment in which the Wi-Fi is free. Ten are enough if one of them was quick.
-async function burst() {
+// Many looks in a row find a moment in which the Wi-Fi is free. Ten are enough if one of them was quick, or as quick as this Wi-Fi gets.
+async function burst(quick) {
   var end = performance.now() + 2000, best = 1000;
-  for (var n = 0; n < 40 && performance.now() < end && (n < 10 || best > 10); n++) {
+  for (var n = 0; n < 40 && performance.now() < end && (n < 10 || best > Math.max(10, quick || 0)); n++) {
     best = Math.min(best, await look());
     await sleep(25);
   }
@@ -422,6 +422,7 @@ function record(type, bits, every, piece) {
   maker.start(every);
   var mine = {over: over, stop: function(now) {
     // Safari gives an empty last slice if it is stopped while it fetches one, and that costs two seconds. Right after a slice it fetches none.
+    // Other browsers hand over everything at once.
     if (now) end();
     else limit = limit || setTimeout(end, 6000);
     return over;
@@ -473,7 +474,7 @@ function film(key) {
     if (rolling === f) rolling = null;
     render();
     if (!now && !why) await sleep(500);  // A little more than the take, because some versions of Safari lose the end.
-    await mine.stop(now || Boolean(why));
+    await mine.stop(now || Boolean(why) || !apple);
     f.whole = true;
     wake();
   };
@@ -706,8 +707,10 @@ async function send() {
       } else {
         if (!f.compared) {  // Nothing else is on its way now. With the looks before the film these show how far apart the clocks run.
           f.compared = true;
+          // How quick it was before the film. Nothing is gained by waiting for more than that.
+          var quick = samples.reduce(function(least, s) { return s[0] < f.first ? Math.min(least, 1.2 * s[2]) : least; }, 1000 / 30);
           // Retry once after a congested upload, without slowing healthy links.
-          if (await burst() > 1000 / 30 && !rolling) await burst();
+          if (await burst(quick) > 1000 / 30 && !rolling) await burst(quick);
         }
         r = await post('/api/done', {
           key: f.key, size: f.size, began: f.first, seconds: f.last, sharp: f.sharp, fps: camera.fps,

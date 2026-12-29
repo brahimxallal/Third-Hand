@@ -28,3 +28,4 @@ pairing.json
 *.mp4
 *.webm
 *.mkv
+target/
