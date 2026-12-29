@@ -4076,7 +4076,7 @@ function updateTake() {
   // A part that is being rehearsed can go straight to recording.
   $('record').disabled = off || !s.can_record || playing && !own;
   setText('takeHelp', wrong || planText());
-  var what = [part && Song.partBars(), !able ? 'sound only' : part ? 'filmed' : 'with the camera'].filter(Boolean).join(', ');
+  var what = [part && Song.partBars(), able && (part ? 'filmed' : 'with the camera')].filter(Boolean).join(', ');
   if (playing && !own) what = 'stop first';
   setText('recordWhat', what);
   $('recordWhat').hidden = !what;

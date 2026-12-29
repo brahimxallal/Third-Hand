@@ -153,7 +153,7 @@ class Networks:
         with self._lock:
             if key not in self._loaded:
                 self._loaded.pop((name, not self.gentle), None)  # Two copies of the separator would not fit.
-                # Three chord networks name nearly as many chords right as five. The same number for every song of a PC.
+                # One of the five chord networks listens, which is quickest. All five name a few more chords right.
                 more = {"many": 1} if name == CHORDS else {}
                 threads = 1 if self.gentle else self.threads
                 small = name == SEPARATOR and (self.small or little_memory())

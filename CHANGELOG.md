@@ -48,8 +48,11 @@
   your instrument.
 - The camera phone sends its picture live when the network is good enough, and the video is there right after the take.
   Otherwise it sends it in pieces as before. Third Hand picks the way by itself.
-- An iPhone that films gets Third Hand's own certificate in three steps, and Safari warns no more. If the camera phone isn't
-  there when you tap Record, a sheet on your phone shows its code, address and PIN.
+- An iPhone that films gets Third Hand's own certificate in three steps, and Safari warns no more. Android phones see their own
+  words there.
+- The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no
+  phone can film when you tap Record, a sheet asks first: connect a phone, film with this phone, or record sound only.
+- A finished video needs much less time on a PC without a graphics card that can help: 15 seconds instead of 52 for 30 seconds of 4K.
 - **Takes** in the settings of Record lists every take of the song. Play or watch one again, change its edit, give it a name, or
   delete it and undo that. The videos stay with their takes. Takes from before this version stay in your Live set, but not
   in this list.

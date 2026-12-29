@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />This is version 3.0 beta 2.</sub>
+  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />This is version 3.0 beta 3.</sub>
 </p>
 
 ## Try it without Ableton

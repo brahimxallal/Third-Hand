@@ -6,6 +6,13 @@ Version 3.0 rebuilds the Stage, Mixer and Songs tabs, and it works where there i
 
 `ThirdHand.exe` is the portable version. It runs from any folder or USB drive.
 
+## New in beta 3
+
+- The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no phone can film when you tap Record, Third Hand asks first, and any phone that is connected can become the camera with **Film with this phone**.
+- Android phones get their own short instructions for the camera page.
+- The finished video is ready much sooner on PCs without a graphics card that can help. 30 seconds of 4K took 52 seconds in our test and take 15 now.
+- A take that should be filmed never goes on without its film unnoticed.
+
 ## New in beta 2
 
 - On some PCs Windows let only administrators read the AbletonOSC folder. Live never saw the script, and nothing connected. New folders stay open to Live, and **Repair** opens a closed one after one Yes in Windows.

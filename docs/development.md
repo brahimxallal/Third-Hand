@@ -38,7 +38,7 @@ GitHub Actions runs these on every change. On Windows it also builds the two fil
 Before publishing a recording change, test the built Windows app with the matching bridge in Ableton Live. Use an iPhone in Safari and an Android phone in Chrome. Swap which phone controls Live and which films. Record the PC model, adapter, Windows and Live versions, phone models and browsers with the results. Leave pairing details out of the report.
 
 1. Prepare a song and install the editing tools. Disconnect the internet. Check the song, chords, controls and camera on a local router, then repeat on the PC’s own Wi-Fi with the router off.
-2. Lock the camera phone. Check **Record audio only** and **Wait for camera** separately. Unlocking must never start a recording on its own.
+2. Lock the camera phone. Check **Record sound only** and **Wait for camera** separately. Unlocking must never start a recording on its own.
 3. Record a short take and a five-minute take with visible key strikes and a sharp sound at the start, middle and end. Measure each strike against the exported audio waveform. Require an absolute difference of at most one frame at 30 fps (33.3 ms). A clock estimate alone cannot pass this check.
 4. Check silent Stop, time to preview and time to the final 1080 × 1920 video. Use Mixer focus and start another take during editing. Check **Keep working**, **Cancel edit**, restart and **Resume edit**. Verify that the originals remain playable.
 5. Interrupt Wi-Fi briefly during a separate take. Check that audio survives, transfer resumes when possible and any missing footage is reported. An unverified edit must never appear as a finished video.

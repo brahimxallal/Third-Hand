@@ -1394,7 +1394,7 @@ class Parts(unittest.TestCase):
                     self.assertLess(memory() - before, 50)
 
     def test_only_the_separator_gets_the_card_and_only_with_enough_memory(self):
-        """The fast way needs 5 GB for a moment, on a graphics card too. An 8 GB PC with Live open does not have them."""
+        """The fast way needs much more for a moment, on a graphics card too. A small PC with Live open does not have it."""
         built = []
 
         def build(name, card, threads, small, **more):
@@ -1403,9 +1403,9 @@ class Parts(unittest.TestCase):
 
         with patch("studio_audio.session_for", build):
             for left, provider, name, gentle in (
-                    (2500, "cpu", SEPARATOR, False), (9000, "cpu", SEPARATOR, False), (None, "cpu", SEPARATOR, False),
-                    (2500, "dml", SEPARATOR, False), (9000, "dml", SEPARATOR, False), (9000, "dml", SEPARATOR, True),
-                    (2500, "dml", "logmel.onnx", False), (9000, None, CHORDS, True)):
+                    (2000, "cpu", SEPARATOR, False), (9000, "cpu", SEPARATOR, False), (None, "cpu", SEPARATOR, False),
+                    (2000, "dml", SEPARATOR, False), (9000, "dml", SEPARATOR, False), (9000, "dml", SEPARATOR, True),
+                    (2000, "dml", "logmel.onnx", False), (9000, None, CHORDS, True)):
                 networks = Networks(provider, 4)
                 networks.gentle = gentle
                 with patch("studio_audio.free_memory", lambda: left):
@@ -1413,10 +1413,10 @@ class Parts(unittest.TestCase):
         self.assertEqual(built, [
             (SEPARATOR, "", 4, True, {}), (SEPARATOR, "", 4, False, {}), (SEPARATOR, "", 4, False, {}),
             (SEPARATOR, "", 4, True, {}), (SEPARATOR, "dml", 4, False, {}), (SEPARATOR, "", 1, False, {}),
-            ("logmel.onnx", "", 4, False, {}), (CHORDS, "", 1, False, {"many": 5})])
+            ("logmel.onnx", "", 4, False, {}), (CHORDS, "", 1, False, {"many": 1})])
         with patch("studio_audio.session_for", build):
             Networks("cpu", 2).load(CHORDS)
-        self.assertEqual(built[-1], (CHORDS, "", 2, False, {"many": 3}))  # A slower PC asks three of the five.
+        self.assertEqual(built[-1], (CHORDS, "", 2, False, {"many": 1}))
 
     def test_a_card_that_does_not_start_is_noticed(self):
         """ONNX Runtime goes on with the processor and says nothing."""
@@ -1511,7 +1511,7 @@ class Parts(unittest.TestCase):
             for error in (0.05, float("nan")):
                 with patch("studio_audio.session_for", lambda name, card: Network(error)), self.assertRaises(ArithmeticError):
                     studio_audio.probe("dml", file)
-            with patch("studio_audio.free_memory", lambda: 3000), self.assertRaises(Trouble) as caught:
+            with patch("studio_audio.free_memory", lambda: 2000), self.assertRaises(Trouble) as caught:
                 studio_audio.probe("cpu", file)  # The card would not be used on this PC either, not today.
             self.assertEqual(caught.exception.code, "memory")
 
