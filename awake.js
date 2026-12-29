@@ -2,7 +2,7 @@
 // phones open Third Hand, so they get a tiny silent video instead. Chrome ignores a hidden video
 // that is muted or has no sound track, and no browser starts one before the first tap.
 var keepAwake = (function() {
-  var wanted = false, lock = null, video = null;
+  var wanted = false, lock = null, video = null, again = 0;
 
   function apply() {
     var on = wanted && document.visibilityState === 'visible';
@@ -14,7 +14,11 @@ var keepAwake = (function() {
           // Leaving the page ends it, and somebody may be back before that is told.
           lock.addEventListener('release', function() { lock = null; setTimeout(apply, 1000); });
           if (!wanted) lock.release();
-        }).catch(function() { keep.asks = true; });
+        }).catch(function() {  // A phone that saves power refuses, and may not later.
+          keep.asks = true;
+          clearTimeout(again);
+          again = setTimeout(apply, 15000);
+        });
       } else if (!on && lock) lock.release();
       return;
     }

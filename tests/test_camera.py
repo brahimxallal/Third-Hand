@@ -753,6 +753,19 @@ class TroubleTests(Phone):
         self.finish(key, 4)  # The first phone still brings its video home.
         self.assertEqual(self.camera.view()["film"], "Video saved")
 
+    def test_the_phone_before_films_again_once_the_other_one_is_gone(self):
+        """It stands on its stand, so nobody has to go there and tap."""
+        back = {"back": True}
+        self.say("one", "p", hello=True)
+        self.say("two", "q", hello=True)
+        self.assertEqual(self.say("one", "p", **back), {"elsewhere": True})
+        self.say("two", "q", state="left")
+        self.assertEqual(self.say("one", "p", **back), {"free": True})
+        self.assertIn("seen", self.say("one", "p", hello=True))
+        self.assertEqual(self.say("two", "q", **back), {"elsewhere": True})
+        self.now += camera.GIVEN_UP + 1  # Its battery is empty.
+        self.assertEqual(self.say("two", "q", **back), {"free": True})
+
     def test_a_restart_of_stagerig_finds_the_video_again(self):
         key = self.film()
         self.camera.piece(key, 0, b"abcd", 5)

@@ -33,6 +33,10 @@ function remembered(key, otherwise) {
 }
 function sleep(ms) { return new Promise(function(done) { setTimeout(done, ms); }); }
 function apart() { return /pair|elsewhere|busy/.test(link); }  // This phone is not the camera of the PC.
+// Resolves with true at the next picture of the camera, or with false if none comes for so long.
+function seesOne(ms) {
+  return Promise.race([new Promise(function(done) { video.requestVideoFrameCallback(function() { done(true); }); }), sleep(ms).then(function() { return false; })]);
+}
 
 var page = random(), phone = remembered('stagerig_camera_phone', random());
 var facing = remembered('stagerig_camera_side', 'environment');
@@ -263,11 +267,12 @@ function atTarget(trial, track) {
   } catch (e) {}  // Older browsers expose settings only.
   return trial.keepsUp && trial.fps >= .9 * target;
 }
-async function openCamera() {
-  var before = closeCamera(), mine = opening, best = null, actual = null, tested = new Set();
+// again: nobody tapped, so what the page says stays until it works.
+async function openCamera(again) {
+  var before = closeCamera(), mine = opening, best = null, actual = null, tested = new Set(), shown = false;
   if (!window.MediaRecorder || !video.requestVideoFrameCallback || !navigator.mediaDevices) return set('old');
   camera = {};
-  set('asking');
+  if (!again) set('asking');
   await before;
   try {
     for (var i = 0; i < SIZES.length && mine === opening; i++) {
@@ -278,10 +283,12 @@ async function openCamera() {
       catch (e) {
         if (mine !== opening) return;
         if (e.name !== 'OverconstrainedError' && e.name !== 'ConstraintNotSatisfiedError' && !e.noFrames) throw e;
+        if (e.noFrames && stream && stream.getVideoTracks()[0].muted) break;  // A call has it, and no other size changes that.
         actual = null;
         continue;
       }
       if (!size) return;
+      shown = true;
       actual = size;
       var id = [Math.max(size[0], size[1]), Math.min(size[0], size[1])].join('x');
       if (tested.has(id)) continue;
@@ -299,7 +306,7 @@ async function openCamera() {
       if (atTarget(tried, track)) break;
     }
     if (mine !== opening) return;
-    if (!best) { closeCamera(); return set('old'); }
+    if (!best) { closeCamera(); return set(shown ? 'old' : 'taken'); }
     if (!same(best.source, actual)) {
       actual = await startCamera(best.asked, mine);
       if (!actual) return;
@@ -317,6 +324,45 @@ async function openCamera() {
     closeCamera();
     set(e.name === 'NotAllowedError' ? 'denied' : e.name === 'NotReadableError' || e.name === 'AbortError' ? 'taken' : 'broken');
   }
+}
+// This phone stands where nobody touches it. So what ends by itself, like a call, another app or a setting, needs no tap here afterwards.
+async function mind() {
+  for (var wait = 3000;;) {
+    await sleep(wait);
+    if (document.hidden || apart() || rolling || films.some(function(f) { return !f.whole; })) continue;
+    var mine = opening;
+    if (state === 'ready') {
+      wait = 3000;
+      // Safari can keep a camera that a call took and that gives no pictures any more.
+      var track = stream && stream.getVideoTracks()[0];
+      if (!track || !track.muted || await seesOne(5000) || !track.muted || mine !== opening || state !== 'ready' || rolling || document.hidden) continue;
+      openCamera();
+    } else if (/taken|broken/.test(state)) {
+      wait = Math.min(15000, wait * 1.5);
+      openCamera(true);
+    } else if (state === 'denied' && navigator.permissions) {
+      try {
+        if ((await navigator.permissions.query({name: 'camera'})).state === 'granted' && state === 'denied') openCamera();
+      } catch (e) {}  // Some browsers don't tell. There a tap does it.
+    }
+  }
+}
+// The other phone that films may close its page. Then this one is the camera again, without a tap.
+async function standBy() {
+  for (;;) {
+    await sleep(5000);
+    if (!/elsewhere|busy/.test(link) || document.hidden) continue;
+    try {
+      var r = await post('/api/camera', {page: page, phone: phone, back: true}, 5000);
+      if (r.status === 200 && r.data.free && /elsewhere|busy/.test(link)) takeOver();
+    } catch (e) {}
+  }
+}
+function takeOver() {
+  link = 'new';
+  hello = true;
+  listen();
+  openCamera();
 }
 function ready(found) {
   camera = found;
@@ -336,7 +382,7 @@ async function startCamera(size, mine) {
   };
   video.srcObject = stream;
   video.play().catch(function() {});
-  await Promise.race([new Promise(function(done) { video.requestVideoFrameCallback(done); }), sleep(8000).then(function() { throw silent(); })]);
+  if (!await seesOne(8000)) throw silent();
   if (mine === opening) return [video.videoWidth, video.videoHeight];
 }
 // What is in the slices of a film, read from the boxes of the file: the size and the kind of its pictures, how many there are, and their seconds.
@@ -819,7 +865,7 @@ var MESSAGES = {
   denied: ['The camera is blocked', apple ?
     'Tap the button next to the address, then the three dots or Website Settings. Set Camera to Allow. Then tap Try again.' :
     'Allow the camera for this page in the settings of your browser. Then tap Try again.'],
-  taken: ['The camera is in use', 'Another app or a call has it. Close that, then tap Try again.'],
+  taken: ['The camera is in use', 'Another app or a call has it. It goes on by itself once that is over.'],
   old: ['No compatible recording mode', apple ? 'Open this page in an up-to-date Safari.' : 'Try the latest Chrome or Safari. This page needs MP4 recording.'],
   broken: ['The camera did not start', 'Tap Try again. If that does not help, close the browser and scan the code again.'],
   hidden: ['One moment', '']
@@ -973,12 +1019,8 @@ function render() {
 
 el('go').onclick = function() {
   if (/^Save/.test(el('go').textContent)) return save();
-  if (link === 'elsewhere' || link === 'busy') {
-    link = 'new';
-    hello = true;
-    listen();
-  }
-  openCamera();
+  if (link === 'elsewhere' || link === 'busy') takeOver();
+  else openCamera();
 };
 el('side').onclick = function() {
   facing = facing === 'user' ? 'environment' : 'user';
@@ -1015,4 +1057,6 @@ send();
 prove();
 load();
 openCamera();
+mind();
+standBy();
 })();

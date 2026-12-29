@@ -55,6 +55,7 @@ WHY = {
     "long": "It was longer than the PC saves in one video.",
     "broke": "The connection to the camera phone broke off.",
 }
+GIVEN_UP = 60  # Seconds without a word from the camera phone after which the one before may film again.
 GONE = {"hidden": "hidden", "taken": "ended", "broken": "ended", "denied": "ended"}  # What the phone says when its picture has ended.
 
 
@@ -917,6 +918,10 @@ class Camera:
         address of this PC that it came to."""
         page, phone = (str(body.get(k, ""))[:40] for k in ("page", "phone"))
         closed = None
+        if body.get("back") is True:  # Another phone took over from this one and may be gone by now.
+            with self.cond:
+                gone = self.told.get("state") == "left" or time.monotonic() - self.heard > GIVEN_UP
+                return {"free": True} if gone and not self.films.get(self.roll_key) else {"elsewhere": True}
         with self.cond:
             if page and (body.get("hello") is True or not self.page):  # Or Third Hand was started again.
                 rolling = self.films.get(self.roll_key)

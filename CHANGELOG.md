@@ -52,6 +52,8 @@
   words there.
 - The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no
   phone can film when you tap Record, a sheet asks first: connect a phone, film with this phone, or record sound only.
+- The camera phone stays on its stand. After a call, another app, a changed setting or another phone that filmed for a while, it is the
+  camera again by itself, without a tap there.
 - A finished video needs much less time on a PC without a graphics card that can help: 15 seconds instead of 52 for 30 seconds of 4K.
 - **Takes** in the settings of Record lists every take of the song. Play or watch one again, change its edit, give it a name, or
   delete it and undo that. The videos stay with their takes. Takes from before this version stay in your Live set, but not
