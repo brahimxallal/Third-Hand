@@ -836,7 +836,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "do": {"type": "string", "enum": ["on", "off", "test", "stop"], "description": "For the Stage's server"},
+                  "do": {"type": "string", "enum": ["on", "off", "turn", "test", "stop"], "description": "For the Stage's server. turn: the other side of the phone that films"},
                   "page": {"type": "string", "description": "For the camera's server: which page this is"},
                   "wait": {"type": "boolean", "description": "The answer comes when there is news"},
                   "seen": {"type": "integer", "description": "The number of the last news that the page knows"}
@@ -848,6 +848,32 @@
         "responses": {
           "200": {"description": "Done", "content": {"application/json": {"schema": {"type": "object"}}}},
           "409": {"$ref": "#/components/responses/refused", "description": "Not now. The sentence says why"},
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
+    "/api/camera/look": {
+      "get": {
+        "summary": "What the camera phone sees now, as a small picture",
+        "description": "The answer comes as soon as there is a newer picture. The phone sends them only while somebody asks.",
+        "security": [{"player": []}],
+        "parameters": [{"name": "after", "in": "query", "description": "X-Number of the last picture that the page has", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "A picture, and its number in X-Number", "content": {"image/jpeg": {}}},
+          "404": {"$ref": "#/components/responses/refused", "description": "There is no picture now"},
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
+    "/api/look": {
+      "post": {
+        "summary": "On the camera's server: a small picture for a player who looks from another phone",
+        "servers": [{"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
+        "security": [{"camera": []}],
+        "parameters": [{"name": "page", "in": "query", "required": true, "description": "Which page this is", "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"image/jpeg": {}}},
+        "responses": {
+          "200": {"description": "watched is false once nobody looks any more", "content": {"application/json": {"schema": {"type": "object"}}}},
           "default": {"$ref": "#/components/responses/refused"}
         }
       }

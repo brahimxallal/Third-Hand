@@ -156,6 +156,24 @@ def odd_phones(browser, secure):
     context.close()
 
 
+def looks_through(player, most):
+    """The player sees what the camera phone sees, twelve pictures in so many seconds at most."""
+    size, seconds = player.evaluate("""async () => {
+        const begun = performance.now();
+        let number = 0, size = null;
+        for (let n = 0; n < 12;) {
+            const answer = await fetch('/api/camera/look?after=' + number);
+            if (!answer.ok) continue;
+            number = answer.headers.get('X-Number');
+            const picture = await createImageBitmap(await answer.blob());
+            size = [picture.width, picture.height];
+            n++;
+        }
+        return [size, (performance.now() - begun) / 1000]; }""")
+    print(f"The player sees {12 / seconds:.1f} pictures a second of {size[0]} x {size[1]}")
+    assert max(size) == 480 and seconds < most, (size, seconds)
+
+
 def shot(page, name):
     wide = page.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
     assert not wide, f"{name}: content is wider than the screen"
@@ -501,6 +519,7 @@ def main():
         player.click("#tabSong")
         player.wait_for_function("document.getElementById('takeHelp').textContent.includes('Camera ready.')")
         shot(player, "player-ready")
+        looks_through(player, 6)
         player.click("#record")
         title(phone, "Recording")
         until(lambda: rig.performance.take == "recording", "the take")
@@ -508,6 +527,7 @@ def main():
         shot(phone, "recording")
         turned(phone)
         shot(player, "player-recording")
+        looks_through(player, 15)
 
         # The Wi-Fi goes away in the middle of the take, and nothing gets lost.
         film = next(iter(rig.camera.films.values()))

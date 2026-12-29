@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -1155,6 +1156,31 @@ class SecureTests(PageCase):
         # Its cookie is worth nothing on the pages for playing, and theirs nothing here.
         self.assertEqual(self.request("GET", "/api/state", who="x", headers={"Cookie": "stagerig=" + camera_.code}).status, 401)
         self.assertEqual(self.phone("GET", "/api/clock", Cookie="stagerig_camera=" + self.http.pairing["control"])[0], 404)
+
+    def test_a_player_sees_what_the_camera_phone_sees(self):
+        camera_, picture = self.turn_on(), b"\xff\xd8 a picture"
+        hello = {"page": "a", "phone": "b", "hello": True, "state": "ready", "facing": "environment"}
+        self.assertFalse(json.loads(self.phone("POST", "/api/camera", hello)[1])["watched"])
+        kind = {"Content-Type": "image/jpeg"}
+        with patch.object(camera_, "look", partial(camera_.look, wait=0)):  # The first question wakes the phone.
+            self.assertEqual(self.request("GET", "/api/camera/look").status, 404)
+        self.assertTrue(json.loads(self.phone("POST", "/api/camera", hello)[1])["watched"])
+        self.assertEqual(json.loads(self.phone("POST", "/api/look?page=a", picture, **kind)[1]), {"watched": True})
+        answer = self.request("GET", "/api/camera/look")
+        self.assertEqual((answer.status, answer.headers["Content-Type"], answer.read()), (200, "image/jpeg", picture))
+        with patch.object(camera_, "look", partial(camera_.look, wait=0)):  # Nobody gets the same one twice.
+            self.assertEqual(self.request("GET", "/api/camera/look?after=" + answer.headers["X-Number"]).status, 404)
+        for body, page in ((b"no picture", "a"), (picture, "other")):
+            self.assertEqual(json.loads(self.phone("POST", "/api/look?page=" + page, body, **kind)[1]), {"watched": False})
+        self.assertEqual(self.phone("POST", "/api/look?page=a", picture, Cookie="", **kind)[0], 403)
+        self.assertEqual(self.request("GET", "/api/camera/look", who="band").status, 401)
+        # The other side, but never in the middle of a film.
+        self.assertEqual(self.request("POST", "/api/camera", {"do": "turn"}).status, 200)
+        self.assertEqual(json.loads(self.phone("POST", "/api/camera", hello)[1])["side"], "user")
+        self.assertEqual(json.loads(self.phone("POST", "/api/camera", dict(hello, facing="user"))[1])["side"], "")
+        self.assertEqual(server.camera_window()["facing"], "user")
+        camera_.roll("Song")
+        self.assertEqual(self.request("POST", "/api/camera", {"do": "turn"}).status, 409)
 
     def test_other_websites_and_wrong_pieces_are_turned_away(self):
         camera_ = self.turn_on()

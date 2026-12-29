@@ -3359,6 +3359,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             hint=web.hint(self.client_address[0]) if web else "")  # demo: no web
             self._send_json(told)
             return
+        if path == "/api/camera/look":
+            after = urllib.parse.parse_qs(self.path.partition("?")[2]).get("after", ["0"])[0]
+            found = rig.camera.look(int(after) if after.isdecimal() else 0) if rig.camera else None
+            if found:
+                self._send_bytes(found[1], "image/jpeg" if found[1][:2] == b"\xff\xd8" else "image/webp", headers=(("X-Number", str(found[0])),))
+            else:
+                self._refuse("There is no picture of the camera now.", 404)
+            return
         if path in ("/api/camera/code.svg", "/api/camera/setup.svg"):
             here = self._camera_host(camera_addresses())
             if rig.camera and here:  # A phone sends nothing that stands behind a #. The page there puts it into the way on.
@@ -3494,6 +3502,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise Refused("The video of the last take is still coming in." if state["state"] == "sending"
                                   else "It films now. Stop the take first.", "recording")
                 camera_off()
+                self._send_json({"ok": True})
+            elif do == "turn":
+                why = rig.camera.turn() if rig.camera else "The camera is off."
+                if why:
+                    raise Refused(why, "refused")
                 self._send_json({"ok": True})
             elif do in ("test", "stop"):
                 self._test_camera(do == "test")
@@ -3796,7 +3809,7 @@ class CameraHandler(Handler):
 
     def do_POST(self):
         path, _, query = self.path.partition("?")
-        kind = {"/api/piece": "application/octet-stream", "/whip": "application/sdp"}.get(path, "application/json")
+        kind = {"/api/piece": "application/octet-stream", "/api/look": "image/jpeg", "/whip": "application/sdp"}.get(path, "application/json")
         if self._stranger() or self.headers.get_content_type() != kind:
             self._discard_body()
             self.close_connection = True
@@ -3806,6 +3819,10 @@ class CameraHandler(Handler):
         try:
             if path == "/whip":
                 self._whip(camera, urllib.parse.parse_qs(query).get("page", [""])[0], self._read_piece(32 * 1024))
+                return
+            if path == "/api/look":  # For a player who looks from another phone.
+                page = urllib.parse.parse_qs(query).get("page", [""])[0]
+                self._send_json({"watched": camera.seen(page, self._read_piece(256 * 1024))})
                 return
             if path == "/api/piece":
                 asked, data = urllib.parse.parse_qs(query), self._read_piece()  # First the piece, so that the answer to wrong numbers arrives.

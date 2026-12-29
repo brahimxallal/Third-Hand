@@ -185,6 +185,7 @@ class DemoCamera:
         self.code = secrets.token_hex(8)  # Opens nothing.
         self.comes = time.monotonic() + self.COMES
         self.known, self.last, self.told = {}, None, None  # The films by their key, the one that counts, and what the phones know
+        self.facing = "environment"
         self.wish = {"style": cover.STYLES[-1], "mix": 0, "sound_ms": 0, "sound": cover.VOICES[0]}
 
     def here(self):
@@ -202,9 +203,26 @@ class DemoCamera:
     def log(self, *args, **more):
         pass
 
+    def look(self, after=0, wait=2.0):
+        """What its phone sees: hands on a keyboard, another picture every half second."""
+        until = time.monotonic() + wait
+        while self.here() and time.monotonic() < until:
+            now = int(time.monotonic() * 2)
+            if now != after:
+                shown = sorted((Path(__file__).resolve().parent / "demo").glob("*.webp"))
+                return now, shown[now % len(shown)].read_bytes()
+            time.sleep(.05)
+        return None
+
+    def turn(self):
+        if not self.here():
+            return "The camera phone is out of reach."
+        self.facing = "user" if self.facing == "environment" else "environment"
+        return ""
+
     def window(self):
         here = self.here()
-        return {"on": True, "here": here, "ready": here, "error": "", "test": None, "text": self.trouble() or "Ready to film.",
+        return {"on": True, "here": here, "ready": here, "facing": self.facing, "error": "", "test": None, "text": self.trouble() or "Ready to film.",
                 **({"picture": "It films in 4K (3840 × 2160) at 30 pictures a second."} if here else {})}
 
     def view(self):

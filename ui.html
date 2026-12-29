@@ -623,6 +623,9 @@
   .pair .how { display:contents }
   #camText { order:-2 }
   #camCode { order:-1; display:block; width:min(100%,220px); aspect-ratio:1; margin:0 auto; background:#fff }
+  /* What the camera phone sees, as wide as the sheet. A picture that is upright stands in the middle, so nothing below it moves. */
+  #camSee { order:-4; display:block; width:100%; aspect-ratio:16/9; max-height:44vh; object-fit:contain; background:var(--canvas) }
+  #camTurn { order:-3 }
   .pair b { color:var(--ink-1); overflow-wrap:anywhere; -webkit-user-select:text; user-select:text }
   #camPin { font-size:20px; white-space:nowrap }
   .pair .side { display:flex; gap:8px }
@@ -635,6 +638,7 @@
     .pair .side { display:contents }
     .pair .how .cta { flex:1 1 104px; min-width:min-content; padding:4px 8px }
     #camCode { flex:none }
+    #camSee { max-height:34vh }
   }
   @media(max-height:480px) and (min-width:560px) {
     .dialog.wide { max-width:720px }
@@ -642,6 +646,7 @@
     .pair { flex-wrap:nowrap; gap:20px }
     .pair .how { display:flex; flex-wrap:wrap; gap:8px; flex:1; min-width:0; align-content:flex-start }
     #camCode { width:min(248px,100vh - 168px); width:min(248px,100dvh - 168px); align-self:flex-start; margin:0 }
+    #camSee { flex:0 1 46%; width:46%; min-width:0; max-height:calc(100vh - 100px); align-self:flex-start }
   }
   @media(max-height:480px) and (min-width:520px) { .shell.slim ~ .backdrop { padding:8px 84px 8px 8px } }  /* Play, or Stop, stays in reach at the right. */
   #camLines { margin:0; padding-left:20px; font-size:14px; line-height:1.4; color:var(--ink-2) }
@@ -4309,7 +4314,7 @@ $('film').onchange = function() { setTakePref('film', this.checked); };
 // How the camera phone gets here, and what stands in its way. wanted is the tap on Record or Redo that this sheet came before: then it
 // offers to go on without the camera, and goes by itself as soon as that is ready.
 function openCameraDialog(wanted) {
-  var timer, box, waiting = false, setup = false, shown = '', host = '', last = {}, stays = false, since = Date.now(), turned = 0, failed = app.state.film_failed;
+  var timer, box, waiting = false, watching = false, setup = false, shown = '', host = '', last = {}, stays = false, since = Date.now(), turned = 0, failed = app.state.film_failed;
   var camera = app.state.camera, away = !camera || !camera.ready;
   function here() { return box === $('camText') && $('backdrop').classList.contains('open'); }
   function leave() {
@@ -4333,6 +4338,30 @@ function openCameraDialog(wanted) {
     // On the Home Screen iOS takes the camera away while it films, so there the page opens in Safari. That works only right after a tap.
     if (last.on && navigator.standalone && open('/film', '_blank')) return;
     if (last.on) location.href = '/film'; else ask('on', function() { location.href = '/film'; });
+  }
+  // One picture after the other, each asked for once the last one is on the screen. So it is as smooth as the Wi-Fi allows, and never late.
+  function watch() {
+    if (watching) return;
+    watching = true;
+    var number = 0, old = '';
+    (function next() {
+      if (!here() || $('camSee').hidden || !seen()) { watching = false; if (old) setTimeout(function() { URL.revokeObjectURL(old); }, 1000); return; }
+      var ctl = window.AbortController ? new AbortController() : null, limit = setTimeout(function() { if (ctl) ctl.abort(); }, 5000);
+      fetch('/api/camera/look?after=' + number, {cache:'no-store', signal:ctl ? ctl.signal : undefined}).then(function(r) {
+        if (!r.ok) return null;
+        number = r.headers.get('X-Number');
+        return r.blob();
+      }).then(function(picture) {
+        clearTimeout(limit);
+        if (!picture || !here()) return wait(300);
+        var url = URL.createObjectURL(picture), img = $('camSee');
+        return new Promise(function(done) { img.onload = img.onerror = done; img.src = url; }).then(function() {
+          if (old) URL.revokeObjectURL(old);
+          old = url;
+        });
+      }).catch(function() { clearTimeout(limit); return wait(1000); }).then(next);
+    })();
+    function wait(ms) { return new Promise(function(done) { setTimeout(done, ms); }); }
   }
   function look() {
     clearTimeout(timer);
@@ -4388,6 +4417,13 @@ function openCameraDialog(wanted) {
     $('camOn').hidden = c.on;
     // Only a phone that isn't there yet can be this one, and a PC with a mouse is none.
     $('camHere').hidden = Boolean(c.here || c.on && !c.firewall_ok || c.error) || !matchMedia('(pointer: coarse)').matches;
+    // The other side takes a moment, and the last picture stays meanwhile.
+    var sees = Boolean(c.on && !wanted && c.here && !c.error && !setup && (c.ready || $('camSee').src));
+    $('camSee').hidden = $('camTurn').hidden = !sees;
+    if (!sees) $('camSee').removeAttribute('src');
+    setText('camTurn', c.facing === 'user' ? 'Switch to the back camera' : 'Switch to the front camera');
+    $('camTurn').disabled = !c.ready || running;
+    if (sees) watch();
     $('camTest').hidden = !c.on || Boolean(wanted) || !running && (!c.ready || Boolean(test && test.state === 'sending'));
     setText('camTest', running ? 'Stop the test' : test ? 'Test again' : 'Test the camera');
     $('camTest').dataset.go = running ? 'stop' : 'test';
@@ -4402,11 +4438,12 @@ function openCameraDialog(wanted) {
     $('camWait').hidden = !c.on;
   }
   openDialog(wanted ? camera && camera.here ? 'The camera is not ready' : 'No phone is filming' : 'Camera phone',
-    '<div class="pair"><img id="camCode" alt="Code for the camera phone" hidden><div class="how"><div id="camText" class="help" role="status">Looking for the camera…</div>' +
+    '<div class="pair"><img id="camCode" alt="Code for the camera phone" hidden><img id="camSee" alt="What the camera phone sees" hidden><div class="how"><div id="camText" class="help" role="status">Looking for the camera…</div>' +
     '<p id="camWay" class="help" hidden>Or open <b id="camUrl" class="num">https://000.000.000.000:0000</b> there<span id="camType"> and type <b id="camPin" class="num">000 000</b></span>.</p><details id="camTestLog" class="rare" hidden><summary>Last camera test</summary><ul id="camLines"></ul></details>' +
     '<div id="camSide" class="side" hidden><a id="camProfile" class="cta" href="/third-hand.mobileconfig" hidden>Profile for iPhone</a><button type="button" id="camNew" class="cta"></button></div>' +
     '<button type="button" id="camOn" class="cta primary" hidden>' + (wanted ? 'Connect a phone' : 'Turn on the camera') + '</button>' +
     '<button type="button" id="camHere" class="cta" hidden>Film with this phone</button>' +
+    '<button type="button" id="camTurn" class="cta" hidden></button>' +
     '<button type="button" id="camTest" class="cta" hidden></button><button type="button" id="camOff" class="cta" aria-describedby="camStay" hidden>Turn off the camera</button>' +
     '<span id="camStay" class="help" hidden></span>' +
     '<div class="side" id="camChoice" hidden><button type="button" id="camSkip" class="cta" hidden>' +
@@ -4442,6 +4479,7 @@ function openCameraDialog(wanted) {
       $('camOn').onclick = function() { if (wanted && Date.now() - since < 400) return; soundOnly(false); ask('on'); };
       $('camHere').onclick = filmHere;
       $('camOff').onclick = function() { ask('off'); };
+      $('camTurn').onclick = function() { this.disabled = true; ask('turn'); };
       $('camTest').onclick = function() { ask(this.dataset.go); };
       // What the page knows already is there at once, so that nothing moves when the answer comes.
       if (camera) show({on:true, firewall_ok:true, here:camera.here !== false, ready:camera.ready, text:camera.text || 'Scan the code with the phone that will film.'});

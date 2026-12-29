@@ -55,6 +55,7 @@ WHY = {
     "long": "It was longer than the PC saves in one video.",
     "broke": "The connection to the camera phone broke off.",
 }
+LOOKS = 3.0   # Seconds after the last question for a picture until nobody looks any more.
 GIVEN_UP = 60  # Seconds without a word from the camera phone after which the one before may film again.
 GONE = {"hidden": "hidden", "taken": "ended", "broken": "ended", "denied": "ended"}  # What the phone says when its picture has ended.
 
@@ -174,6 +175,9 @@ class Camera:
         self._room_checked = -math.inf
         self._disk = (-math.inf, "")
         self._shown = None
+        self.eye, self.looked = threading.Condition(), -math.inf  # Who looks through the camera on another phone, and when they last did.
+        self.sight = 0, b""    # The number of the last picture for them, and that picture.
+        self.side = ""         # The side that the player asked for from another phone, until the camera phone has it.
 
     # --- Turning on and off ---
 
@@ -284,6 +288,43 @@ class Camera:
             atomic_write_json(note, {
                 "key": film.key, "title": film.title, "seconds": film.seconds, "take": film.take, "rolled": film.rolled,
                 "sound": film.sound_file and film.sound_file.name, "sound_facts": film.sound_facts, "page": film.page})
+
+    # --- Looking through the camera from another phone ---
+    # The camera phone sends small pictures of its own while somebody looks. The film never passes here, so nothing about it changes.
+
+    def watched(self):
+        return time.monotonic() - self.looked < LOOKS
+
+    def look(self, after=0, wait=2.0):
+        """(number, JPEG) as soon as there is one newer than `after`, or None. Asking again and again is what keeps the pictures coming."""
+        new, self.looked = not self.watched(), time.monotonic()
+        if new:
+            with self.eye:
+                self.sight = self.sight[0], b""  # An old one would look as if nothing moved.
+            self.news()
+        with self.eye:
+            self.eye.wait_for(lambda: self.sight[1] and self.sight[0] != after, wait)
+            return self.sight if self.sight[1] and self.sight[0] != after else None
+
+    def seen(self, page, data):
+        """A picture for whoever looks. Returns whether somebody still does."""
+        if page != self.page or not data.startswith(b"\xff\xd8"):
+            return False
+        with self.eye:
+            self.sight = self.sight[0] + 1, data
+            self.eye.notify_all()
+        return self.watched()
+
+    def turn(self):
+        """The other side of the camera phone, for the next take. Returns why not, or an empty text."""
+        with self.cond:
+            if not self.expected() or not self.here():
+                return "The camera phone is out of reach."
+            if any(film.state in ("asked", "filming") for film in self.films.values()):
+                return "It films now. Stop the take first."
+            self.side = "environment" if self.told.get("facing") == "user" else "user"
+            self._news()
+        return ""
 
     def _news(self):
         self.number += 1
@@ -931,7 +972,7 @@ class Camera:
                     # The page was loaded again, and what the old one had not sent is gone.
                     closed = [f for f in self.films.values() if f.state != "asked" and not f.adopted]
                 if page != self.page:
-                    self.wary, self.holes, self.told = False, 0, {}
+                    self.wary, self.holes, self.told, self.side = False, 0, {}, ""
                 self.page, self.phone = page, phone
                 self.log("camera-phone")
                 self._news()
@@ -946,7 +987,10 @@ class Camera:
                     "width": int(number(body.get("width"), 0, 10000)),
                     "height": int(number(body.get("height"), 0, 10000)),
                     "fps": round(number(body.get("fps"), 0, 1000)), "codec": str(body.get("codec", ""))[:10],
-                    "limit": str(body.get("limit", ""))[:10], "way": str(body.get("way", ""))[:10]}
+                    "limit": str(body.get("limit", ""))[:10], "way": str(body.get("way", ""))[:10],
+                    "facing": "user" if body.get("facing") == "user" else "environment"}
+                if self.told["facing"] == self.side:
+                    self.side = ""
             if "save" in body:
                 self.log("camera-save", how=str(body["save"])[:40])
             self._note_clock(body.get("film"))
@@ -969,7 +1013,7 @@ class Camera:
         with self.cond:
             answer = {"seen": self.number, "roll": self.roll_key, "films": list(self.films), "way": self._way(),
                       "gets": self.whip and self.whip.gets(), "phase": self.phase, "since": round(time.monotonic() - self.since, 1),
-                      "wrong": TROUBLE.get(self.stuck, ""), **self.finished()}
+                      "wrong": TROUBLE.get(self.stuck, ""), "watched": self.watched(), "side": self.side, **self.finished()}
         if self.phase == "editing":  # Before anything else the video gets the sound of Live.
             now = answer["making"] or {}
             answer["making"] = {"step": now.get("step") or "audio", "percent": now.get("percent", 0)}
@@ -1160,6 +1204,7 @@ class Camera:
         if not self.on:
             return out
         out["ready"] = self.expected() and not self.trouble()
+        out["facing"] = self.told.get("facing", "environment")
         out["text"] = "Ready to film." if out["ready"] else self.trouble() if self.expected() else \
             "Scan the code with the phone that will film."
         out["folder"] = str(self.videos)

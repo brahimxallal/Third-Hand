@@ -76,7 +76,7 @@ async function post(path, body, ms, kind) {
 }
 function report(more) {
   return Object.assign({page: page, phone: phone, state: state, browser: navigator.userAgent, width: camera.width,
-    height: camera.height, fps: camera.fps, codec: camera.codec, seen: seen, way: proven ? 'whip' : 'pieces',
+    height: camera.height, fps: camera.fps, codec: camera.codec, facing: facing, seen: seen, way: proven ? 'whip' : 'pieces',
     rolling: rolling && rolling.begun ? rolling.key : '',
     film: rolling && rolling.begun ? {key: rolling.key, began: rolling.first || null, origin: rolling.live ? origin : null, sharp: rolling.sharp,
       clock: samples.slice(-45)} : null}, more);
@@ -142,6 +142,8 @@ function follow(answer) {
   wrong = answer.wrong.replace(/(\d) /g, '$1\u00a0');  // A number and its unit stay on one line.
   way = answer.way;
   gets = answer.gets;
+  watched = Boolean(answer.watched);
+  if (answer.side && answer.side !== facing && !rolling && !answer.roll) turn(answer.side);
   choose();
   films.slice().forEach(function(f) { if (answer.films.indexOf(f.key) < 0) f.drop(); });
   // The PC takes a film in pieces after all if nothing of the live one arrived.
@@ -719,6 +721,32 @@ function filmLive(key) {
   }});
 }
 
+/* === What the player sees on another phone === */
+// Small pictures of what is on this page, while somebody looks. They are drawn from the picture that is here anyway, so the camera, the film and
+// its times stay as they are. While it films there are fewer, and none at all while the clocks are compared after a film.
+var watched = false, comparing = false;
+async function mirror() {
+  var canvas = document.createElement('canvas'), brush = canvas.getContext('2d', {alpha: false}), pause = 0;
+  for (;;) {
+    if (!watched || comparing || link !== 'on' || state !== 'ready' || document.hidden || !video.videoWidth) { await sleep(150); continue; }
+    var begun = performance.now(), every = rolling ? 250 : 80, share = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
+    try {
+      var w = Math.round(video.videoWidth * share), h = Math.round(video.videoHeight * share);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      brush.drawImage(video, 0, 0, w, h);
+      var picture = await new Promise(function(done) { canvas.toBlob(done, 'image/jpeg', .6); });
+      if (picture) {
+        var r = await post('/api/look?page=' + page, picture, 3000, 'image/jpeg');
+        if (r.status === 200) watched = Boolean(r.data.watched);
+      }
+      pause = 0;
+    } catch (e) { pause = 1000; }
+    // A Wi-Fi that is slow belongs to the film.
+    var took = performance.now() - begun;
+    await sleep(Math.max(pause, every - took, rolling ? 3 * took : took / 2));
+  }
+}
+
 /* === Sending === */
 // How fast it goes. Every piece goes as fast as it can, so this is what the Wi-Fi carries.
 function noted(bytes, ms) {
@@ -756,7 +784,8 @@ async function send() {
           // How quick it was before the film. Nothing is gained by waiting for more than that.
           var quick = samples.reduce(function(least, s) { return s[0] < f.first ? Math.min(least, 1.2 * s[2]) : least; }, 1000 / 30);
           // Retry once after a congested upload, without slowing healthy links.
-          if (await burst(quick) > 1000 / 30 && !rolling) await burst(quick);
+          comparing = true;
+          try { if (await burst(quick) > 1000 / 30 && !rolling) await burst(quick); } finally { comparing = false; }
         }
         r = await post('/api/done', {
           key: f.key, size: f.size, began: f.first, seconds: f.last, sharp: f.sharp, fps: camera.fps,
@@ -1022,11 +1051,12 @@ el('go').onclick = function() {
   if (link === 'elsewhere' || link === 'busy') takeOver();
   else openCamera();
 };
-el('side').onclick = function() {
-  facing = facing === 'user' ? 'environment' : 'user';
+function turn(side) {
+  facing = side;
   try { localStorage.setItem('stagerig_camera_side', facing); } catch (e) {}
   openCamera();
-};
+}
+el('side').onclick = function() { turn(facing === 'user' ? 'environment' : 'user'); };
 // A phone stops the camera of a page that is out of sight, so the video ends here and is sent.
 document.addEventListener('visibilitychange', function() {
   if (apart()) return;
@@ -1055,6 +1085,7 @@ listen();
 compare();
 send();
 prove();
+mirror();
 load();
 openCamera();
 mind();

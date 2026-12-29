@@ -175,7 +175,7 @@ SIZES_DIRECT = (("small", 320, 568), ("phone", 390, 844), ("land", 844, 390), ("
 def stage(page, base):
     page.goto(base + "/")
     page.wait_for_selector(".pad")
-    assert page.inner_text("#toast").startswith("Tap a sound to play it"), page.inner_text("#toast")
+    assert not page.inner_text("#toast"), page.inner_text("#toast")  # The taps and holds are in Settings.
     page.evaluate("document.fonts.ready")
     check(page, "stage")
     check(page, "small", 320, 568)
@@ -4063,6 +4063,23 @@ def demo_camera(browser, base):
     rig.camera.comes, rig.camera.SENDS, rig.camera.STEP = 0, 1, 1.5  # Its phone is there, and it hurries.
     page.wait_for_function("app.state.camera.ready && app.state.camera.here && !app.state.camera.text")
 
+    # The sheet shows what the phone sees, and turns it to its other side. Nothing scrolls, and nothing moves with a new picture.
+    page.click("#camBtn")
+    page.wait_for_function("$('camSee').naturalWidth > 0")
+    first, turn = page.get_attribute("#camSee", "src"), page.locator("#camTurn")
+    at = turn.bounding_box()
+    page.wait_for_function("old => $('camSee').src !== old && $('camSee').naturalWidth > 0", arg=first)
+    assert turn.bounding_box() == at and turn.inner_text() == "Switch to the front camera"
+    look(page, "camera-view")
+    for width, height in ((390, 844), (320, 568), (844, 390), (667, 375), (568, 320), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        drawn(page)
+        assert page.evaluate("$('dialog').scrollHeight <= $('dialog').clientHeight + 1"), f"The camera's picture makes the sheet scroll at {width}x{height}."
+    page.set_viewport_size({"width": 390, "height": 844})
+    turn.click()
+    page.wait_for_function("$('camTurn').textContent === 'Switch to the back camera' && !$('camTurn').disabled")
+    page.keyboard.press("Escape")
+
     # A take is filmed from before the count-in to its end. Then its video goes through its four steps, and both sounds can be heard.
     page.evaluate("perform({type:'recordTake', bars:0, from:'start', clapper:false, film:true})")
     page.wait_for_function("app.state.take === 'recording' && app.state.camera.state === 'filming'")
@@ -5737,44 +5754,6 @@ def channel_hold(browser, base):
     rig.perform({"type": "configure", "ui": {"trackOrder": []}})
 
 
-def hints_leave(browser, base):
-    """A hint helps where it stands, so the next touch takes it away. Who had no time to read it sees it again, everybody else never."""
-    page = watch(browser.new_page(viewport={"width": 390, "height": 664}, has_touch=True))
-    page.set_default_timeout(5000)
-    words = "$('toast').classList.contains('show') && $('toast').textContent"
-    stage, mixer = "Tap a sound to play it. Hold to move or rename.", "Hold a name to move its channel or several faders together. Tap it twice to rename it."
-
-    def opened():
-        page.goto(base + "/")
-        page.wait_for_selector(".pad")
-        drawn(page)
-        return page.evaluate(words)
-
-    assert opened() == stage
-    page.locator("#tabMix").tap()
-    page.wait_for_function(f"({words}) === {json.dumps(mixer)}")
-    # It takes nothing away from the finger: the button below it works with the first tap.
-    page.locator('.ch-btn.solo[aria-label$="Suitcase"]').tap()
-    page.wait_for_function(f"!({words}) && app.state.tracks[0].solo")
-    page.locator('.ch-btn.solo[aria-label$="Suitcase"]').tap()
-    page.wait_for_function("!app.state.tracks[0].solo")
-    assert opened() == stage, "It was there for a moment only."
-    page.wait_for_timeout(1600)
-    page.locator(".pad").first.tap()
-    page.wait_for_function(f"!({words})")
-    page.locator("#tabMix").tap()
-    page.wait_for_function(f"({words}) === {json.dumps(mixer)}")
-    page.wait_for_timeout(1600)
-    page.locator("#tabPerform").tap()
-    page.wait_for_function(f"!({words})")
-    assert not opened()
-    page.locator("#tabMix").tap()
-    page.wait_for_selector(".ch-strip")
-    drawn(page)
-    assert not page.evaluate(words)
-    page.close()
-
-
 def channel_taps(browser, base):
     """Twice on a fader, a knob or Pan brings it back to its normal place, three times the whole channel. Reset does it for every
     channel and asks first. One Undo brings the levels back."""
@@ -7019,8 +6998,6 @@ def song_list(browser, base):
         page.locator(f'.item[data-song="{song}"] .drawer').wait_for()
         assert [page.locator(f"[data-act={way}]").is_disabled() for way in ("up", "down")] == [off == "up", off == "down"], song
     page.keyboard.press("Escape")
-    # The hint comes once, and it was there long enough to be read.
-    assert page.evaluate("app.met.song") and page.evaluate("JSON.parse(localStorage.getItem('stagerig_met')).song")
     page.wait_for_timeout(420)
     page.locator('.item[data-song="i_5"] .pick').click()
     page.wait_for_selector(".map .bar")
@@ -7212,7 +7189,6 @@ def song_page(browser, base):
     start = float(parts.nth(2).get_attribute("data-beat"))
     assert songs.active["title"] == "Second Street Shuffle" and start - .1 <= take.song_time < start + 12, (take.song_time, start)
     server.rig.perform({"type": "stop"})
-    assert page.evaluate("app.hints.part"), "Nobody says that a part can be held."
     page.close()
 
 
@@ -8387,7 +8363,6 @@ def main():
         channel_tools(browser, base)
         channel_buttons(browser, base)
         channel_hold(browser, base)
-        hints_leave(browser, base)
         channel_taps(browser, base)
         channel_moment(browser, base)
         layer_held(browser, base)

@@ -52,6 +52,7 @@
   words there.
 - The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no
   phone can film when you tap Record, a sheet asks first: connect a phone, film with this phone, or record sound only.
+- See on your own phone what the camera phone sees, and switch between its front and back camera. Tap the camera's button.
 - The camera phone stays on its stand. After a call, another app, a changed setting or another phone that filmed for a while, it is the
   camera again by itself, without a tap there.
 - A finished video needs much less time on a PC without a graphics card that can help: 15 seconds instead of 52 for 30 seconds of 4K.

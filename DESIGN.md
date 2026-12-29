@@ -76,6 +76,7 @@ zero decorative gradients, and zero all-caps micro-label spam.
 - The band page reads the song only: its own instrument and capo, never the keyboards' transpose.
 ## Camera and video
 - The camera's sheet says in one sentence what is wrong. Below it stand one code, the address with the PIN, and the way for an iPhone that warns, at the same place. Record brings the sheet whenever no phone can film, before anything is recorded. Then it has a way to connect a phone, **Film with this phone** on a phone, one button to record the sound only, and Cancel, and it goes by itself once the camera is ready. Sound only is an answer that stays, so the sheet asks a player once and not at every take. It never starts to record.
+- While the camera phone is there, its sheet shows what that phone sees, with the switch to its other side right below. The player never has to walk to it.
 - The camera's button says in two words what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. While a take runs, its bar says **Filming** or **Sound only, no video**.
 - After Keep one line on every tab follows the video, with its step like 2 of 4 and a thin bar, until the finished video was saved or closed. A problem goes first. The line is as high for one word as for three rows of them, and on Stage it comes and goes only with a tap.
 - Auto-Master and Raw are two buttons at the video. A tap changes the sound at the same place while it plays, without a gap. What another phone chose waits until the video stands still.
