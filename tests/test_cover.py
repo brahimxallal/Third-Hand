@@ -93,6 +93,38 @@ class CopyTests(unittest.TestCase):
             cover.copy_sound({"file": str(source)}, copy)
         self.assertFalse(copy.exists())
 
+    def test_a_header_only_sound_is_not_copied(self):
+        source = self.folder / "in.wav"
+        target = self.folder / "out.wav"
+        source.write_bytes(b"x" * 44)
+        with self.assertRaises(OSError):
+            cover.copy_sound({"file": str(source)}, target)
+        self.assertFalse(target.exists())
+        source.write_bytes(b"x" * 45)
+        self.assertEqual(cover.copy_sound({"file": str(source)}, target).read_bytes(), b"x" * 45)
+
+class TimingTests(unittest.TestCase):
+    def test_the_frame_limit_uses_unrounded_audio_timing(self):
+        # Rounding 1.04 ms to 1.0 ms would put this just inside the limit.
+        with patch.object(cover, "fit_line", return_value=(500, 1, .00104)):
+            sound = cover.line_up(report())
+        facts = dict(began=500, rate=1, unsure=cover.FRAME - .00102, sound=sound)
+        self.assertFalse(cover.in_time(facts))
+
+    def test_timing_evidence_must_fit_a_frame(self):
+        sound = {"began": 1, "rate": 1, "unsure": 0}
+        facts = {"began": 1, "rate": 1, "unsure": cover.FRAME, "sound": sound}
+        self.assertTrue(cover.in_time(facts))
+        sound["unsure"] = .001
+        self.assertFalse(cover.in_time(facts))
+        sound["unsure"] = 0
+        facts["steady"] = False
+        self.assertFalse(cover.in_time(facts))
+        facts["steady"] = True
+        for name, bad in (("began", None), ("rate", 0), ("rate", float("nan")), ("unsure", -1)):
+            self.assertFalse(cover.in_time({**facts, name: bad}))
+            self.assertFalse(cover.in_time({**facts, "sound": {**sound, name: bad}}))
+        self.assertTrue(cover.in_time(facts))
 
 class Studio(Stage):
     """Live with the bridge in it, the recorder of the server, and the camera. The phone is played by the test."""
@@ -153,7 +185,8 @@ class Studio(Stage):
     def bring(self, key, seconds):
         self.camera.piece(key, 0, b"video", seconds)
         self.camera.done({"key": key, "size": 5, "seconds": seconds, "frames": 30, "began": self.began * 1000,
-                          "clock": [[self.began * 1000, self.began, 2]]})
+                          "clock": [[self.began * 1000, self.began, 2],
+                                    [(self.began + seconds) * 1000, self.began + seconds, 2]]})
 
 
 class RoadTests(unittest.TestCase):

@@ -147,6 +147,7 @@ class Follow:
         self.rows = []          # In the order of the set.
         self.role = lambda track: ""
         self.app = 1
+        self.routing = None
         self.controls = {}      # Number: Control
         self.moved = {}         # Controls whose value Third Hand doesn't know yet, the longest waiting first.
         self.shape = None       # The picture Third Hand has, without values.
@@ -178,10 +179,17 @@ class Follow:
     def handlers(self):
         return {"/stagerig/stat_follow": self._status, "/stagerig/set": self._ask, "/stagerig/put": self._put,
                 "/stagerig/remove": self._remove, "/stagerig/undo": self._undo, "/stagerig/reenable": self._reenable,
-                "/stagerig/auto": self._auto, "/stagerig/meters": self._meters}
+                "/stagerig/auto": self._auto, "/stagerig/meters": self._meters, "/stagerig/route": self._route}
 
     def step(self):
         now = time.perf_counter()
+        if self.routing is not None:
+            number, task = self.routing
+            try:
+                next(task)
+            except StopIteration as done:
+                self.routing = None
+                self.say("/stagerig/route", int(not done.value), number, done.value or "")
         self._tidy(now)
         if self.undoing is not None:
             self._look_at_undo(now)
@@ -300,6 +308,76 @@ class Follow:
         if off:
             self.hush()
         return 1, args[0], note
+
+    @staticmethod
+    def _input(track):
+        return [plain(track.input_routing_type.display_name), plain(track.input_routing_channel.display_name)]
+
+    @staticmethod
+    def _match(choices, name):
+        found = [c for c in choices if plain(c.display_name) == name and getattr(c, "attached_object", None) is None]
+        return found[0] if len(found) == 1 else None
+
+    def _route(self, song, args):
+        """Copy a real keyboard input from another armable pad. Never route by track index."""
+        wish = json.loads(args[1])
+        if self.routing or self._why_not(song):
+            raise ValueError(self._why_not(song) or "Wait for the keyboard change to finish.")
+        rows = [next((r for r in self.rows if r.facts["c"].get("arm") == n and r.facts["midi"]), None)
+                for n in (wish["source"], wish["target"])]
+        if (wish["i"] != self.instance or not all(rows) or rows[0] is rows[1] or
+                any(r.track == None or r.facts["role"] or r.track not in song.tracks for r in rows)):  # noqa: E711
+            raise ValueError(GONE)
+        original, wanted = (self._input(r.track) for r in rows)
+        if [original, wanted] != wish["inputs"]:
+            raise ValueError(GONE)
+        if original == wanted:
+            return 1, args[0]
+        source, target = (r.track for r in rows)
+        if (any(getattr(t.input_routing_type, "attached_object", None) is not None for t in (source, target))
+                or not self._match(source.available_input_routing_types, wanted[0])
+                or not self._match(source.available_input_routing_types, original[0])):
+            raise ValueError("Choose a connected MIDI keyboard in Live first.")
+        self.routing = args[0], self._switch_input(song, rows, original, wanted)
+        return None
+
+    def _switch_input(self, song, rows, original, wanted):
+        # Live populates the list of channels several ticks after the input changes.
+        row, target = rows
+        track = row.track
+        for restoring, pair in ((False, wanted), (True, original)):
+            try:
+                if self._input(track) != pair:
+                    if not restoring:
+                        if self._why_not(song) or self._input(track) != original or self._input(target.track) != wanted:
+                            return GONE
+                        self.forget_offer()
+                        song.end_undo_step()
+                    if self._input(track)[0] != pair[0]:
+                        kind = self._match(track.available_input_routing_types, pair[0])
+                        if kind is None:
+                            raise ValueError(GONE)
+                        track.input_routing_type = kind
+                        yield
+                    until = time.perf_counter() + .85
+                    sent = False
+                    while self._input(track) != pair:
+                        if time.perf_counter() >= until:
+                            raise ValueError(GONE)
+                        if self._input(track)[0] == pair[0] and not sent:
+                            channel = self._match(track.available_input_routing_channels, pair[1])
+                            if channel is not None:
+                                track.input_routing_channel = channel
+                                sent = True
+                        yield
+                if not restoring and self._input(target.track) != wanted:
+                    raise ValueError(GONE)
+                self._changed(row)
+                song.end_undo_step()
+                return "Keyboard unavailable. Original input restored." if restoring else ""
+            except Exception:
+                self._changed(row)
+        return "Live could not restore the input. Check MIDI From in Live."
 
     def _auto(self, song, args):
         """Switch Auto Write. A finger that is down goes on with it at its next sign."""
@@ -594,6 +672,8 @@ class Follow:
         audible = getattr(track, "has_audio_output", True)
         if role != "private" and audible:
             numbers["volume"] = self._control(row, used, mixer.volume)
+            if self.app >= 3 and role == "main" and getattr(mixer, "cue_volume", None) is not None:
+                numbers["cue"] = self._control(row, used, mixer.cue_volume)
             if self.app >= 2 and hasattr(mixer, "panning"):
                 numbers["pan"] = self._control(row, used, mixer.panning, "value", -1.0, 1.0)
         if role not in ("main", "private", "backing"):

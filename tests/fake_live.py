@@ -405,7 +405,7 @@ def pitch(live, value=0, name="Pitch"):
 
 
 class Mixer(Thing):
-    READ, WATCH = ("volume", "panning", "sends", "song_tempo"), ("sends",)  # The tempo is there only on Main.
+    READ, WATCH = ("volume", "panning", "sends", "song_tempo", "cue_volume"), ("sends",)
 
     def __init__(self, live, sends):
         super().__init__(live)
@@ -497,6 +497,8 @@ class Track(Thing):
     def available_input_routing_channels(self):
         """They depend on the input that is chosen and follow it a moment later. Only a track has the three taps."""
         source = self.input_routing_type.attached_object
+        if self.has_midi_input and source is None and self.live.steps - self.routed > self.live.delay:
+            return [Routing(self.live, name) for name in ("All Channels", "Ch. 1", "Ch. 2")]
         if source is None or self.live.steps - self.routed <= self.live.delay:
             return [Routing(self.live, "")]
         before = ["Pre FX"] if any(d.type == 1 for d in source.devices) else []
@@ -726,6 +728,7 @@ class Song(Thing):
         self.tracks, self.return_tracks, self.cue_points, self.data = [], [], [], {}
         self.root_note, self.scale_name = 0, "Major"
         self.master_track = Track(live, "Main", audio=True)
+        self.master_track.mixer_device.cue_volume = Parameter(live, "Cue Volume", .68)
         self.master_track.mixer_device.song_tempo = Parameter(live, "Song Tempo", 120.0, 20.0, 999.0)
 
     @property

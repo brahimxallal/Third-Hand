@@ -457,7 +457,8 @@ class MakerTests(unittest.TestCase):
         self.do(job, "film")
         _, pictures = self.pictures(job["out"])
         lines = [int(np.argmax(pictures[int(s * 30), 710])) for s in (1.1, 1.6, 2.1, 2.6)]
-        self.assertTrue(lines[0] == lines[2] and lines[1] == lines[3] and lines[0] - lines[1] > 60, lines)
+        # Allow one pixel in the decoded-frame measurement.
+        self.assertTrue(abs(lines[0] - lines[2]) <= 1 and abs(lines[1] - lines[3]) <= 1 and lines[0] - lines[1] > 60, lines)
 
     def test_a_move_in_4k_stays_sharp_and_quick(self):
         # Lines that a move blurs if it is made in a picture no bigger than the video.
@@ -698,12 +699,13 @@ class MakerTests(unittest.TestCase):
 
     def test_an_encoder_that_breaks_halfway_costs_only_time(self):
         """A driver update, a second program at the card or a sleep can end an encoder in the middle of a video."""
-        job = self.job(notes=[], encoders=[["mpeg4", ["-q:v", "5"]], *hardware.ENCODERS[-1:]])
+        job = self.job(notes=[], encoders=[["mpeg4", ["-q:v", "5", "-stats_period", "0.01"]], *hardware.ENCODERS[-1:]])
 
         def say(**message):
             self.said.append(message)
-            if message.get("step") == "export" and message["percent"] >= 30 and len(cover_maker.running) == before[0]:
-                cover_maker.running[-1].kill()
+            if before[0] and message.get("step") == "export" and message["percent"] >= 30 and len(cover_maker.running) >= before[0]:
+                cover_maker.running[before[0] - 1].kill()
+                before[0] = 0
 
         before = [0]
         real = cover_maker.render
@@ -735,6 +737,16 @@ class MakerTests(unittest.TestCase):
             with contextlib.nullcontext() if whole else self.assertRaises(cover_maker.Failed):
                 cover_maker.deliver(job)
             self.assertEqual(Path(job["out"]).exists(), whole)
+
+    def test_silent_or_truncated_audio_cannot_replace_a_good_export(self):
+        job = {"part": str(self.folder / "k.cover"), "out": str(self.folder / "take cover.mp4"), "plan": {"start": 0, "end": 4}}
+        Path(job["out"]).write_bytes(b"previous")
+        for source, failure in (("anullsrc=d=4", ValueError), ("sine=d=1", cover_maker.Failed)):
+            self.ffmpeg("-f", "lavfi", "-i", "color=black:s=64x64:r=30:d=4", "-f", "lavfi", "-i", source,
+                        "-c:v", "libx264", "-f", "mp4", job["part"])
+            with self.assertRaises(failure):
+                cover_maker.deliver(job)
+            self.assertEqual(Path(job["out"]).read_bytes(), b"previous")
 
     def test_a_file_that_a_phone_still_loads_is_waited_for(self):
         new, old, real, held = self.folder / "new", self.folder / "old", os.replace, [1, 1]
@@ -782,7 +794,7 @@ class MakerTests(unittest.TestCase):
         job, key, runtime, tools = self.song(self.job()), "0123456789abcdef", self.folder / "camera", self.folder / "tools"
         runtime.mkdir()
         tools.mkdir()
-        shutil.copy(get_ffmpeg_exe(), tools / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"))
+        shutil.copy(shutil.which(get_ffmpeg_exe()) or get_ffmpeg_exe(), tools / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"))
         stems = [dict(part, file=Path(shutil.move(part["file"], runtime / f"{key}.00ff00.stem{n}.wav")).name) for n, part in enumerate(job["stems"])]
         facts = {"began": self.BEGAN, "rate": self.VIDEO_RATE, "unsure": .002, "seconds": 16.0, "sound": {
             "file": "take.wav", "began": self.SOUND_BEGAN, "rate": self.SOUND_RATE, "unsure": .001, "seconds": 16.0, "stems": stems}}
@@ -819,7 +831,7 @@ class MakerTests(unittest.TestCase):
                 covers.looks.join(10)
 
     def test_the_process_ends_with_stagerig_and_so_does_its_ffmpeg(self):
-        code = ("import sys, cover_maker as maker\n"
+        code = ("import os, sys; sys.path.insert(0, os.getcwd()); import cover_maker as maker\n"
                 "def make(job):\n"
                 "    long = maker.start(['-re', '-f', 'lavfi', '-i', 'anullsrc', '-t', 8, '-f', 'null', '-'])\n"
                 "    print('begun', flush=True)\n"
@@ -861,7 +873,7 @@ for name in sorted(os.listdir(folder)):  # Two of us can run at once. Who takes 
         break
 # A file for each run. On Windows two that add to the same file at the same moment write over each other.
 write(os.path.join(folder, f"run {time.time_ns()} {os.getpid()}"),
-      json.dumps({**job, "video": os.path.basename(job["video"]), "raw": open(job["raw"]).read()}))
+      json.dumps({**job, "video": os.path.basename(job["video"]), "raw": open(job["raw"]).read().rstrip()}))
 def say(**m): print(json.dumps(m), flush=True)
 def plan(name): return {"name": name, "start": 3.0, "end": 18.0}
 step = {"look": "audio", "levels": "levels", "film": "export", "sound": "export"}[what]
@@ -883,7 +895,7 @@ if what == "look":
         write(path, kind + " of " + open(job[kind]).read())
         say(preview=kind)
 elif what == "levels":
-    write(job["master"], "master of " + open(job["raw"]).read())
+    write(job["master"], "master of " + open(job["raw"]).read().rstrip())
     say(levels={"lufs": -14.0, "dbtp": -1.2, "parts": len(job["stems"])})
 elif what == "film":
     write(job["out"], json.dumps([job["plan"]["name"], open(job[job["voice"]]).read()]))
@@ -961,13 +973,21 @@ class Desk(unittest.TestCase):
 
     def runs(self, *names):
         """What the maker was asked for, in this order. With names only that of each piece of work."""
-        rows = [json.loads(run.read_text()) for run in sorted(self.folder.glob("run *[0-9]"))]
+        for _ in range(50):
+            try:
+                rows = [json.loads(run.read_text()) for run in sorted(self.folder.glob("run *[0-9]"))]
+                break
+            except PermissionError:
+                time.sleep(.02)
+        else:
+            self.fail("Nobody can read the worker runs.")
         return [tuple(row[name] for name in names) if len(names) > 1 else row[names[0]] for row in rows] if names else rows
 
     def until(self, true, seconds=60):
         end = time.monotonic() + seconds
         while not true():
-            self.assertLess(time.monotonic(), end, (self.covers.view("k1"), self.runs("do"), self.events))
+            if time.monotonic() >= end:
+                self.fail((self.covers.view("k1"), self.runs("do"), self.events, bool(self.covers.now), bool(self.covers.looking), [c.key for c in self.covers.line], bool(self.covers._unwatched()), [(w.do, w.why, w.vain) for w in self.covers.works]))
             time.sleep(.01)
 
     def state(self, state, key="k1", covers=None):
@@ -981,6 +1001,24 @@ class Desk(unittest.TestCase):
 
 
 class CoversTests(Desk):
+    def test_cancel_stops_the_edit_and_preserves_sources_until_resume(self):
+        self.todo("levels slow")
+        self.add()
+        self.until(lambda: self.covers.view("k1")["step"] == "levels" and self.covers.view("k1")["percent"])
+        self.covers.cancel_edit("k1")
+        self.quiet()
+        self.assertEqual(self.covers.view("k1")["state"], "cancelled")
+        self.assertEqual((self.videos / "k1.mp4").read_text(), "video")
+        self.assertEqual((self.videos / "k1.wav").read_text(), "sound of k1")
+        other = self.made()
+        other.catch_up(self.videos)
+        self.assertFalse(other.busy())
+        other.add("k1", self.videos / "k1.mp4", self.about())
+        self.assertEqual(other.view("k1")["state"], "cancelled")
+        other.resume_edit("k1")
+        self.state("ready", covers=other)
+        self.assertTrue((self.videos / "k1 cover.mp4").is_file())
+
     def test_a_finished_video_is_there_until_it_is_made_again(self):
         self.add()
         self.until(lambda: self.covers.done)
@@ -1171,8 +1209,6 @@ class CoversTests(Desk):
 
     def test_what_the_player_should_look_at(self):
         for n, (more, words) in enumerate((
-                ({"unsure": .04}, "Check sync. Sound and picture may be 41 ms apart."),
-                ({"steady": False}, "Check sync. The clock of the PC was changed during the take."),
                 ({"pause": 2.24}, "Check the picture. It stands still for 2.2 seconds."),
                 ({"frames": 540, "missing": 60}, "Check the picture. 10 % of its pictures are missing."),
                 ({"frames": 595, "missing": 5, "sharp": .5}, "Video ready"),
@@ -1183,6 +1219,14 @@ class CoversTests(Desk):
         self.assertEqual(self.covers.view("k9")["text"], cover.WHY["clock"])
         self.quiet()
         self.assertNotIn("k9.mp4", self.runs("video"))
+
+    def test_untrusted_timing_keeps_the_original(self):
+        for key, more in (("k7", {"unsure": .04}), ("k8", {"steady": False})):
+            self.add(key, **more)
+            self.assertEqual(self.covers.view(key)["text"], cover.WHY["clock"])
+        self.quiet()
+        self.assertNotIn("k7.mp4", self.runs("video"))
+        self.assertNotIn("k8.mp4", self.runs("video"))
 
     def test_both_sounds_of_a_take_can_be_watched(self):
         self.add()
@@ -1374,12 +1418,13 @@ class CoversTests(Desk):
         self.add()
         self.state("ready")
         self.quiet()
+        looks = self.runs("do").count("look")
         self.stop(self.covers)
         self.covers = self.made()
         self.todo("look crash", "look hang")
         with patch.object(cover, "SILENT", .5):
             self.covers.add("k1", self.videos / "k1.mp4", self.about())
-            self.until(lambda: self.runs("do").count("look") == 4)
+            self.until(lambda: self.runs("do").count("look") == looks + 2)
             (self.videos / "k1 cover.mp4").unlink()
             self.until(lambda: self.runs("do").count("film") == 2)
         self.state("ready")
@@ -1843,13 +1888,13 @@ class TakeTests(Desk):
 
     def send(self, key):
         self.camera.piece(key, 0, b"video", 20)
-        self.camera.done({"key": key, "size": 5, "seconds": 20, "frames": 600, "began": 5000, "clock": [[5000, self.rolled, 2]]})
+        self.camera.done({"key": key, "size": 5, "seconds": 20, "frames": 600, "began": 5000, "clock": [[5000, self.rolled, 2], [25000, self.rolled + 20, 2]]})
 
     def hear(self, key, words="the sound", stems=(), **more):
         """Live says where the sound of a take is. It began with the first picture."""
         def recorded(name, words):
             file = self.folder.parent / f"{name}.wav"
-            file.write_text(words)
+            file.write_text(words.ljust(45))  # Fake sound must be larger than a WAV header.
             return {"file": str(file), "rate": 48000.0, "length": 48000 * 30, "start": 0.0, "end": 60.0, "marker": 0.0, "warped": True,
                     "warps": [[0, 0], [2, 1]], "cut": False}
         report = {**recorded("Take", words), "tempo": 120, "times": [[2.0 * n, self.rolled + n] for n in range(10)], **more}
@@ -1870,9 +1915,123 @@ class TakeTests(Desk):
         return sorted(file.name.split(" ", 2)[-1] for file in (folder or self.videos).glob("*.*"))
 
     def text(self, key, end):
-        return self.covers.known[key].video.with_suffix("").with_name(self.covers.known[key].video.stem + end).read_text()
+        return self.covers.known[key].video.with_suffix("").with_name(self.covers.known[key].video.stem + end).read_text().rstrip()
 
     PARTS = ("backing", "Song", 1.0), ("played", "Keys", .8), ("return", "Reverb", 1.0)
+
+    def test_only_the_current_export_can_be_removed_after_four_seconds(self):
+        key = self.take()
+        made = self.covers.done[key]
+        video, raw, edited = made.video, made.raw, made.out
+        source = video.read_bytes(), raw.read_bytes()
+        revision = self.camera.view()["cover"]["export"]["revision"]
+        request = dict(key=key, revision=revision, operation="a" * 24)
+        def act(step, **more):
+            return self.camera.video_removal(dict(request, step=step, **more))
+        self.assertFalse(act("start", key="old"))
+        self.assertFalse(act("start", revision="old"))
+        self.assertFalse(act("finish"))
+        self.assertTrue(act("start"))
+        self.assertFalse(act("finish"))
+        self.assertTrue(edited.exists())
+        self.assertEqual(self.camera.finished()["videos"][0]["export"]["pending"], request["operation"])
+        self.assertTrue(act("undo"))
+        self.assertFalse(act("finish"))
+        self.assertTrue(edited.exists())
+        self.assertFalse(act("start"))  # Replaying the original request after Undo cannot restart the timer.
+        request["revision"] = self.camera.view()["cover"]["export"]["revision"]
+        request["operation"] = "b" * 24
+        self.assertTrue(act("start"))
+        self.assertFalse(act("undo", operation="a" * 24))
+        with patch.object(cover, "_removal_time", return_value=time.monotonic() + 4.1):
+            self.assertTrue(act("finish"))
+        self.assertFalse(edited.exists())
+        self.assertFalse(self.camera.finished()["videos"])
+        self.assertEqual((video.read_bytes(), raw.read_bytes()), source)
+        self.assertFalse(act("finish"))
+        self.restart()
+        self.assertTrue(self.camera.show_take(1))
+        self.assertFalse(self.covers.busy())
+        self.assertFalse(edited.exists())
+        self.covers.resume_edit(key)
+        self.state("ready", key)
+        self.assertTrue(edited.exists())
+        self.assertFalse(act("start"))
+
+    def test_a_file_replaced_during_the_countdown_is_never_deleted(self):
+        key = self.take()
+        out = self.covers.done[key].out
+        action = dict(key=key, revision=self.camera.view()["cover"]["export"]["revision"], operation="b" * 24)
+        self.assertTrue(self.camera.video_removal(dict(action, step="start")))
+        out.write_bytes(b"player's replacement")
+        with patch.object(cover, "_removal_time", return_value=time.monotonic() + 4.1):
+            self.assertFalse(self.camera.video_removal(dict(action, step="finish")))
+        self.assertEqual(out.read_bytes(), b"player's replacement")
+
+    def test_windows_releases_the_matching_scratch_track_before_copying_the_final_wav(self):
+        key = self.roll()
+        self.send(key)
+        source = self.folder.parent / "001 Third Hand sound.wav"
+        source.write_bytes(b"unfinished" * 8)
+        original = cover.copy_sound
+        attempts = []
+
+        def locked(report, target):
+            attempts.append(self.had.is_set())
+            if not self.had.is_set():
+                error = PermissionError("sharing violation")
+                error.winerror = 32
+                raise error
+            self.assertTrue((self.folder / (key + ".pending-audio")).exists())
+            source.write_bytes(b"final" * 12)
+            return original(report, target)
+
+        with patch.object(cover, "copy_sound", locked):
+            self.hear(key, file=str(source))
+            self.assertTrue(self.had.wait(3))
+            self.state("ready", key)
+        self.assertEqual(attempts, [False, True])
+        self.assertEqual(self.text(key, ".wav"), "final" * 12)
+        self.assertFalse((self.folder / (key + ".pending-audio")).exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing mode")
+    def test_exclusive_windows_handle_is_released_by_the_normal_cleanup_request(self):
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        key = self.roll()
+        self.send(key)
+        source = self.folder.parent / "001 Third Hand sound.wav"
+        source.write_bytes(b"recording" * 100)
+        handle = kernel.CreateFileW(str(source), 0x80000000, 0, None, 3, 0, None)
+        self.assertNotEqual(handle, wintypes.HANDLE(-1).value)
+        try:
+            self.hear(key, file=str(source))
+            self.assertTrue(self.had.wait(4))
+        finally:
+            kernel.CloseHandle(handle)
+        self.state("ready", key)
+        self.assertEqual(self.text(key, ".wav"), "recording" * 100)
+        self.assertIn(("take-sound-release", {}), self.events)
+
+    def test_restart_can_finish_a_locked_mix_with_the_saved_alignment(self):
+        key = self.roll()
+        self.send(key)
+        source = self.folder.parent / "001 Third Hand sound.wav"
+        source.write_bytes(b"recording" * 100)
+        film = self.camera.last
+        timing = dict(began=film.facts["began"], rate=1, unsure=.001, seconds=20, sample_rate=48000, bars=[], notes=[])
+        pending = self.camera._remember_audio(film, {"file": str(source)}, timing)
+        self.camera.no_sound(key, "Waiting for Live")
+        self.restart()
+        self.state("ready", key)
+        self.assertEqual(self.text(key, ".wav"), "recording" * 100)
+        self.assertEqual(self.camera.last.sound_facts["began"], timing["began"])
+        self.assertFalse(pending.exists())
 
     def test_the_single_sounds_are_copied_when_live_stands_still(self):
         self.playing = True
@@ -1948,7 +2107,7 @@ class TakeTests(Desk):
         self.assertTrue(self.had.wait(5))
         self.until(lambda: self.covers.known[key].capture == 2 and self.covers.done)
         self.assertEqual((self.text(key, ".wav"), json.loads(self.text(key, " cover.mp4"))), ("a better one", ["s", "master of a better one"]))
-        self.assertEqual([file.read_text() for file in (self.videos / "Deleted takes").iterdir()], ["the sound"])
+        self.assertEqual([file.read_text().rstrip() for file in (self.videos / "Deleted takes").iterdir()], ["the sound"])
         self.assertEqual(self.runs("do").count("film"), 1)
         self.assertEqual([len(stems) for do, stems in self.runs("do", "stems") if do == "levels"], [0, 3])
 
@@ -1961,7 +2120,7 @@ class TakeTests(Desk):
         self.send(key)
         self.until(lambda: self.covers.known[key].capture == 2 and self.covers.done)
         self.assertEqual(json.loads(self.text(key, " cover.mp4")), ["s", "master of a better one"])
-        self.assertEqual([file.read_text() for file in (self.videos / "Deleted takes").iterdir()], ["the sound"])
+        self.assertEqual([file.read_text().rstrip() for file in (self.videos / "Deleted takes").iterdir()], ["the sound"])
 
     def test_a_second_sound_whose_place_is_unknown_is_not_used(self):
         key = self.take()
@@ -2086,6 +2245,15 @@ class AskedTests(PageCase):
         self.covers.known["k1"], self.rig.camera.last = self.made, camera.Film("k1", folder / "videos" / "Song.mp4")
         for sound, end in cover.PREVIEWS.items():
             (folder / "camera" / ("k1" + end)).write_text(sound)
+
+    def test_only_the_player_can_cancel_the_current_edit(self):
+        self.made.state = "wait"
+        action = {"type": "cancelEdit", "key": "k1"}
+        self.assertEqual(self.request("POST", "/api/perform", action, who="band").status, 403)
+        self.assertEqual(self.answer("POST", "/api/perform", dict(action, key="old"))[0], 409)
+        self.assertEqual(self.made.state, "wait")
+        self.assertEqual(self.answer("POST", "/api/perform", action)[0], 200)
+        self.assertEqual(self.made.state, "cancelled")
 
     def test_each_sound_has_its_own_preview(self):
         for asked, heard in (("?sound=master&n=2", b"master"), ("?sound=raw&n=2", b"raw"), ("?n=2", b"raw"), ("", b"raw")):

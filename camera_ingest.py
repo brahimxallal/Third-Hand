@@ -53,12 +53,13 @@ def looks(value):
             and all(number(n, -1e15, 1e15, None) is not None for n in s)] if isinstance(value, list) else []
 
 
-def fit_clock(samples):
+def fit_clock(samples, span=None):
     """Where the phone's clock stands on the PC's: (seconds at phone 0, seconds per phone second, how unsure).
 
     Each sample is (phone ms, PC seconds, ms for there and back). A trip over Wi-Fi can only be late, so the quickest
     one of every five seconds counts. A line through those takes out that two clocks never run equally fast.
     """
+    samples = list(samples)
     best = {}
     for phone, pc, trip in samples:
         slot = int(phone // 5000)
@@ -79,7 +80,21 @@ def fit_clock(samples):
         if abs(slope) < .0005:
             rate, offset = 1 + slope, mean - slope * middle
     off = max(abs(offset + rate * s[0] - s[1]) for s in good)
-    return offset, rate, max(quickest / 2, off)
+    unsure = max(quickest / 2, off)
+    if span is not None:
+        fast = [(phone / 1000, pc, trip / 1000) for phone, pc, trip in samples if 0 <= trip / 1000 <= quickest * 3 + .004]
+        first, last = min(fast), max(fast)
+        if first[0] == last[0]:
+            return None
+        # Bound extrapolation from the first and last fast looks.
+        for mark in span:
+            at = mark / 1000
+            weight = (at - first[0]) / (last[0] - first[0])
+            along = first[1] + weight * (last[1] - first[1])
+            error = abs(offset + rate * at - along)
+            error += (abs(1 - weight) * first[2] + abs(weight) * last[2]) / 2
+            unsure = max(unsure, error)
+    return offset, rate, unsure
 
 
 NESTED = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"moof", b"traf", b"udta"}
@@ -213,7 +228,9 @@ class Pieces:
         film.facts.update(title=film.title, codec=str(body.get("codec", ""))[:10],
                           fps=number(body.get("fps"), 1, 1000, FPS), sharp=round(number(body.get("sharp"), 0, 1, 1.0), 2))
         film.start = number(body.get("began"), -1e15, 1e15)
-        self.camera.line_up(film, looks(body.get("clock"))[:4000])
+        # A busy upload can leave only slow samples at the end. Keep earlier
+        # measurements too. fit_clock selects the quickest in each interval.
+        self.camera.line_up(film, list(film.clock.values()) + looks(body.get("clock"))[:4000])
         return True
 
 

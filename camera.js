@@ -9,11 +9,11 @@ var PIECE = 1024 * 1024;
 var MEMORY = 300e6;              // Bytes of video this page keeps at most, a minute of 4K. A phone closes pages that take much more.
 var WAITING = 120e6;             // What may wait for a slow Wi-Fi, so that the video is there soon after the take.
 var LONGEST = 330;               // Seconds of a take in which no more than that has to wait.
-var LEAST = 3e6;                 // Bits a second. 4K gets ugly below.
-var FULL = 40e6;                 // Bits a second for 3840 x 2160 while the Wi-Fi carries them.
-var SIZES = [[3840, 2160], [1920, 1080]];
+var FULL = 20e6;                 // Bits a second for 3840 x 2160 (matches 20M master output).
+// The browser may supply an intermediate size. A final unconstrained try covers unusual cameras.
+var SIZES = [[3840, 2160], [1920, 1080], [1280, 720], [854, 480], [640, 480], [640, 360], null];
 // The first one that gives a film is taken. Older iPhones make a better picture if they are asked for High, and newer ones make what they like.
-var TYPES = ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1.42e01f', 'video/mp4'];
+var TYPES = ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1.42e01f', 'video/mp4', 'video/mp4;codecs=hvc1'];
 var IDLE = 600e3;                // Ms without a film after which nothing is sent live any more.
 // On the Home Screen of an iPhone. There some versions of iOS take the camera away after seconds.
 var alone = navigator.standalone === true;
@@ -51,13 +51,14 @@ var live = null;         // The connection that sends it.
 var proven = false;      // That way has shown real pictures for a while.
 var tries = 0, again = 0, used = 0;  // How often it was tried, when it may be tried again, and when this phone last filmed.
 var origin = 0;          // What the wall clock of this phone said when performance.now() began. WebRTC counts from there.
-var samples = [], wire = null, rewire = 0, looked = function() {};
+var samples = [], wire = null, rewire = 0, pendingClock = new Map();
 var pipe = 0;            // Bytes a second that the Wi-Fi carried lately, 0 while nobody knows.
 var made = {videos: [], making: false};  // What the PC has finished, newest first.
 var clip = null;         // The finished video that is loaded here, or on its way.
 var tapped = -1e9;       // When Save video was tapped.
 var came = '';           // What became of that: shared, closed, download, or the name of an error.
 var saved = remembered('stagerig_camera_saved', '-').split(' ');
+var closedVideo = '', resultTimer = 0;
 
 /* === Talking to the PC === */
 // A stalled network neither answers nor fails, so every request gets a time limit.
@@ -71,10 +72,10 @@ async function post(path, body, ms, kind) {
 }
 function report(more) {
   return Object.assign({page: page, phone: phone, state: state, browser: navigator.userAgent, width: camera.width,
-    height: camera.height, fps: camera.fps, codec: camera.codec, limit: camera.limit, seen: seen, way: proven ? 'whip' : 'pieces',
+    height: camera.height, fps: camera.fps, codec: camera.codec, seen: seen, way: proven ? 'whip' : 'pieces',
     rolling: rolling && rolling.begun ? rolling.key : '',
     film: rolling && rolling.begun ? {key: rolling.key, began: rolling.first || null, origin: rolling.live ? origin : null, sharp: rolling.sharp,
-      clock: samples.slice(-15)} : null}, more);
+      clock: samples.slice(-45)} : null}, more);
 }
 function take(r) {
   if (r.status === 403) link = 'pair';
@@ -127,7 +128,10 @@ function set(next) {
 function follow(answer) {
   if (answer.seen < seen) return;  // Overtaken by a newer one.
   seen = answer.seen;
-  made = {videos: answer.videos || [], making: answer.making};
+  var videos = answer.videos || [];
+  var issue = answer.issue || (videos[0] && videos[0].original ? 'audio' : '');
+  if (answer.deleted && !made.deleted && clip) removalResult('Video deleted. Original take kept.');
+  made = {videos: issue ? [] : videos.filter(function(v) { return !v.original; }), making: answer.making, issue: issue, deleted: answer.deleted};
   var began = performance.now() - 1000 * answer.since;
   if (answer.phase !== phase || Math.abs(began - since) > 1000) since = began;  // A slow answer must not turn the clock back.
   phase = answer.phase;
@@ -147,11 +151,11 @@ function follow(answer) {
 
 /* === The clocks === */
 // How the clocks of phone and PC compare, found as NTP does it. Each look is [phone ms, PC seconds, ms for there and back], and the PC
-// draws the line through them. A look can only be late, so of every five seconds the quickest one counts, here as on the PC.
+// draws the line through them. Keep the first, quickest, and last look in each five seconds.
 function note(asked, pc) {
   var now = performance.now(), look = [(asked + now) / 2, pc, now - asked], last = samples[samples.length - 1];
-  if (!last || Math.floor(last[0] / 5000) !== Math.floor(look[0] / 5000)) samples.push(look);
-  else if (look[2] < last[2]) samples[samples.length - 1] = look;
+  if (!last || Math.floor(last[0] / 5000) !== Math.floor(look[0] / 5000)) samples.push(look, look, look);
+  else { if (look[2] < samples[samples.length - 2][2]) samples[samples.length - 2] = look; samples[samples.length - 1] = look; }
   return look[2];
 }
 // The PC answers over a WebSocket, which nothing else has to pass. Without one it answers a plain question.
@@ -161,7 +165,8 @@ function connect() {
   mine.onmessage = function(e) {
     var said = JSON.parse(e.data);
     heard = performance.now();
-    if (typeof said.clock === 'number') looked(note(said.clock, said.pc));
+    var answer = pendingClock.get(said.clock);
+    if (answer && Number.isFinite(said.pc)) answer(note(said.clock, said.pc));
     if (link === 'off') tell();
   };
   mine.onclose = function() {
@@ -172,14 +177,22 @@ function connect() {
 // Resolves with the ms that it took there and back.
 async function look() {
   if (wire && wire.readyState === 1) {
-    var answered = new Promise(function(done) { looked = done; });
-    wire.send(JSON.stringify({clock: performance.now()}));
-    return Promise.race([answered, sleep(1000).then(function() { return 1000; })]);
+    // Both the idle clock and the upload can ask at once. A late reply
+    // belongs only to the request it echoes.
+    var asked = performance.now();
+    if (pendingClock.has(asked)) return 1000;
+    var answered = new Promise(function(done) { pendingClock.set(asked, done); });
+    try {
+      wire.send(JSON.stringify({clock: asked}));
+      return await Promise.race([answered, sleep(1000).then(function() { return 1000; })]);
+    } catch (e) { return 1000; }
+    finally { pendingClock.delete(asked); }
   }
   try {
-    var before = performance.now(), r = await fetch('/api/clock', {cache: 'no-store'}), after = r.ok && await r.json();
+    var ctl = new AbortController(), timeout = setTimeout(function() { ctl.abort(); }, 1000);
+    var before = performance.now(), r = await fetch('/api/clock', {cache: 'no-store', signal:ctl.signal}), after = r.ok && await r.json();
     if (after) return note(before, after.pc);
-  } catch (e) {}
+  } catch (e) {} finally { clearTimeout(timeout); }
   return 1000;
 }
 // Many looks in a row find a moment in which the Wi-Fi is free. Ten are enough if one of them was quick.
@@ -189,6 +202,7 @@ async function burst() {
     best = Math.min(best, await look());
     await sleep(25);
   }
+  return best;
 }
 // Again and again while this phone is ready, so that no take has to wait for it. A film fills the way to the PC, so there single looks do.
 async function compare() {
@@ -223,37 +237,80 @@ function getCamera(size) {
   function ask(wanted) { return navigator.mediaDevices.getUserMedia({audio: false, video: wanted}); }
   function otherwise(wanted) {
     return function(e) {
-      if (e.name !== 'OverconstrainedError') throw e;
+      if (e.name !== 'OverconstrainedError' && e.name !== 'ConstraintNotSatisfiedError') throw e;
       return ask(wanted);
     };
   }
+  if (!size) return ask({facingMode: {ideal: facing}}).catch(otherwise(true));
   // First exactly this size, because a browser may take a wish for it lightly.
   return ask({facingMode: {exact: facing}, width: {exact: size[0]}, height: {exact: size[1]}, frameRate: {ideal: 30}})
-    .catch(otherwise({facingMode: {ideal: facing}, width: {ideal: size[0]}, height: {ideal: size[1]}, frameRate: {ideal: 30}}))
-    .catch(otherwise(true));
+    .catch(otherwise({facingMode: {ideal: facing}, width: {ideal: size[0]}, height: {ideal: size[1]}, frameRate: {ideal: 30}}));
+}
+function better(trial, best) {
+  if (!best) return true;
+  // Prefer smooth motion for hands. At similar frame rates keep the extra pixels.
+  if (trial.smooth !== best.smooth) return trial.smooth;
+  if (Math.abs(trial.fps - best.fps) > Math.min(3, .15 * Math.min(trial.fps, best.fps))) return trial.fps > best.fps;
+  return trial.width * trial.height > best.width * best.height;
+}
+function atTarget(trial, track) {
+  // Some phones cap every mode at 20 or 24 fps. Don't keep reopening their camera
+  // for a frame rate it cannot supply. A slow encoder still has to try a smaller size.
+  var target = 30;
+  try {
+    var max = track.getCapabilities().frameRate.max;
+    if (max >= 20) target = Math.min(target, max);
+  } catch (e) {}  // Older browsers expose settings only.
+  return trial.keepsUp && trial.fps >= .9 * target;
 }
 async function openCamera() {
-  var before = closeCamera(), mine = opening, best = null, most = 0, open = 0;
+  var before = closeCamera(), mine = opening, best = null, actual = null, tested = new Set();
   if (!window.MediaRecorder || !video.requestVideoFrameCallback || !navigator.mediaDevices) return set('old');
+  camera = {};
   set('asking');
   await before;
   try {
     for (var i = 0; i < SIZES.length && mine === opening; i++) {
-      var size = await startCamera(SIZES[i], mine);
+      var requested = SIZES[i];
+      if (requested && tested.has(requested.join('x'))) continue;
+      var size;
+      try { size = await startCamera(requested, mine); }
+      catch (e) {
+        if (mine !== opening) return;
+        if (e.name !== 'OverconstrainedError' && e.name !== 'ConstraintNotSatisfiedError' && !e.noFrames) throw e;
+        actual = null;
+        continue;
+      }
       if (!size) return;
-      open = i;
-      if (known[facing] && known[facing].long === Math.max(size[0], size[1])) return ready(known[facing]);
+      actual = size;
+      var id = [Math.max(size[0], size[1]), Math.min(size[0], size[1])].join('x');
+      if (tested.has(id)) continue;
+      tested.add(id);
+      var cached = known[facing], track = stream.getVideoTracks()[0], settings = track.getSettings();
+      if (cached && same(cached.source, size) && cached.device === settings.deviceId && cached.rate === settings.frameRate) {
+        return ready(cached);
+      }
       set('trying');
-      most = most || Math.max(size[0], size[1]);
       var tried = await tryTypes(size, mine);
       if (mine !== opening) return;
-      if (tried && (!best || tried.share > best.share)) best = Object.assign(tried, {asked: i});
-      if (best && best.share >= 0.9 || size[0] * size[1] <= 1920 * 1080) break;
+      if (!tried) continue;
+      Object.assign(tried, {source: size, device: settings.deviceId, rate: settings.frameRate, asked: requested});
+      if (better(tried, best)) best = tried;
+      if (atTarget(tried, track)) break;
     }
-    if (!best) return set('old');
-    if (best.asked !== open && !await startCamera(SIZES[best.asked], mine)) return;  // Nothing kept up, and that was the best of it.
-    if (best.long < 3840) best.limit = most < 3840 ? 'camera' : 'phone';
-    if (best.limit !== 'phone') known[facing] = best;  // A phone that was only hot gets another chance the next time.
+    if (mine !== opening) return;
+    if (!best) { closeCamera(); return set('old'); }
+    if (!same(best.source, actual)) {
+      actual = await startCamera(best.asked, mine);
+      if (!actual) return;
+      if (!same(best.source, actual)) {
+        best = await tryTypes(actual, mine);
+        if (mine !== opening) return;
+        if (!best) { closeCamera(); return set('broken'); }
+      }
+    }
+    // Only reuse a smooth choice for the same physical camera during this page session.
+    if (best.source && best.smooth && best.fps >= 27 && best.device) known[facing] = best;
     ready(best);
   } catch (e) {
     if (mine !== opening) return;
@@ -266,7 +323,7 @@ function ready(found) {
   used = performance.now();
   set('ready');
 }
-function silent() { return new DOMException('The camera gives no pictures', 'AbortError'); }
+function silent() { return Object.assign(new Error('The camera gives no pictures'), {noFrames:true}); }
 // Returns the size of its pictures, or nothing if the camera was closed or opened again meanwhile.
 async function startCamera(size, mine) {
   if (stream) stream.getTracks().forEach(function(t) { t.onended = null; t.stop(); });
@@ -317,7 +374,7 @@ async function look_inside(slices) {
 async function tryTypes(size, mine) {
   var bits = Math.round(wish(size)), found = null;
   for (var i = 0; i < TYPES.length && !found && mine === opening; i++) {
-    if (MediaRecorder.isTypeSupported(TYPES[i])) found = await tryOut(TYPES[i], bits);
+    if (!MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(TYPES[i])) found = await tryOut(TYPES[i], bits);
     if (found) Object.assign(found, {type: TYPES[i], bits: bits});
   }
   return found;
@@ -332,15 +389,19 @@ async function tryOut(type, bits) {
   });
   await recorder.stop();  // Right after the first slice, so this takes a second or two.
   over = true;
-  if (!first || last[1] === first[1]) throw silent();
+  if (!first || last[1] === first[1] || last[0] <= first[0]) return null;
   var found = await look_inside(slices);
-  if (!found.count || !/^avc[13]$/.test(found.codec)) return null;
+  if (!found.width || !found.height || found.count < 2 || !(found.seconds > 0) || !Number.isFinite(found.seconds) ||
+      !/^(avc[13]|hvc1|hev1)$/.test(found.codec)) return null;
   // In a second or so, a picture more or less is nothing.
-  var fps = (last[1] - first[1]) * 1000 / (last[0] - first[0]), told = stream ? stream.getVideoTracks()[0].getSettings().frameRate || 30 : 30;
-  if (Math.abs(fps - told) < 3) fps = told;
+  var fps = (last[1] - first[1]) * 1000 / (last[0] - first[0]), told = stream && stream.getVideoTracks()[0].getSettings().frameRate;
+  if (told && Math.abs(fps - told) < Math.min(3, .1 * told)) fps = told;
+  var encoded = found.count / found.seconds, rate = Math.min(30, fps, encoded);
+  if (!Number.isFinite(rate) || rate < 1) return null;
   measure(slices);
-  return {share: Math.min(1, found.count / found.seconds / Math.min(30, fps)), fps: fps, limit: '', codec: 'avc',
-    width: found.width, height: found.height, long: Math.max(found.width, found.height)};
+  var keepsUp = encoded >= .9 * Math.min(30, fps);
+  return {smooth: rate >= 23.5 && keepsUp, keepsUp: keepsUp, fps: rate,
+    codec: found.codec[0] === 'h' ? 'hevc' : 'avc', width: found.width, height: found.height};
 }
 
 /* === Filming === */
@@ -370,7 +431,7 @@ function record(type, bits, every, piece) {
 // Bits a second for the next film. A recorder keeps them until the end, so it gets no more than the Wi-Fi carried lately, and what then
 // has to wait on this phone still fits for a long take.
 function bitsFor(full) {
-  return pipe ? Math.round(Math.max(LEAST, Math.min(full, 8 * (0.8 * pipe + WAITING / LONGEST)))) : full;
+  return pipe ? Math.round(Math.max(full * 0.6, Math.min(full, 8 * (0.8 * pipe + WAITING / LONGEST)))) : full;
 }
 function held() { return films.reduce(function(sum, f) { return sum + f.size - f.sent; }, 0); }
 function film(key) {
@@ -626,7 +687,7 @@ async function measure(slices) {
     try {
       await post('/api/piece?key=trial&at=0', part, 5000, 'application/octet-stream');
       noted(part.size, performance.now() - before);
-    } catch (e) { return noted(part.size, performance.now() - before); }
+    } catch (e) { return; }
   }
 }
 async function send() {
@@ -645,7 +706,8 @@ async function send() {
       } else {
         if (!f.compared) {  // Nothing else is on its way now. With the looks before the film these show how far apart the clocks run.
           f.compared = true;
-          await burst();
+          // Retry once after a congested upload, without slowing healthy links.
+          if (await burst() > 1000 / 30 && !rolling) await burst();
         }
         r = await post('/api/done', {
           key: f.key, size: f.size, began: f.first, seconds: f.last, sharp: f.sharp, fps: camera.fps,
@@ -672,7 +734,9 @@ async function send() {
 // The newest one that is not on this phone yet. The last one that was saved stays until then, so it can be saved again.
 // One that the PC no longer has, because its sound was moved or its take was recorded again, must not be saved any more.
 function choose() {
-  if (clip && !made.videos.some(function(v) { return v.version === clip.version; })) clip = null;
+  var current = clip && made.videos.find(function(v) { return v.key === clip.key && v.version === clip.version; });
+  if (current) clip.export = current.export;
+  else clip = null;
   var next = made.videos.find(function(v) { return saved.indexOf(v.version) < 0; });
   if (next && (!clip || clip.version !== next.version)) {
     clip = Object.assign({parts: [], got: 0, file: null}, next);
@@ -702,6 +766,7 @@ async function load() {
 }
 function save() {
   var v = clip;
+  if (!v || v.original || made.issue) return;
   if (performance.now() - tapped < 1500) return;  // A second tap while the list of apps opens.
   tapped = performance.now();
   function done(how) {
@@ -715,13 +780,17 @@ function save() {
   }
   function download() {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(v.file);
+    if (v.file) {
+      a.href = URL.createObjectURL(v.file);
+      setTimeout(function() { URL.revokeObjectURL(a.href); }, 60000);
+    } else {
+      a.href = '/api/video/' + v.key + '/' + v.version + '?save=1';
+    }
     a.download = v.name;
     a.click();
-    setTimeout(function() { URL.revokeObjectURL(a.href); }, 60000);
     done('download');
   }
-  if (v.plain || !navigator.canShare || !navigator.canShare({files: [v.file]})) return download();
+  if (!v.file || v.plain || !navigator.canShare || !navigator.canShare({files: [v.file]})) return download();
   navigator.share({files: [v.file]}).then(function() { done('shared'); }, function(e) {
     v.plain = e.name !== 'AbortError';  // Then the next tap downloads it.
     done(v.plain ? e.name : 'closed');
@@ -729,6 +798,7 @@ function save() {
 }
 // What to do now, and after the tap where the video is.
 function advice() {
+  if (clip && !clip.file && !came) return ['Your video is ready', 'Tap Save video to download the full file directly from the PC.'];
   var how = apple ? 'Tap Save video. A list opens. Choose Save Video there, and it is in Photos.' : 'Tap Save video.';
   return came === 'shared' ? ['Video saved', 'Look in Photos, or in the app that you chose. You can film the next take.'] :
     came === 'download' ? ['Video downloaded', apple ? 'It is in the Files app, under Downloads. Open it there, tap the share button, then Save Video.' :
@@ -741,13 +811,13 @@ function advice() {
 /* === What this page shows === */
 var MESSAGES = {
   start: ['One moment', ''],
-  trying: ['One moment', 'The phone tries out how sharp it can film.'],
+  trying: ['Checking camera', 'Finding the clearest setting for smooth recording.'],
   asking: ['Allow the camera', 'Tap Allow when the phone asks. The picture goes to your PC and nowhere else, and it is saved only while you record.'],
   denied: ['The camera is blocked', apple ?
     'Tap the button next to the address, then the three dots or Website Settings. Set Camera to Allow. Then tap Try again.' :
     'Allow the camera for this page in the settings of your browser. Then tap Try again.'],
   taken: ['The camera is in use', 'Another app or a call has it. Close that, then tap Try again.'],
-  old: ['This phone can’t film', apple ? 'It needs iOS 16.4 or newer.' : 'Open this page in a current Chrome or Safari.'],
+  old: ['No compatible recording mode', apple ? 'Open this page in an up-to-date Safari.' : 'Try the latest Chrome or Safari. This page needs MP4 recording.'],
   broken: ['The camera did not start', 'Tap Try again. If that does not help, close the browser and scan the code again.'],
   hidden: ['One moment', '']
 };
@@ -762,7 +832,7 @@ var STEPS = {
 function where() {
   if (link === 'off') return 'lost';
   if (films.length && !rolling) return 'uploading';
-  return phase === 'idle' || !rolling && /count_in|recording/.test(phase) ? 'ready' : phase;
+  return phase === 'idle' || phase === 'saved' && made.deleted || !rolling && /count_in|recording/.test(phase) ? 'ready' : phase;
 }
 function digits(number) { return String(100 + Math.floor(number)).slice(1); }
 function percent() {
@@ -771,7 +841,8 @@ function percent() {
 }
 // The big line of a phase: a small word above it, its parts, what joins them on one line, and the same in plain words.
 function letters(now) {
-  var size = Math.max(camera.width, camera.height) >= 3840 ? '4K ' + Math.round(camera.fps) : Math.min(camera.width, camera.height) + 'p';
+  var short = Math.min(camera.width, camera.height);
+  var size = Math.max(camera.width, camera.height) >= 3840 && short >= 2160 ? '4K ' + Math.round(camera.fps) : short + 'p';
   var step = STEPS[made.making && made.making.step] || STEPS.audio, seconds = Math.max(0, performance.now() - since) / 1000;
   return {
     ready: ['', ['READY', size], ' · ', 'Ready'],
@@ -825,11 +896,10 @@ function show(id, text) {
   if (el(id).textContent !== text) el(id).textContent = text;
   el(id).hidden = !text;
 }
-// Why the picture is not 4K, and what to do next.
+// A smaller picture can be the best choice for this camera.
 function hint() {
   return (sleepy && keepAwake.asks ? 'Tap the screen once, so that it stays on. ' : '') +
-    ({phone: 'This phone can’t keep up in 4K. ', camera: 'This camera can’t do 4K. '}[camera.limit] || '') +
-    (camera.fps < 28 ? 'It gives only ' + Math.round(camera.fps) + ' pictures a second, more light can help. ' : '') +
+    (camera.fps < 23.5 ? 'More light may help the camera record more smoothly. ' : '') +
     (alone ? HOME : matchMedia('(orientation: portrait)').matches ? 'For a wide picture turn the phone on its side, without the rotation lock.' :
       'Press Record on the phone you play with.');
 }
@@ -838,6 +908,10 @@ function trouble(now) {
   if (link === 'pair') return ['Scan the code', 'In the Third Hand window on the PC, choose Camera. Then scan the code with this phone.', ''];
   if (link === 'elsewhere') return ['Another phone is the camera now', 'Only one phone films at a time.', 'Use this phone'];
   if (link === 'busy') return ['Another phone is filming', 'You can switch when the take is over.', 'Use this phone'];
+  if (link === 'on' && made.issue && /ready|saved/.test(now) && !rolling && !films.length) {
+    return [made.issue === 'audio' ? 'Live audio unavailable' : 'Video edit incomplete',
+      'The camera original is on the PC. Open the take in Third Hand to check it. You can record again.', ''];
+  }
   if (state === 'ready' && link !== 'new') return wrong && now === 'ready' ? ['The PC can’t save videos now', wrong, ''] : null;
   var said = MESSAGES[state] || MESSAGES.start;
   return [said[0], alone && !/asking|trying/.test(state) ? HOME : said[1], /denied|taken|broken/.test(state) ? 'Try again' : ''];
@@ -850,12 +924,28 @@ function beside(now) {
   if (rolling) return rolling.sharp < 0.5 ? 'The connection is slow, so this video gets less sharp and all of it arrives.' : '';
   if (now === 'uploading') return (wrong && wrong + ' ') + 'Keep this page open.';
   if (now === 'editing') return 'The video comes to this phone by itself, so keep this page open.';
-  if (clip && !clip.file) return clip.size > MEMORY ? 'Your video is too big for this page. Save it with the phone you play with.' :
-    'Your video is on its way to this phone.';
+  if (clip && !clip.file && clip.size <= MEMORY) return 'Your video is on its way to this phone.';
   return hint();
 }
+function removalResult(text) {
+  show('removalResult', text);
+  clearTimeout(resultTimer);
+  resultTimer = setTimeout(function() { show('removalResult', ''); }, 3500);
+}
+var videoActions = VideoActions(el('cameraUndo'), el('cameraDelete'), el('cameraClose'), async function(command) {
+  try {
+    var r = await post('/api/video-removal', Object.assign({page:page}, command), 4000);
+    tell();
+    return r.status === 200;
+  } catch (e) { return false; }
+}, removalResult);
+el('cameraDelete').onclick = function() { if (link === 'on' && !rolling) videoActions.start(clip); };
+el('cameraClose').onclick = function() { if (clip) closedVideo = clip.version; came = ''; render(); };
+el('lastVideo').onclick = function() { closedVideo = ''; render(); };
 function render() {
-  var now = where(), here = clip && clip.file, fresh = here && saved.indexOf(clip.version) < 0;
+  var pending = videoActions.update(made.videos.find(function(v) { return v.export && v.export.pending; }));
+  var closed = clip && closedVideo === clip.version;
+  var now = where(), here = Boolean(!closed && !pending && clip && (clip.file || clip.size > MEMORY)), fresh = here && saved.indexOf(clip.version) < 0;
   var idle = !rolling && !films.length && now !== 'editing', clear = fresh && idle && !apart();  // Then the finished video wants to be saved.
   var why = clear ? null : trouble(now), offered = !why && idle && (fresh || here && came && now !== 'lost') ? advice() : null;
   var tally = why || state !== 'ready' && /ready|saved/.test(now) ? null : letters(now);
@@ -864,12 +954,18 @@ function render() {
   el('view').hidden = video.hidden = Boolean(why);
   el('tally').hidden = el('edge').hidden = !tally;
   if (tally) fit(tally[0], tally[1], tally[2]);
-  watch(clear ? clip : null);
+  // Direct downloads have no in-memory File for a preview.
+  watch(clear && clip.file ? clip : null);
   show('title', said[0] || tally[3]);
   show('text', said[1]);
-  show('go', go);
+  var actions = Boolean(go && !why && !pending && idle);
+  show('go', pending ? '' : go);
+  el('cameraDelete').hidden = !actions || link !== 'on' || !clip.export;
+  el('cameraClose').hidden = !actions;
+  el('lastVideo').hidden = !closed || !idle || !!why || pending;
+  el('words').hidden = pending && !why;
   el('go').className = go === 'Save again' ? '' : 'primary';
-  show('side', tally && !offered && !rolling && /ready|saved/.test(now) ? (facing === 'user' ? 'Back camera' : 'Front camera') : '');
+  show('side', !pending && tally && !offered && !rolling && /ready|saved/.test(now) ? (facing === 'user' ? 'Back camera' : 'Front camera') : '');
 }
 
 el('go').onclick = function() {

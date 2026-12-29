@@ -33,6 +33,17 @@ powershell -ExecutionPolicy Bypass -File scripts/build-exe.ps1
 
 GitHub Actions runs these on every change. On Windows it also builds the two files, runs the download tools with them, installs, updates and uninstalls, and pulls a virtual USB drive from under the portable version.
 
+### Two-phone release check
+
+Before publishing a recording change, test the built Windows app with the matching bridge in Ableton Live. Use an iPhone in Safari and an Android phone in Chrome. Swap which phone controls Live and which films. Record the PC model, adapter, Windows and Live versions, phone models and browsers with the results. Leave pairing details out of the report.
+
+1. Prepare a song and install the editing tools. Disconnect the internet. Check the song, chords, controls and camera on a local router, then repeat on the PC’s own Wi-Fi with the router off.
+2. Lock the camera phone. Check **Record audio only** and **Wait for camera** separately. Unlocking must never start a recording on its own.
+3. Record a short take and a five-minute take with visible key strikes and a sharp sound at the start, middle and end. Measure each strike against the exported audio waveform. Require an absolute difference of at most one frame at 30 fps (33.3 ms). A clock estimate alone cannot pass this check.
+4. Check silent Stop, time to preview and time to the final 1080 × 1920 video. Use Mixer focus and start another take during editing. Check **Keep working**, **Cancel edit**, restart and **Resume edit**. Verify that the originals remain playable.
+5. Interrupt Wi-Fi briefly during a separate take. Check that audio survives, transfer resumes when possible and any missing footage is reported. An unverified edit must never appear as a finished video.
+6. On disposable test takes only, check Undo, cancellation of permanent deletion and confirmed removal of one deleted take. Verify the other take, Live clips and separately saved copies are intact.
+
 To release a version, write what is new into `docs/release-notes.md`. Once all checks of the newest commit are green, start **Draft a release** on the Actions page. It puts that text and the two files that those checks tested into a draft. Publish it on the release page. After that nobody can change its files or its tag.
 
 | File | Purpose |

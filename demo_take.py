@@ -220,9 +220,31 @@ class DemoCamera:
         done = (time.monotonic() - last.since) / self.STEP
         step = [*cover.STEPS, ""][min(4, int(done))]
         percent = int(100 * (done % 1)) if step else 0
+        if getattr(last, "cancelled", False):
+            return {**self.wish, "key": last.key, "state": "cancelled", "preview": 1, "again": False, "step": "", "percent": 0,
+                    "text": "Video deleted" if getattr(last, "deleted", False) else cover.CANCELLED, "sounds": ["raw"],
+                    "job": "", "seen": last.seen, **({"deleted": True} if getattr(last, "deleted", False) else {})}
+        if step:
+            last.export = None
+        elif not getattr(last, "export", None):
+            last.export = cover.Export()
         return {**self.wish, "key": last.key, "state": "making" if step else "ready", "preview": 1, "again": False, "step": step, "percent": percent,
                 "text": cover.STEPS[step] + (f", {percent} %" if percent else "") if step else "Video ready",
+                **({"export": last.export.view()} if last.export else {}),
                 "sounds": [voice for voice in cover.VOICES if voice == "raw" or done >= 2], "job": "", "seen": last.seen}
+
+    def video_removal(self, request):
+        last = self.last
+        if not last or last.key != request.get("key") or not (self.view()["cover"] or {}).get("export"):
+            return False
+
+        def remove():
+            last.cancelled = last.deleted = last.seen = True
+            return True
+
+        result = last.export.act(request, remove)
+        self.tick()
+        return result
 
     def tick(self):
         """Once a second."""
@@ -300,6 +322,16 @@ class DemoCamera:
         self.wish["sound"] = sound
         self._again(3)
 
+    def cancel_edit(self, key):
+        if self.last and self.last.key == key and self.view()["cover"] and self.view()["cover"]["state"] == "making":
+            self.last.cancelled = True
+            self.tick()
+
+    def resume_edit(self, key):
+        if self.last and self.last.key == key and getattr(self.last, "cancelled", False):
+            self.last.cancelled = self.last.deleted = False
+            self._again(0)
+
     def was_seen(self, key):
         self.known[key].seen = True
         self.tick()
@@ -307,6 +339,8 @@ class DemoCamera:
     def file(self, key, kind, sound=""):
         """It is written while it is asked for, so nothing of it stays on the disk."""
         last = self.known.get(key)
+        if kind == "video" and getattr(last, "deleted", False):
+            return None
 
         def opened(mode):
             stream = tempfile.TemporaryFile()
@@ -425,6 +459,14 @@ class DemoTake:
                 self._leave()
         self._list()
 
+    def _finish_recording(self):
+        self._add()
+        if self.silent_review:
+            self._run(False)
+            self._to("review")
+        else:
+            self._play_back()
+
     def _play_back(self):
         self.performance.song_time = self.start
         self._run(True)
@@ -442,6 +484,7 @@ class DemoTake:
             if self.state not in ("idle", "playing", "review"):
                 return
             self.before = (self.state, self.id, self.performance.song_time)
+            self.silent_review = len(values) >= (8 if action == "record" else 4) and values[-1] == 1
             if action == "record":
                 start, self.end, self.limit, _quiet, bars = values[:5]  # A sixth one asks for the sound.
                 self.start = self.performance.song_time if start < 0 else start
@@ -460,8 +503,7 @@ class DemoTake:
             self._to("idle" if state == "idle" else "review")
         elif action == "stop" and self.state == "recording":
             self.stopped_at = self.performance.song_time
-            self._add()
-            self._play_back()
+            self._finish_recording()
         elif action == "stop" and self.state == "playing":
             self._run(False)
             self._to("review")
@@ -497,8 +539,7 @@ class DemoTake:
         stops = [beat for beat in (self.end, self.limit) if beat >= 0]
         if self.state == "recording" and stops and self.performance.song_time >= min(stops):
             self.stopped_at = self.performance.song_time = min(stops)
-            self._add()
-            self._play_back()
+            self._finish_recording()
         elif self.state == "playing" and self.performance.song_time >= self.stopped_at:
             self.performance.song_time = self.stopped_at
             self._run(False)

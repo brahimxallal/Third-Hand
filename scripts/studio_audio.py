@@ -28,7 +28,7 @@ SEPARATOR = "htdemucs_6s_fp16weights.onnx"  # The only one that is worth a graph
 TOOLS = Path(sys.executable).parent
 SIZE = 343980  # Fixed input of the separation network.
 OVERLAP = SIZE // 4
-FAST = 6000  # MB that must be free for the fast way to load that network.
+FAST = 2200  # MB that must be free for the fast way to load that network (falls back cleanly on OOM).
 PART = 40  # Parts of a song of four minutes. The first one also takes the time to load.
 
 
@@ -154,7 +154,7 @@ class Networks:
             if key not in self._loaded:
                 self._loaded.pop((name, not self.gentle), None)  # Two copies of the separator would not fit.
                 # Three chord networks name nearly as many chords right as five. The same number for every song of a PC.
-                more = {"many": 5 if self.threads > 2 else 3} if name == CHORDS else {}
+                more = {"many": 1} if name == CHORDS else {}
                 threads = 1 if self.gentle else self.threads
                 small = name == SEPARATOR and (self.small or little_memory())
                 card = self.card if name == SEPARATOR and not small and not self.gentle else ""

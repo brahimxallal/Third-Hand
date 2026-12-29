@@ -69,7 +69,7 @@ Every channel has a fader, a dB meter, Reverb and Delay. Hold a name, tap anothe
 ### And more
 
 - **Three edits of every video.** Normal never moves. Downbeats comes closer on the first beat of some bars. Studied follows the phrases of the song.
-- **Keep or Redo.** A take plays back as soon as you stop. You keep it or play it again.
+- **Record and keep playing.** Stop saves the take quietly. Preview it, redo it or keep working while the PC edits the video.
 - **Only a few bars.** Hold a part of the song, and Record takes just that part.
 - **A page for your band** with the section, the chords and the beat.
 - **No Wi-Fi where you play?** The PC opens one for your phones. A hotspot, USB and Bluetooth work too.

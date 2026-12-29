@@ -659,7 +659,7 @@ class Switching(unittest.TestCase):
             sync()
             self.assertEqual(pc.active_id(), request)
             self.assertIsNone(pc.state()["next"])
-        self.assertEqual(self.stage.imports, 2)
+        self.assertEqual(self.stage.imports, 3)
         self.assertFalse(self.stage.starts)
 
     def test_late_write_failures_restore_cue_and_selection(self):
@@ -1239,7 +1239,7 @@ class Both(unittest.TestCase):
         self.load(2)
         self.load(3)
         self.load(4)
-        self.only(1, 2, 4, active=4)
+        self.only(4, active=4)
         self.listed = []                                 # another list is open now
         self.load(3)
         self.only(3, active=3)

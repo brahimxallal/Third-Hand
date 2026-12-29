@@ -701,6 +701,8 @@ class Performance:
         return [{**{key: take[key] for key in ("id", "name", "at", "start", "end", "on", "gone")},
                  "open": take["id"] == self._take_id and self.take == "review",
                  "video": bool(camera and camera.has_video(take["id"])),
+                 **({"deletedFiles": revision} if take["gone"] and camera and not self.demo
+                    and isinstance(revision := camera.deleted_revision(take["id"]), str) and revision else {}),
                  **{key: take[key] for key in ("edited", "view") if take[key]}}
                 for take in self.book if take["song"] == song and (not take["gone"] or take["id"] == self._deleted)]
 
@@ -1003,10 +1005,13 @@ class Performance:
             self._ask("/stagerig/take", "keep", 1, after)
             return True
 
-    def _start_take(self, action, values, span, choices, film):
+    def _start_take(self, action, values, span, choices, film, silent_review=False):
         """Send record or redo and show the count-in at once."""
         self._film = film and [film, self._request + 1, False]
-        if film and self.can_sound:
+        if silent_review:
+            # The optional fields are capture sound, Auto Write (-1 leaves it alone), silent review.
+            values += (int(bool(film and self.can_sound)), -1, 1)
+        elif film and self.can_sound:
             values += (1,)
         before = (self.take, self.playing, self._span)
         self._forget_loop()
@@ -1074,7 +1079,7 @@ class Performance:
             flash = self._flash_wanted(intent)
             after = self._choices.get(self._take_id, (False, 0))[1]
             if film or not self._film_first(kind, intent):
-                self._start_take("redo", (self._bars(intent),), self._span, (flash, after), film)
+                self._start_take("redo", (self._bars(intent),), self._span, (flash, after), film, intent.get("silentReview") is True)
         else:
             self._record(intent, film)
 
@@ -1095,7 +1100,7 @@ class Performance:
         self._move_on()
         values = (plan["start"], plan["end"], plan["limit"], plan["quiet"], bars)
         self._start_take("record", values, (start, plan["end"], plan["name"]),
-                         (flash, int(origin == "playhead")), film)
+                         (flash, int(origin == "playhead")), film, intent.get("silentReview") is True)
 
     def _stop(self):
         self._forget_loop()
@@ -1220,6 +1225,18 @@ class Performance:
             if self.rig.is_playing or self._first:
                 self._expect(False)
             self._stop()
+        elif kind == "deleteTakeFiles":
+            number = intent.get("id")
+            if self._busy() or self.rig.is_playing:
+                raise ValueError("Stop playback or recording first.")
+            if self._tapped and self._tapped[0] == ("undelete", number) and time.monotonic() < self._tapped[2]:
+                raise ValueError("Undo is in progress.")
+            if (type(number) is not int or number != self._deleted or number in self._away or self.demo
+                    or not intent.get("revision") or not any(t["id"] == number and t["gone"]
+                    and t.get("deletedFiles") == intent["revision"] for t in self._takes_view() or ())
+                    or intent.get("confirm") is not True or not self.rig.camera
+                    or not self.rig.camera.delete_files(number, intent.get("revision"))):
+                raise ValueError("Could not remove the files. Check the take and close any open video before retrying.")
         elif kind in _BOOK_TAPS:
             self._book_tap(kind, intent)
         elif kind in _TAKE_TAPS:

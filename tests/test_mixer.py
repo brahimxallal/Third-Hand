@@ -20,7 +20,7 @@ import stagerig_take
 from api import Refused
 from live_songs import LiveSongs
 from tests import test_bridge
-from tests.fake_live import LIVE_11, Cue, Device, pitch
+from tests.fake_live import LIVE_11, Cue, Device, Routing, pitch
 from tests.test_follow import Set, delete, version_2_1
 from tests.test_song_takes import SongsLive
 
@@ -56,6 +56,69 @@ class MixerCase(unittest.TestCase):
         """What Third Hand asked Live to change. Its questions don't count."""
         return [row for row in live.sent if not any(word in row[0] for word in ("/get/", "/start_listen/", "stat*", "/live/test"))
                 and row[0] not in ("/stagerig/clips", "/stagerig/set", "/stagerig/return*", "/stagerig/soun*", "/stagerig/t*kes")]
+
+
+class StageInputTests(MixerCase):
+    def pair(self, channel="Ch. 2"):
+        live = self.set("Piano", "Strings")
+        live.live.keyboards.append("Upper")
+        target = live.song.tracks[1]
+        target.input_routing_type = Routing(live.live, "Upper Keys")
+        target.input_routing_channel = Routing(live.live, channel)
+        target.changed("input_routing_type")
+        live.run(.6)
+        args = dict(live.meant(0), input=["Upper", "All Channels"],
+                    to=dict(live.meant(1), input=["Upper Keys", channel]))
+        return live, args
+
+    def test_move_writes_both_input_and_delayed_channel_and_preserves_arming(self):
+        live, args = self.pair()
+        before = [t.arm for t in live.song.tracks]
+        live.do("routePad", **args)
+        first, second = live.song.tracks
+        for track in (first, second):
+            self.assertEqual(("Upper Keys", "Ch. 2"), (track.input_routing_type.display_name, track.input_routing_channel.display_name))
+        self.assertEqual(before, [t.arm for t in live.song.tracks])
+        self.assertEqual(len(live.rig.get_snapshot()["buses"]), 1)
+
+    def test_two_keyboards_share_one_port_and_differ_only_by_midi_channel(self):
+        live, args = self.pair()
+        first = live.song.tracks[0]
+        first.input_routing_type = Routing(live.live, "Upper Keys")
+        first.input_routing_channel = Routing(live.live, "Ch. 1")
+        first.changed("input_routing_channel")
+        live.run(.5)
+        live.do("routePad", **dict(args, input=["Upper Keys", "Ch. 1"]))
+        self.assertEqual(first.input_routing_channel.display_name, "Ch. 2")
+
+    def test_unavailable_destination_channel_restores_the_previous_input(self):
+        live, args = self.pair("Missing")
+        error = self.refused("stale", 409, live.do, "routePad", **args)
+        self.assertIn("restored", error)
+        first = live.song.tracks[0]
+        self.assertEqual(("Upper", "All Channels"), (first.input_routing_type.display_name, first.input_routing_channel.display_name))
+
+    def test_stale_target_or_recording_never_changes_the_keyboard(self):
+        live, args = self.pair()
+        self.refused("stale", 409, live.do, "routePad", **dict(args, to=dict(args["to"], identity="old")))
+        live.song.put("record_mode", True)
+        live.run(.3)
+        with self.assertRaises(Refused):
+            live.do("routePad", **args)
+        self.assertEqual(live.song.tracks[0].input_routing_type.display_name, "Upper")
+
+    def test_click_moves_only_the_preview_fader_and_follows_live(self):
+        live = self.set("Piano")
+        mixer = live.song.master_track.mixer_device
+        before = mixer.volume.value, live.song.metronome
+        self.assertAlmostEqual(live.rig.get_snapshot()["click_volume"], .68, places=3)
+        live.do("clickVolume", value=.32)
+        live.run(.3)
+        self.assertAlmostEqual(mixer.cue_volume.value, .32, places=3)
+        mixer.cue_volume.put("value", .51)
+        live.run(.3)
+        self.assertAlmostEqual(live.rig.get_snapshot()["click_volume"], .51, places=3)
+        self.assertEqual((mixer.volume.value, live.song.metronome), before)
 
 
 class IdentityTests(MixerCase):

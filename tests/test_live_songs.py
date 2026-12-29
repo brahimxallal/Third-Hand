@@ -352,7 +352,7 @@ class Decisions(unittest.TestCase):
         self.read(songs=[[name, "ready"] for name in names])
         self.pc.listed = lambda: ["two"]
         self.choose("one", go="play")
-        self.assertEqual((self.last()["keep"], self.last()["tidy"]), ([names[1]], True))
+        self.assertEqual((self.last()["keep"], self.last()["tidy"]), ([], True))
         self.read(done=[[self.sent[-1][1], "", ""]], more=1)          # not every song of the set is named
         self.choose("three", "b", go="play")
         self.assertFalse(self.last()["tidy"])
@@ -369,10 +369,10 @@ class Decisions(unittest.TestCase):
                 self.assertEqual(set(self.last()["keep"]) | set(self.last()["preload"]), set(names[:300]))
 
     def test_nothing_is_tidied_away_when_an_order_has_no_room_for_every_name(self):
-        names = ["%012x" % n for n in range(4, 304)]
+        names = ["%012x" % n for n in range(4, 305)]
         self.pc.listed = lambda: ["one"]
         self.read(songs=[["000000000001", "ready"]])
-        for kept, tidy in ((299, True), (300, False)):  # And the song of the list, which is in the set
+        for kept, tidy in ((300, True), (301, False)):
             self.pc._keep = names[:kept]
             self.choose("two", "r%d" % kept, go="play")
             self.assertEqual(self.last()["tidy"], tidy, kept)

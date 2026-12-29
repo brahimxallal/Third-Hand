@@ -357,8 +357,10 @@ class Worker:
                 raise Trouble("refused")
             if info["duration"] > LONGEST:
                 raise Trouble("too_long")
-            known = time.monotonic() + 60, info
-            self.streams = {name: known}
+            known = time.monotonic() + 300, info
+            self.streams[name] = known
+            while len(self.streams) > 8:
+                del self.streams[next(iter(self.streams))]
         return known[1]
 
     def download(self, job, info):

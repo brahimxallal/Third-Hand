@@ -616,7 +616,7 @@ GUEST = re.compile(r"(?<!\d)\s+(?:feat(?:uring)?|ft)\b\.?\s.*$", re.I)
 def tidy(title, channel):
     """A song name for a stage list: (title, artist) from an upload title and its channel name."""
     title, channel = clean_text(title, 200), clean_text(channel, 200)
-    artist = re.sub(r"\s*(?:-\s*Topic|VEVO|\bOfficial(?: Channel)?)$", "", channel, flags=re.I).strip()
+    artist = re.sub(r"^@+", "", re.sub(r"\s*(?:-\s*Topic|VEVO|\bOfficial(?: Channel)?)$", "", channel, flags=re.I).strip()).strip()
     name = title
     for found in NOISE.findall(title):
         if not set(fold(found).split()) & set(KEEP):
@@ -648,6 +648,10 @@ def short(title):
         return "" if kind or GUEST.match(" " + words) else found.group()
 
     name = GUEST.sub("", re.sub(r"\s*[(\[]([^()\[\]]*)(?:[)\]]|$)", bracket, title))
+    if " | " in name:
+        segs = [s.strip() for s in re.split(r"\s+\|\s+", name) if s.strip()]
+        if len(segs) > 1 and any(re.search(r"\b(?:official|music video|lyric|hd|4k|audio|clip officiel|version)\b", s, re.I) for s in segs[1:]):
+            name = segs[0]
     for dash in re.finditer(r"\s+[-–—|]\s+", name):
         if NOTE.match(name, dash.end()):
             kinds += re.findall(KIND, name[dash.end():], re.I)

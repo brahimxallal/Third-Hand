@@ -470,8 +470,16 @@ def deliver(job, sure=True):
     long = job["plan"]["end"] - job["plan"]["start"]
     out, _ = run(["-v", "error", "-i", job["part"], "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-f", "framecrc", "-"])
     picture, sound = (max((end for _, end in packets(out, stream)), default=0) for stream in (0, 1))
-    if abs(max(picture, sound) - long) > SHORT or not sure and picture < long - SHORT:
+    if not picture or not sound or abs(sound - long) > SHORT or picture > long + SHORT or not sure and picture < long - SHORT:
         raise Failed
+    # A full-length AAC stream can contain only silence. Check the actual muxed audio before publishing.
+    _, log = run(["-v", "info", "-xerror", "-i", job["part"], "-map", "0:a:0",
+                  "-af", "volumedetect", "-f", "null", "-"])
+    peak = re.search(rb"max_volume:\s*(-?[0-9.]+) dB", log)
+    if not peak:
+        raise Failed
+    if float(peak[1]) <= mastering.SILENT:
+        raise ValueError("silent")
     replace(job["part"], job["out"])
 
 

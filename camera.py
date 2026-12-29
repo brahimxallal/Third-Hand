@@ -27,15 +27,15 @@ TEST_SECONDS = 300
 # Bytes that must be free on the disk before filming. Five minutes at 40 Mbit/s are 1.5 GB, and so is each of the two copies to watch at
 # once, one with Live's sound and one with the better one. The finished video and the sounds come on top.
 ROOM = 5 * 1000 ** 3
-AWAY = "Deleted takes"  # A folder next to the videos. Undo gets them back from there, and only the player empties it.
+AWAY = "Deleted takes"  # Undo can restore a take until the player explicitly removes its files.
 
 # What the player reads on the phone they play with, while the camera phone can't film. One sentence each.
 TROUBLE = {
-    "trying": "The camera phone tries out its camera.",
+    "trying": "Choosing the clearest smooth video setting for this phone.",
     "asking": "Tap Allow on the camera phone.",
     "denied": "Allow the camera on the camera phone, as its page shows.",
     "taken": "Close the app on the camera phone that uses the camera.",
-    "old": "The camera phone needs iOS 16.4 or newer.",
+    "old": "Try a current Safari or Chrome browser that can record MP4 video.",
     "hidden": "The camera phone is locked or shows another page, so open Third Hand on it again.",
     "broken": "The camera stopped working, so reload the page on the camera phone.",
     "away": "The camera phone does not answer, so open Third Hand on it, in the same network as the PC.",
@@ -56,11 +56,6 @@ WHY = {
     "broke": "The connection to the camera phone broke off.",
 }
 GONE = {"hidden": "hidden", "taken": "ended", "broken": "ended", "denied": "ended"}  # What the phone says when its picture has ended.
-# Why a phone does not film in 4K at 30 pictures a second.
-LESS = {
-    "camera": "This camera can't do 4K.",
-    "phone": "The phone can't keep up in 4K.",
-}
 
 
 def _write_private(path, data):
@@ -168,6 +163,7 @@ class Camera:
         self.roll_key = None   # The film the phone should be making now.
         self.films = {}        # Films that are not complete yet, oldest first.
         self.shelf = {}        # The note next to the video of each take, by the number of the take.
+        self._deleted_files = {}  # Only files identified when this instance moved the take.
         self.ended = {}        # The last films that are complete, by their keys.
         self.last = None       # The last film of a take, for its result.
         self.test = None
@@ -205,6 +201,7 @@ class Camera:
         if self.whip:
             self.whip.rescue()
         self._go_on()
+        self._resume_audio()
         self._check_room()
         self.on = True
         self._save()
@@ -328,15 +325,13 @@ class Camera:
             self.stuck = ""
 
     def _quality(self):
-        """What the phone films in, and why it is less than 4K at 30 pictures a second if it is."""
+        """Report the tested format. Low frame rate can need attention at any resolution."""
         width, height, fps = (self.told.get(k, 0) for k in ("width", "height", "fps"))
         if not width:
             return "", ""
         name = _size_name(width, height)
         size = f"{width} × {height}"
-        why = LESS.get(self.told["limit"]) or ("" if name == "4K" else LESS["camera"])
-        if fps < FPS - 2:
-            why = why or f"The camera gives only {fps} pictures a second. More light can help."
+        why = f"The camera gives only {fps} pictures a second. More light can help." if 0 < fps < 24 else ""
         return f"{name} ({size})" if name else size, why
 
     def _disk_text(self):
@@ -516,7 +511,8 @@ class Camera:
         if not self.expected() or self.trouble():
             return "idle"
         made = last and self.covers.known.get(last.key)
-        return "saved" if last and last.path and last.page == self.page and not (made and made.state == "failed") else "ready"
+        return "saved" if last and last.path and last.page == self.page and last.sound != "missing" and not (
+            made and made.state == "failed") else "ready"
 
     # --- The videos of older takes ---
 
@@ -553,7 +549,8 @@ class Camera:
                     film = Film(cover.key_of(video, facts), video, facts.get("title", ""))
                     film.state, film.path, film.take = "done", video, take
                     film.size, film.seconds, film.facts = size, seconds, facts
-                    film.sound = "here" if (facts.get("sound") or {}).get("file") else ""
+                    film.sound_facts = facts.get("sound") or {}
+                    film.sound = "here" if film.sound_facts.get("file") else "missing" if film.sound_facts.get("why") else ""
                     self.ended[film.key] = film
                 self.covers.add(film.key, video, facts)
         self.last = film
@@ -583,12 +580,19 @@ class Camera:
             return False
         try:
             target.mkdir(exist_ok=True)
+            if target.resolve() != (self.videos.resolve() / AWAY if away else self.videos.resolve()):
+                return False
+            if any((target / file.name).exists() for file in files):
+                return False  # A file outside this take already owns this name.
             for file in files:  # The note goes last.
                 file.replace(target / file.name)
         except OSError as e:
             self.log("camera-away", error=type(e).__name__)
             return False  # Windows doesn't move a video that a phone is still watching.
         self.shelf[take] = target / about.name
+        self._deleted_files.pop(take, None)
+        if away:
+            self._remember_deleted(take, self.shelf[take], {file.name for file in files})
         for key in [f.key for f in list(self.ended.values()) if f.take == take]:
             del self.ended[key]
         if self.last and self.last.take == take:
@@ -596,23 +600,102 @@ class Camera:
         self.changed()
         return True
 
+    @staticmethod
+    def _identity(path):
+        info = path.stat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+    def _remember_deleted(self, take, note, moved):
+        """Bind the confirmation to the actual recording. Never take a path from a request."""
+        try:
+            if note.parent.resolve() != self.videos.resolve() / AWAY or note.is_symlink():
+                return
+            facts = json.loads(note.read_text("utf-8"))
+            if facts.get("take") != take or not facts.get("key"):
+                return
+            files = [note.with_suffix(".mp4")]
+            raw = (facts.get("sound") or {}).get("file")
+            files.extend(note.with_suffix(end) for end in cover.SOUNDS if note.with_suffix(end).name == raw)
+            export = note.with_name(note.stem + " cover.mp4")
+            if (facts.get("cover") or {}).get("file") == export.name:
+                files.append(export)
+            if facts.get("master"):
+                files.append(note.with_name(note.stem + " master.wav"))
+            files.append(note)
+            if any(path.is_symlink() or (path.exists() and path.name not in moved) for path in files):
+                return
+            self._deleted_files[take] = (str(time.time_ns()), {p: self._identity(p) for p in files if p.is_file()})
+        except (OSError, ValueError, AttributeError, RuntimeError):
+            return  # Undo remains available even if ownership cannot be established.
+
+    def deleted_revision(self, take):
+        return self._deleted_files.get(take, ("",))[0]
+
+    def delete_files(self, take, revision):
+        """Remove one confirmed set of files. An Undo or a new deletion invalidates the request."""
+        if not revision or revision != self.deleted_revision(take):
+            return False
+        files = self._deleted_files[take][1]
+        note = self.shelf.get(take)
+        try:
+            if note not in files or note.parent.resolve() != self.videos.resolve() / AWAY:
+                return False
+            if any(p.is_symlink() or self._identity(p) != stamp for p, stamp in files.items()):
+                return False
+            for path in list(files):  # Keep the note until last. A locked file can be retried.
+                path.unlink()
+                del files[path]
+        except (OSError, RuntimeError):
+            return False
+        del self._deleted_files[take], self.shelf[take]
+        return True
+
     # --- The finished videos, for the phone they are posted from ---
+
+    def video_removal(self, request, page=None):
+        """The controller and the active filming phone can both undo the same request."""
+        with self.cond, self.covers.cond:
+            if not self.on or page is not None and (not page or page != self.page):
+                return False
+            last = self.last
+            if not last or last.test or last.key in self.replaced or request.get("key") != last.key:
+                return False
+            item = self.covers.done.get(last.key)
+            if (not item or item.state != "ready" or not item.export or self.covers.known.get(last.key) is not item
+                    or item.video != last.path or item.video.parent != self.videos):
+                return False
+            if request.get("step") != "undo" and (self.roll_key or self.covers.guard()):
+                return False
+            result = item.export.act(request, lambda: self.covers.remove_export(item))
+            self._news()
+        self.changed()
+        return result
 
     def finished(self):
         """The finished videos of the last takes, newest first, and whether one is on its way."""
         videos = []
+        last = self.last
+        if last and not last.test and last.key not in self.replaced and last.key not in self.covers.done:
+            made = self.covers.known.get(last.key)
+            if made and made.deleted:
+                return {"videos": [], "making": self.covers.progress(), "deleted": True}
+            issue = "audio" if last.sound == "missing" else "edit" if made and made.state == "failed" else ""
+            if issue:
+                # A raw camera file has no audio. Don't substitute it or an older performance.
+                return {"videos": [], "making": self.covers.progress(), "issue": issue}
         for made in sorted(list(self.covers.done.values()), key=lambda one: one.taken, reverse=True):
             with suppress(OSError):
                 if made.key not in self.replaced and len(videos) < 5:
                     file = made.out.stat()
                     videos.append({"key": made.key, "version": str(file.st_mtime_ns), "name": made.out.name,
-                                   "size": file.st_size})
+                                   "size": file.st_size, **({"export": made.export.view()}
+                                       if made.export and last and last.key == made.key else {})})
         return {"videos": videos, "making": self.covers.progress()}
 
     def _made(self):
         """A finished video got further. The phone hears of every step, and with its next question of the percent."""
         now = self.finished()
-        offered = now["videos"], now["making"] and now["making"]["step"]
+        offered = now["videos"], now["making"] and now["making"]["step"], now.get("issue")
         with self.cond:
             if offered != self._offered:
                 self._offered = offered
@@ -636,10 +719,11 @@ class Camera:
         if film and film.sound != "here":
             film.sound, film.sound_facts = "missing", {"why": why}
             self._save_facts(film)
+            self.news()
             self.changed()
 
     def take_sound(self, key, report, ahead, have, lines=lambda: None):
-        """Get the file that Live recorded, without holding anybody up. have() tells Live that it is safe here.
+        """Get the file that Live recorded. have() lets Live retire its temporary recording tracks when idle.
 
         lines() has the bar lines of a song whose bars are not those of Live.
         """
@@ -647,34 +731,110 @@ class Camera:
         if film:
             threading.Thread(target=self._fetch, args=(film, report, ahead, have, lines), name="take-sound", daemon=True).start()
 
-    def _fetch(self, film, report, ahead, have, lines):
+    def _remember_audio(self, film, report, facts):
+        """Keep the timing and original file identity privately before releasing a locked Live recording."""
+        source = Path(report["file"])
+        if not (film.take and not film.test and facts and re.fullmatch("[a-f0-9]{16}", film.key)
+                and source.is_absolute() and source.suffix.lower() in cover.SOUNDS
+                and "third hand sound" in source.name.lower() and not source.is_symlink()):
+            return None
+        stamp = source.stat()
+        if not stamp.st_ino or stamp.st_size <= 44 or stamp.st_size + cover.SPARE > shutil.disk_usage(self.videos).free:
+            return None
+        note = self.folder / (film.key + ".pending-audio")
+        _write_private(note, json.dumps(dict(take=film.take, file=str(source), identity=[stamp.st_dev, stamp.st_ino],
+                                             facts=facts), allow_nan=False).encode("utf-8"))
+        return note
+
+    def _resume_audio(self):
+        """On a restart, only resume a matching original, never a different WAV at the old path."""
+        for note in self.folder.glob("*.pending-audio"):
+            if not re.fullmatch("[a-f0-9]{16}", note.stem):
+                continue
+            try:
+                data = json.loads(note.read_text("utf-8"))
+                source, take = Path(data["file"]), data["take"]
+                if not source.is_absolute() or source.is_symlink() or "third hand sound" not in source.name.lower():
+                    continue
+                stamp = source.stat()
+                if not stamp.st_ino or [stamp.st_dev, stamp.st_ino] != data["identity"]:
+                    continue
+                film = self._film(note.stem)
+                if not film:
+                    about = self.shelf.get(take)
+                    if not about or about.parent != self.videos:
+                        continue
+                    facts = json.loads(about.read_text("utf-8"))
+                    if facts.get("key") != note.stem or (facts.get("sound") or {}).get("file"):
+                        continue
+                    video = about.with_suffix(".mp4")
+                    film = Film(note.stem, video, facts.get("title", ""))
+                    film.state, film.path, film.take, film.facts = "done", video, take, facts
+                    film.size, film.seconds, film.rolled = video.stat().st_size, facts["seconds"], facts["rolled"]
+                    self.ended[film.key] = film
+                    if not self.last or self.last.rolled < film.rolled:
+                        self.last = film
+                if film.take == take and film.sound != "here" and isinstance(data["facts"], dict):
+                    film.sound = "wait"
+                    threading.Thread(target=self._fetch, args=(film, {"file": str(source)}, 0, None, None, data["facts"]),
+                                     name="take-sound", daemon=True).start()
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+
+    def _fetch(self, film, report, ahead, have, lines, saved=None):
         again = film.sound == "here"  # Live has played the take once more. The times in the report are still those of the film.
-        try:
-            facts = cover.line_up(dict(report, lines=lines()), ahead)
-            facts["began"] += film.wall
-        except (ValueError, KeyError, TypeError, OverflowError, ZeroDivisionError) as e:
-            self.log("take-sound-place", error=type(e).__name__)
-            facts = {}  # The sound is still worth having.
+        pending, facts = None, saved
+        if saved is not None:
+            pending = self.folder / (film.key + ".pending-audio")
+        else:
+            try:
+                facts = cover.line_up(dict(report, lines=lines()), ahead)
+                facts["began"] += film.wall
+            except (ValueError, KeyError, TypeError, OverflowError, ZeroDivisionError) as e:
+                self.log("take-sound-place", error=type(e).__name__)
+                facts = {}  # The sound is still worth having.
         if again and not facts:
             self.covers.keep_sound(film.key, "Live did not say where the take is in the new one.")
             have()
             return
         name = f"{film.key}.again-{secrets.token_hex(3)}" if again else film.key  # The old one stays until the new one is good.
-        for wait in (.3, 1, 2, 4, 0):
+        for wait in (.3, .5, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 0):
             try:
                 file = cover.copy_sound(report, film.part.with_name(name + ".sound"))
                 break
             except (OSError, KeyError) as e:
-                self.log("take-sound-copy", error=type(e).__name__)
+                code = getattr(e, "winerror", None)
+                self.log("take-sound-copy", error=type(e).__name__, winerror=code)
+                if code == 32 and have and not pending:
+                    # Live on Windows can hold the WAV exclusively until its helper tracks are retired.
+                    # Waiting for a successful copy to release them would leave both sides waiting forever.
+                    try:
+                        pending = self._remember_audio(film, report, facts)
+                    except (OSError, TypeError, ValueError) as error:
+                        self.log("take-sound-note", error=type(error).__name__)
+                    if pending:
+                        have()
+                        have = None
+                        self.log("take-sound-release")
                 if not wait:
-                    self.no_sound(film.key, "It is still in Live, on the track Third Hand sound.")
                     if again:
-                        self.covers.keep_sound(film.key, "The new one is still in Live, on the track Third Hand sound.")
+                        why = ("Stop playback in Live and try Re-capture audio again." if pending else
+                               "The new one is still in Live, on the track Third Hand sound.")
+                        self.covers.keep_sound(film.key, why)
+                    else:
+                        why = ("Stop playback in Live and reopen Third Hand to retry." if pending else
+                               "It is still in Live, on the track Third Hand sound.")
+                        self.no_sound(film.key, why)
                     return
-                time.sleep(wait)
+                if pending:
+                    if self.covers.over.wait(wait):
+                        return  # Keep the recovery note for the next launch.
+                else:
+                    time.sleep(wait)
         if report.get("stems"):
             self.covers.coming.add(film.key)
         gone = False
+        recorded = False
         if again:
             if film.path and film.key not in self.covers.known:  # The player has opened another take.
                 with suppress(OSError, ValueError):
@@ -688,12 +848,17 @@ class Camera:
                 else:
                     film.sound, film.sound_file, film.sound_facts = "here", file, facts
                     if film.key in self.films:
-                        self._note_quietly(film)
+                        recorded = self._note_quietly(film)
             if not gone:
-                self._save_facts(film)
+                recorded = self._save_facts(film) or recorded
         self.changed()
         self._fetch_parts(film, report, facts, gone)
-        have()
+        if pending and (gone or again or recorded):
+            with suppress(OSError):
+                pending.unlink()
+            self.log("take-sound-recovered")
+        if have:
+            have()
 
     def _fetch_parts(self, film, report, facts, gone):
         """The single sounds make the video better, but nobody has to wait for them. So Live comes first."""
@@ -703,8 +868,17 @@ class Camera:
         try:
             while not gone and self.covers.guard() and not self.covers.over.wait(.5):
                 pass
-            if not gone and film.state != "gone" and not self.covers.over.is_set():
-                parts = cover.copy_parts(report, self.folder, film.key)
+            # Live releases one track at a time. The stems can still be locked after the mix is free.
+            for delay in (.2, .4, .8, 1.6, 0):
+                if gone or film.state == "gone" or self.covers.over.is_set():
+                    break
+                try:
+                    parts = cover.copy_parts(report, self.folder, film.key)
+                    break
+                except OSError as error:
+                    if getattr(error, "winerror", None) != 32 or not delay:
+                        raise
+                    self.covers.over.wait(delay)
         except Exception as e:
             self.log("take-sound-parts", level="warn", error=type(e).__name__, reason="The video gets the whole mix as it is")
         self.covers.add_parts(film.key, facts, parts)
@@ -730,9 +904,11 @@ class Camera:
                 self._shelve(film.take, film.path.with_suffix(".json"))
             except OSError as e:
                 self.log("camera-facts", error=type(e).__name__)
+                return False
         if film.sound == "here":
             # One that arrives late must not push aside the video of a newer take.
             self.covers.add(film.key, film.path, facts, first=self.last is None or film is self.last)
+        return True
 
     # --- What the phone says ---
 
@@ -814,20 +990,21 @@ class Camera:
         film.start = number(said.get("began"), -1e15, 1e15, film.start)
         film.origin = number(said.get("origin"), 0, 1e15, film.origin)
         film.sharp = round(number(said.get("sharp"), 0, 1, film.sharp), 2)
-        film.clock.update((s[0], s) for s in looks(said.get("clock"))[-20:] if len(film.clock) < 5000)
+        film.clock.update((s[0], s) for s in looks(said.get("clock"))[-45:] if len(film.clock) < 5000)
 
     def line_up(self, film, samples):
-        clock = fit_clock(samples) if film.start is not None else None
+        clock = fit_clock(samples, (film.start, film.start + film.seconds * 1000)) if film.start is not None and film.seconds else None
         if clock:
             offset, rate, unsure = clock
             jumped = abs(time.time() - time.perf_counter() - film.wall)
-            film.facts.update(began=offset + rate * film.start / 1000 + film.wall, unsure=round(unsure, 4), rate=rate,
+            film.facts.update(began=offset + rate * film.start / 1000 + film.wall, unsure=unsure, rate=rate,
                               steady=jumped < .01)
 
     def _note_quietly(self, film):
         try:
             film.part.parent.mkdir(parents=True, exist_ok=True)
             self._note(film)
+            return True
         except OSError as e:
             self.log("camera-note", error=type(e).__name__)
 

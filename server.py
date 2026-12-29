@@ -514,7 +514,7 @@ def stamp(message: Message) -> str:
 def page_key() -> str:
     """Changes with the pages, so that an open one knows when to load itself again."""
     digest = hashlib.sha256()
-    for name in ("ui.html", "song.js", "song.css", "ways.js", "sortable.js", "band.html"):
+    for name in ("ui.html", "song.js", "song.css", "ways.js", "sortable.js", "band.html", "video-actions.js", "video-actions.css"):
         digest.update(Path(ASSET_DIR, name).read_bytes())
     return digest.hexdigest()[:8]
 
@@ -1014,8 +1014,7 @@ class RigController:
             song, band_song = self._song_news() if self.songs else ("", "")
         new = json.loads(text)
         key, up = self.song_key, new["transpose"]
-        # Transpose moves the sound. So the same song lies elsewhere under the fingers.
-        self.played.in_key(((key[0] - up) % 12, key[1]) if key and up is not None else None)
+        self.played.in_key(key, up or 0)
         old, self.sent = self.sent, new
         if old is None:
             return new
@@ -1701,6 +1700,8 @@ class RigController:
             buses, tracks = self._build_buses_and_tracks()
             return {
                 **self.performance.snapshot(),
+                "click_volume": getattr(self, "_demo_click", .7) if DEMO else
+                    next((r["cue"] for r in self.picture.outputs.values() if "cue" in r), None) if self.picture else None,
                 "camera": self.camera and self.camera.view(),
                 "demo": DEMO,
                 "page": self.page,
@@ -1786,6 +1787,47 @@ class RigController:
             else:
                 self.raw_tracks[idx][what] = value
 
+    def _route_pad(self, intent):
+        """Wait for the script's confirmation outside the rig lock. Never substitute a cosmetic move."""
+        with self.lock:
+            if self.is_recording():
+                raise Refused("Stop recording before changing keyboards.", "in_use")
+            if not isinstance(intent.get("to"), dict):
+                raise Refused("Choose a destination keyboard.", "bad_request", 400)
+            tracks = self._build_buses_and_tracks()[1]
+            source, target = (self._meant(tracks, entry) for entry in (intent, intent["to"]))
+            for pad, entry in ((source, intent), (target, intent["to"])):
+                if entry.get("input") != [pad["input_type"], pad["input_channel"]]:
+                    raise Refused(live_picture.GONE, "stale")
+            if source is target:
+                raise Refused("Choose another instrument.", "bad_request", 400)
+            if DEMO:
+                self.raw_tracks[source["index"]].update(input_type=target["input_type"], input_channel=target["input_channel"])
+                self._schedule_broadcast(immediate=True)
+                return self.get_snapshot()
+            self.performance.need("route")
+            picture = self.picture
+            number = picture.route(source, target)
+        try:
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                with self.lock:
+                    if self.picture is not picture:
+                        raise Refused(live_picture.GONE, "stale")
+                    reply = picture.routes[number]
+                    if reply:
+                        raise Refused(reply, "stale")
+                    if reply == "":
+                        row = self._meant(self._build_buses_and_tracks()[1], intent)
+                        if (row["input_type"], row["input_channel"]) == (target["input_type"], target["input_channel"]):
+                            self.performance.sync_shift(again=True)
+                            return self.get_snapshot()
+                time.sleep(.025)
+            raise Refused("Check MIDI From in Live. The keyboard change was not confirmed.", "stale")
+        finally:
+            with self.lock:
+                picture.routes.pop(number, None)
+
     def perform(self, intent: dict) -> dict:
         obs.inc("performs")
         kind = str(intent.get("type", ""))
@@ -1804,6 +1846,19 @@ class RigController:
             if intent.get("sound") in cover.VOICES and self.camera:
                 self.camera.choose_sound(intent["sound"])
             return self.get_snapshot()
+        if kind in ("cancelEdit", "resumeEdit"):
+            camera, key = self.camera, intent.get("key")
+            if not camera or not camera.last or not key or camera.last.key != key:
+                raise Refused("This take is no longer open.", "take_changed", 409)
+            if kind == "cancelEdit":
+                camera.covers.cancel_edit(key)
+            else:
+                camera.covers.resume_edit(key)
+            return self.get_snapshot()
+        if kind == "videoRemoval":
+            if not self.camera or not self.camera.video_removal(intent):
+                raise Refused("Video unchanged. Check the latest edit and try again.", "take_changed", 409)
+            return self.get_snapshot()
         if kind == "coverSeen":
             if self.camera:
                 self.camera.covers.was_seen(str(intent.get("key", "")))
@@ -1818,6 +1873,26 @@ class RigController:
             if self.performance.perform(intent):
                 self._schedule_broadcast(immediate=True)
                 return self.get_snapshot()
+
+        if kind == "routePad":
+            return self._route_pad(intent)
+
+        if kind == "clickVolume":
+            value = self._number(intent.get("value"))
+            if not 0 <= value <= 1:
+                raise Refused("Choose a level on the slider.", "bad_request", 400)
+            move = None
+            with self.lock:
+                if DEMO:
+                    self._demo_click = value
+                else:
+                    main = next((i for i, r in self.picture.outputs.items() if "cue" in r), None) if self.picture else None
+                    if main is None:
+                        raise Refused("Reopen Live to connect Cue volume.", "waiting_for_live", 503, retry=2)
+                    move = self._move(intent, main, "cue", value)
+            self._let_go(move)
+            self._schedule_broadcast(immediate=False)
+            return {"ok": True}
 
         if kind == "selectPatch":
             exclusive = bool(intent.get("exclusive", True))
@@ -2968,6 +3043,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind == "plan" and shown:
             self._send_json(shown)
             return
+        if kind == "audio" and covers and key in covers.known:
+            cov = covers.known[key]
+            wav_path = cov.best if cov.best.is_file() else cov.raw
+            if wav_path and wav_path.is_file():
+                with wav_path.open("rb") as stream:
+                    import os as _os
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(wav_path.name))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Content-Length", str(_os.fstat(stream.fileno()).st_size))
+                    self.end_headers()
+                    shutil.copyfileobj(stream, self.wfile)
+                return
         sound = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("sound", [""])[0]
         file = covers and kind in ("video", "preview") and covers.file(key, kind, sound)
         if file:
@@ -3290,7 +3380,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._refuse("This font is not here.", 404)
             return
-        if path in ("/awake.js", "/ways.js", "/sortable.js"):
+        if path == "/video-actions.css":
+            self._send_bytes(Path(ASSET_DIR, path[1:]).read_bytes(), "text/css; charset=utf-8")
+            return
+        if path in ("/awake.js", "/ways.js", "/sortable.js", "/video-actions.js"):
             self._send_bytes(Path(ASSET_DIR, path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             return
         if path == "/manifest.json":
@@ -3631,7 +3724,8 @@ NO_CODE = "Scan the code in the Third Hand window on the PC."
 
 class CameraHandler(Handler):
     timeout = 60  # Seconds without a word before a connection is closed.
-    FILES = {"/camera.js": "text/javascript", "/awake.js": "text/javascript"}
+    FILES = {"/camera.js": "text/javascript", "/awake.js": "text/javascript",
+             "/video-actions.js": "text/javascript", "/video-actions.css": "text/css"}
 
     def _page_rules(self):
         """The page may talk to this PC only. Not every browser counts a WebSocket to the same address as 'self'."""
@@ -3680,9 +3774,12 @@ class CameraHandler(Handler):
                             lambda said: {"clock": said["clock"], "pc": time.perf_counter()} if "clock" in said else None, "https://")
         elif path.startswith("/api/video/") and self._role():
             asked, camera = path.split("/")[3:], self.server.camera
-            made = any(asked == [v["key"], v["version"]] for v in camera.finished()["videos"]) and camera.covers.done.get(asked[0])
-            if made:
-                self._send_video(made.out)
+            listed = any(asked == [v["key"], v["version"]] for v in camera.finished()["videos"])
+            made = listed and camera.covers.done.get(asked[0])
+            target = made.out if made else None
+            if target and target.is_file():
+                save = "save=" in self.path
+                self._send_video(target, target.name if save else "")
             else:
                 self._refuse("This video is not here any more.", 404)
         else:
@@ -3711,6 +3808,12 @@ class CameraHandler(Handler):
                     raise ValueError("Expected an object")
                 if path == "/api/camera":
                     self._send_json(camera.talk(body, self.connection.getsockname()[0]))
+                    return
+                if path == "/api/video-removal":
+                    if not camera.video_removal(body, body.get("page") or ""):
+                        self._refuse("Video unchanged. Check the latest edit and try again.", 409)
+                    else:
+                        self._send_json({"ok": True})
                     return
                 answer = camera.done(body) if path == "/api/done" else None
         except (ValueError, TypeError) as e:
@@ -3796,11 +3899,11 @@ def _camera_on() -> dict:
     camera = Camera(Path(RUNTIME_DIR, "camera"),
                     (own_folder(Path.home() / "Videos"), own_folder(Path.home(), "StageRig Videos", "Third Hand Videos")),
                     rig._schedule_broadcast, rig.film_started, obs.log, rig.studio_python, rig.is_recording,
-                    lambda: rig.connected and rig.is_playing, hardware)
+                    lambda: rig.connected and rig.is_playing and rig.performance.take != "review", hardware)
     # The tracker of a video, and who fetches the package for its sound.
     camera.covers.jobs, camera.covers.tools = jobs, getattr(rig.songs, "studio", None)
-    camera.whip = Whip(camera, Path(RUNTIME_DIR, "mediamtx"), lambda: camera.covers.tools, camera_addresses,
-                       lets_video_in, HTTP_PORT + 2)
+    camera.whip = (Whip(camera, Path(RUNTIME_DIR, "mediamtx"), lambda: camera.covers.tools, camera_addresses,
+                        lets_video_in, HTTP_PORT + 2) if os.environ.get("THIRDHAND_WHIP") == "1" else None)
     camera.stage = lambda: {"countIn": "count_in", "recording": "recording"}.get(
         "countIn" if rig.performance._film_wait else rig.performance.take, "")
     try:
@@ -3822,8 +3925,10 @@ def _camera_on() -> dict:
         return {"ok": False, "error": "This copy of Third Hand can't film, because a part of it is missing. Install Third Hand again."}
     except OSError as e:
         obs.record_error("camera-on", e)
-        for part in (camera.whip, camera.covers):
-            part.close()  # They have begun to look after their work. That the player wants the camera on stays as it is saved.
+        # Release workers without changing the saved preference to keep the camera on.
+        if camera.whip:
+            camera.whip.close()
+        camera.covers.close()
         if _taken(e):
             return {"ok": False, "error": "Another program is using the connection that the camera needs. Close other programs or restart "
                                           "the PC, then turn on the camera again."}
@@ -3910,7 +4015,22 @@ def run_server(port: int = HTTP_PORT) -> None:
         obs.flush()
         raise SystemExit(TAKEN) from e
     network.start(internet=not DEMO)
-    threading.Thread(target=hardware.look, name="hardware", daemon=True).start()
+    def _warm_hardware():
+        hardware.look()
+        if DEMO:
+            return
+        time.sleep(4.0)
+        if rig and (rig.is_playing or rig.is_recording()):
+            return
+        studio = getattr(rig.songs, "studio", None) if rig else None
+        if studio:
+            studio.look()
+        cmd = rig.studio_python() if rig else None
+        if cmd:
+            ff = Path(cmd[0]).with_name("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+            if ff.is_file():
+                hardware.encoders(ff)
+    threading.Thread(target=_warm_hardware, name="hardware", daemon=True).start()
     if not DEMO:  # The file belongs to one Third Hand at a time. Another one can hold it for a second.
         threading.Thread(target=jobs.open, name="jobs-open", daemon=True).start()
         own_wifi.start()

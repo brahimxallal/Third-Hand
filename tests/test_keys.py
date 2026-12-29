@@ -116,7 +116,7 @@ class InLive(unittest.TestCase):
 
 
 class OnThePc(PageCase):
-    """The PC part passes it on, in the key of the song that is on and as it lies under the fingers."""
+    """The PC shows sounding pitches in the current song's key."""
 
     def setUp(self):
         super().setUp()
@@ -155,13 +155,21 @@ class OnThePc(PageCase):
             self.rig._heartbeat(3)
         self.assertEqual([], self.played.look()["on"])
 
-    def test_the_key_is_that_of_the_song_as_the_fingers_play_it(self):
+    def test_the_key_is_the_sounding_song_key_and_the_keys_and_chord_follow_transpose(self):
         self.rig._broadcast_now()
         self.assertEqual("Bbm", self.played.look()["key"])
-        for step, key in ((1, "Am"), (1, "G#m"), (-1, "Am"), (-1, "Bbm"), (-1, "Bm")):
+        self.played.hold("live", [(0, 60), (0, 64), (0, 67)])
+        time.sleep(.08)
+        for step, up in ((1, 1), (1, 2), (-1, 1), (-1, 0), (-1, -1)):
             self.rig.perform({"type": "transpose", "step": step})
             self.rig._broadcast_now()
-            self.assertEqual(key, self.played.look()["key"], "The sound goes up, so the fingers play lower.")
+            seen = self.played.look()
+            self.assertEqual("Bbm", seen["key"])
+            self.assertEqual(sorted((note + up) % 12 for note in (0, 4, 7)), seen["on"])
+            if up == 2:
+                self.assertEqual("D", seen["chord"])
+        self.played.hold("live", ())
+        self.assertFalse(self.played.look()["on"])
         self.songs.active["key"] = ""
         self.songs.tell()
         self.rig._broadcast_now()

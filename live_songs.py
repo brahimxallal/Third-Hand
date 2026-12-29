@@ -392,10 +392,8 @@ class LiveSongs:
         self._post(self._out)
 
     def _needed(self):
-        """Files of the songs that stay in the set: put in together, in the open list, or still to be added."""
-        wanted = set(self.listed())
-        if self._run and self._run["running"]:
-            wanted.update(self._run["ids"])
+        """Files of the songs that stay in the set: only explicitly preloaded tracks, never stacking the whole list."""
+        wanted = set(self._run["ids"]) if self._run and self._run["running"] else set()
         keep = set(self._keep)
         for name, _ in self._live["songs"]:
             if self.library.by_file("StageRig-%s.wav" % name) in wanted:

@@ -245,6 +245,19 @@ class Pressed(unittest.TestCase):
         self.assertEqual("Am", self.played.look()["key"])
         self.played.in_key(None)
         self.assertEqual("C", self.played.look()["key"])
+        self.played.in_key(None, 2)
+        self.assertEqual("D", self.played.look()["key"])
+        self.played.in_key(None, -1)
+        self.assertEqual("B", self.played.look()["key"])
+
+    def test_transpose_changes_a_held_inversion_without_losing_its_note_offs(self):
+        self.press("E3 G3 C4")
+        self.assertEqual("C/E", self.seen(.1)[1])
+        self.played.in_key(None, -5)
+        self.assertEqual(([2, 7, 11], "G/B"), self.seen()[:2])
+        self.press("E3 G3 C4", False)
+        self.assertEqual([], self.seen()[0])
+        self.assertEqual("G/B", self.seen()[1])
 
     def test_a_chord_is_written_anew_when_the_key_changes(self):
         self.press("Eb3 G3 Bb3")

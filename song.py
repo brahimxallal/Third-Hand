@@ -1711,12 +1711,12 @@ class Songs:
                 return Job("ask", ask)
         if "gpu" in self._chores:
             return Job("chore", name="gpu")
-        if not self._may(self.hear, "full") or self.library.read_only:
-            return None  # The player waits for none of the rest, so it comes while Live stands still.
+        if not self._may(self.hear) or self.library.read_only:
+            return None  # Still yields immediately while Live records (hold) or memory is tight.
         row = self._row_for(self.hear, beside)
         if row or not ready:
             return row
-        now, old = self.clock(), self._outdated()
+        now, old = self.clock(), self._outdated() if self._may(self.hear, "full") else None
         for version in [*self._drafts(), *([old] if old else [])]:
             last = self.jobs.last("analysis", version) if version != old else None
             source = (self.library.about(version) or {}).get("source")
@@ -2243,7 +2243,7 @@ class Songs:
         self.library.finish(draft)
         with self.rig.lock:
             live = self.live.state()
-            if self.rig.connected and (draft in live["inLive"] + live["joining"] or version in self._versions(self.library.current())):
+            if self.rig.connected and draft in live["inLive"] + live["joining"]:
                 self.live.add(version)
             on = self._current(live) == draft
             with self.lock:

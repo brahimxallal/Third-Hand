@@ -51,6 +51,7 @@ LEFT = re.compile(r"([0-9a-f]{16})\.(?:wav|aiff?)|\.([0-9a-f]{12})\.part")  # Th
 NEEDS = ("Finished videos with zooms need the download tools. They come by themselves. The Songs tab shows how far they are."
          if os.name == "nt" else
          "Only Third Hand for Windows makes finished videos with zooms.")
+CANCELLED = "Edit cancelled. Original take kept."
 WHY = {
     "studio": "Video saved. The finished video comes when the download tools are ready.",
     "none": "Video saved. Only Third Hand for Windows makes the finished video.",
@@ -128,7 +129,7 @@ def line_up(report, ahead=0.0):
     """What the video has to know about its sound. ahead is how far this server's clock is before that of Live."""
     second = places(report)
     offset, rate, unsure = fit_line([(second(float(beat)), float(clock)) for beat, clock in report["times"]])
-    return {"began": offset + ahead, "rate": rate, "unsure": round(unsure, 4),
+    return {"began": offset + ahead, "rate": rate, "unsure": unsure,
             "seconds": round(int(report["length"]) / float(report["rate"]), 3), "sample_rate": int(report["rate"]),
             **_played(report, second)}
 
@@ -177,6 +178,40 @@ def move(source, target):
     return Path(target)
 
 
+def _copy_shared_win32(source, target):
+    """Copy a file on Windows even while Ableton Live holds a read/write handle during review playback."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    k32.ReadFile.argtypes = (
+        wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+    )
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    invalid = wintypes.HANDLE(-1).value
+    handle = k32.CreateFileW(str(source), 0x80000000, 0x00000007, None, 3, 0x08000000, None)
+    if handle in (None, invalid):
+        # Windows error 32 is a sharing violation, not POSIX EPIPE.
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        buf = ctypes.create_string_buffer(262144)
+        got = wintypes.DWORD(0)
+        with open(target, "wb") as out:
+            while True:
+                if not k32.ReadFile(handle, buf, len(buf), ctypes.byref(got), None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if not got.value:
+                    break
+                out.write(buf.raw[:got.value])
+    finally:
+        k32.CloseHandle(handle)
+
+
 def copy_sound(report, target):
     """Copy Live's file. An unsaved set keeps its recordings in a temporary folder, so ours must not depend on it."""
     source = Path(str(report["file"]))
@@ -184,8 +219,15 @@ def copy_sound(report, target):
         raise FileNotFoundError(source.name)
     target = Path(target).with_suffix(source.suffix.lower())
     before = source.stat()
+    if before.st_size <= 44:
+        raise OSError("Live is still writing.")
     try:
-        shutil.copyfile(source, target)
+        try:
+            shutil.copyfile(source, target)
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            _copy_shared_win32(source, target)
         after = source.stat()
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) \
                 or os.path.getsize(target) != after.st_size:
@@ -198,12 +240,52 @@ def copy_sound(report, target):
 
 # --- The finished video ---
 
+_removal_time = time.monotonic
+
+
+class Export:
+    """One generation of a finished video. Both phones see the same four-second undo window."""
+
+    def __init__(self, identity=None):
+        self.identity = identity
+        self.revision = secrets.token_hex(12)
+        self.pending = ""
+        self.until = 0
+
+    def view(self):
+        left = self.until - _removal_time()
+        return {"revision": self.revision, **({"pending": self.pending, "ms": max(0, round(left * 1000))}
+                                             if self.pending and left >= -4 else {})}
+
+    def act(self, request, remove):
+        """No autonomous timer. A suspended, disconnected or closed initiator cannot commit an old tap."""
+        step, op = request.get("step"), request.get("operation")
+        if request.get("revision") != self.revision or not isinstance(op, str) or not re.fullmatch("[a-f0-9]{24}", op):
+            return False
+        now = _removal_time()
+        if step == "start":
+            if self.pending and now <= self.until + 4:
+                return self.pending == op
+            self.pending, self.until = op, now + 4
+            return True
+        if self.pending != op:
+            return False
+        if step == "undo":
+            self.pending = ""
+            self.revision = secrets.token_hex(12)
+            return True
+        if step != "finish" or now < self.until:
+            return False
+        self.pending = ""
+        self.revision = secrets.token_hex(12)
+        return now <= self.until + 4 and remove()
+
 class Cover:
     """The video of one take: what the player wants it to be, what its file is by now, and what a phone can already watch."""
 
     def __init__(self, key, video, facts, chosen=None):
         self.key, self.video, self.facts = key, Path(video), facts
-        self.state = "wait"       # wait, ready or failed
+        self.state = "cancelled" if facts.get("edit_cancelled") else "wait"
         self.why = ""
         self.told = ""            # What became of a wish that could not be met, although the video is fine.
         self.step, self.percent = "", 0
@@ -236,6 +318,16 @@ class Cover:
         # What is known about the better sound. None: not made yet, False: it could not be made.
         self.master = master if isinstance(master, dict) and master.get("capture") == self.capture and self.best.is_file() else None
         self.seen = bool(facts.get("seen", self.made))  # The player has saved or closed the finished video.
+        self.export = None
+        self.deleted = bool(facts.get("export_deleted")) and self.state == "cancelled"
+
+    def export_identity(self):
+        if not self.made or self.made.get("file") != self.out.name or self.out.is_symlink():
+            return None
+        with suppress(OSError):
+            stat = self.out.stat()
+            if stat.st_ino and stat.st_nlink == 1:
+                return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
     @property
     def out(self):
@@ -352,8 +444,18 @@ def moved(plan, old, new):
 
 
 def in_time(facts):
-    """Whether it is known when the film and its sound began, on one clock."""
-    return all(isinstance((one or {}).get(name), (int, float)) for one in (facts, facts.get("sound")) for name in ("began", "rate", "unsure"))
+    """Whether timing evidence can place sound and picture within a frame."""
+    sound = facts.get("sound")
+    if not isinstance(sound, dict):
+        return False
+    for one in (facts, sound):
+        for name in ("began", "rate", "unsure"):
+            value = one.get(name)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                return False
+        if one["rate"] <= 0 or one["unsure"] < 0:
+            return False
+    return facts.get("steady", True) is True and facts["unsure"] + sound["unsure"] <= FRAME
 
 
 def key_of(video, facts):
@@ -494,6 +596,31 @@ class Covers:
 
     # --- What the player wants ---
 
+    def cancel_edit(self, key):
+        """Stop only this render. Its camera original, audio and any previous export stay put."""
+        with self.cond:
+            cover = self.known.get(key)
+            if not cover or cover.state != "wait":
+                return
+            self._stop(cover, *STEP_OF)
+            if cover in self.line:
+                self.line.remove(cover)
+            cover.state, cover.step, cover.percent, cover.seen = "cancelled", "", 0, False
+            self._end_job(cover, "cancelled")
+            self._note(cover)
+            self.cond.notify_all()
+        self.changed()
+
+    def resume_edit(self, key):
+        with self.cond:
+            cover = self.known.get(key)
+            if not cover or cover.state != "cancelled":
+                return
+            cover.state, cover.deleted = "wait", False
+            self._want(cover)
+            self._note(cover)
+        self.changed()
+
     def move_sound(self, key, by):
         """The player hears the sound too early or too late. That is the same for every take of this rig."""
         with self.cond:
@@ -536,6 +663,30 @@ class Covers:
             self._note(cover)
             self.changed()
 
+    def remove_export(self, item):
+        """Called under cond. Only the derived MP4 can be unlinked. Leave the sources available for a fresh edit."""
+        try:
+            with self.writing:
+                note = item.video.with_suffix(".json")
+                if note.is_symlink() or item.video.is_symlink():
+                    return False
+                facts = json.loads(note.read_text("utf-8"))
+                if (facts.get("key") != item.key or (facts.get("cover") or {}).get("file") != item.out.name
+                        or not item.export.identity or item.export_identity() != item.export.identity):
+                    return False
+                item.out.unlink()
+        except (OSError, TypeError, ValueError, AttributeError):
+            return False
+        self._stop(item, *STEP_OF)
+        self.done.pop(item.key, None)
+        if item in self.line:
+            self.line.remove(item)
+        item.state, item.made, item.export = "cancelled", None, None
+        item.seen, item.deleted = True, True
+        self._note(item)
+        self.cond.notify_all()
+        return True
+
     def hear_again(self, key, file, sound):
         """Live has played this take once more, and that is how it sounds now. The pictures stay if they can."""
         with self.cond:
@@ -566,7 +717,7 @@ class Covers:
 
     def _want(self, cover, *vain):
         """Something else is wanted of a video. vain: the pieces of work that nobody needs any more."""
-        if cover.why == "clock" and not cover.new:
+        if cover.state == "cancelled" or cover.why == "clock" and not cover.new:
             return
         self._stop(cover, *vain)
         cover.state, cover.why, cover.told, cover.stuck, cover.seen = "wait", "", "", False, False
@@ -591,12 +742,15 @@ class Covers:
 
     def _go_on(self, cover):
         """Put a video into the line as long as anything of it is missing, and say how far it is."""
+        if cover.state == "cancelled":
+            return  # A worker may still be returning from a cancelled subprocess.
         lacks = cover.state != "failed" and bool(cover.new or cover.lacks())
         if lacks and cover.state == "ready":
             cover.state, cover.stuck = "wait", False
         todo = self._next(cover)
         if cover.state != "failed":
             if lacks:  # Then todo says what comes first.
+                cover.export = None
                 self.done.pop(cover.key, None)
                 if self.jobs:
                     cover.job = self.jobs.want("render", cover.key, cover.facts.get("title") or cover.video.stem, STEP_OF[todo])["id"]
@@ -605,6 +759,10 @@ class Covers:
                     self._report(cover)
             else:
                 cover.state, cover.step, cover.percent = "ready", "", 0
+                if cover.export is None:
+                    identity = cover.export_identity()
+                    if identity:
+                        cover.export = Export(identity)
                 self.done[cover.key] = cover
                 self._end_job(cover, "done")
         if todo and cover not in self.line:
@@ -657,7 +815,7 @@ class Covers:
     def _unwatched(self):
         """The take that the player waits for, if a preview of it is missing and nobody makes it already."""
         busy = [work.cover for work in list(self.works) if work.do == "look"]
-        return next((c for c in list(self.known.values()) if c.first and c.state != "failed" and not c.stuck and c not in busy
+        return next((c for c in list(self.known.values()) if c.first and c.state not in ("failed", "cancelled") and not c.stuck and c not in busy
                      and (c.new or not c.shown or c.previews())), None)
 
     def _look(self):
@@ -906,6 +1064,14 @@ class Covers:
         about = cover.video.with_suffix(".json")
         with self.writing, suppress(OSError, ValueError):
             facts = json.loads(about.read_text("utf-8"))
+            if cover.state == "cancelled":
+                facts["edit_cancelled"] = True
+            else:
+                facts.pop("edit_cancelled", None)
+            if cover.deleted:
+                facts["export_deleted"] = True
+            else:
+                facts.pop("export_deleted", None)
             facts.update(key=cover.key, wanted=cover.wish(), seen=cover.seen, sound=cover.facts.get("sound"),
                          cover=cover.made, master=cover.master)
             atomic_write_json(about, {name: value for name, value in facts.items() if value or name not in ("cover", "master")})
@@ -1006,7 +1172,7 @@ class Covers:
                 cover = Cover(key_of(video, facts), video, facts, self._chosen())
                 # A finished video that is gone was deleted by the player.
                 unfinished = young and bool(facts["sound"]["file"]) and bool(cover.made and cover.lacks() or "cover" not in facts)
-                if unfinished:
+                if unfinished and cover.state != "cancelled":
                     self.add(cover.key, video, facts, first=False)
                 newest = max(newest, (cover.taken, int(facts.get("take") or 0) if not cover.seen and (unfinished or cover.made) else 0))
         return newest
@@ -1032,7 +1198,9 @@ class Covers:
         if not cover:
             return None
         held = self._held(cover) if cover.state == "wait" else ""
-        if cover.state == "failed":
+        if cover.state == "cancelled":
+            text = "Video deleted" if cover.deleted else CANCELLED
+        elif cover.state == "failed":
             text = WHY[cover.why]
         elif cover.state == "ready":
             text = cover.told or cover.check() or "Video ready"
@@ -1043,4 +1211,6 @@ class Covers:
         return {"key": key, "state": cover.state if cover.state != "wait" else "wait" if held else "making", "text": text,
                 "preview": cover.round if "raw" in cover.sounds else 0, "style": cover.style, "mix": cover.mix, "sound_ms": cover.shift,
                 "again": cover.why in ("space", "failed"), "step": cover.step, "percent": cover.percent, "sound": cover.voice,
-                "sounds": [voice for voice in VOICES if voice in cover.sounds], "job": cover.job, "seen": cover.seen}
+                "sounds": [voice for voice in VOICES if voice in cover.sounds], "job": cover.job, "seen": cover.seen,
+                **({"export": cover.export.view()} if cover.export and cover.state == "ready" else {}),
+                **({"deleted": True} if cover.deleted else {})}

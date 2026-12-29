@@ -866,6 +866,10 @@ class ServerTests(test_pages.PageCase):
             self.assertFalse(server.plays_in_own_wifi())
             with self.stream("/api/events"):
                 self.assertTrue(until(server.plays_in_own_wifi))
+                with patch.object(self.rig, "camera", Mock(at="127.0.0.1")) as camera:
+                    self.assertEqual(server.plays_in_own_wifi(), 2)  # Controller and camera, no router needed.
+                    camera.here.return_value = False
+                    self.assertEqual(server.plays_in_own_wifi(), 1)
                 with patch.object(server, "network", monitor(hotspot(), wifi("127.0.0.1"))):
                     server.network.ways()
                     self.assertFalse(server.plays_in_own_wifi())  # That phone is in the Wi-Fi of the house.

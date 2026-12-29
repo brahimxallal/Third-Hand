@@ -8,7 +8,7 @@ import time
 from api import Refused
 
 # To what a phone asked for
-ANSWERS = ("/stagerig/put", "/stagerig/remove", "/stagerig/undo", "/stagerig/reenable", "/stagerig/auto")
+ANSWERS = ("/stagerig/put", "/stagerig/remove", "/stagerig/undo", "/stagerig/reenable", "/stagerig/auto", "/stagerig/route")
 ADDRESSES = ("/stagerig/stat_follow", "/stagerig/set", "/stagerig/values", "/stagerig/meters", *ANSWERS)
 GONE = "The Live set just changed. Try again."  # The bridge says the same, and this too:
 OLDER = "Something else was changed in Live just now. Tap again if you still want to."
@@ -99,6 +99,7 @@ class LivePicture:
         self.outputs = {}
         self.controls = {}          # (track, "volume") or (track, (device, parameter)): control
         self.number = 0             # The last change we sent.
+        self.routes = {}
         self.waiting = {}           # Changes without an answer: (sent, first sent, {control: value} or None)
         self.latest = {}            # Control: the last change that has a value for it
         self.moves, self.fingers = {}, {}  # Values and touches of the controls under a finger, until their slot comes
@@ -110,6 +111,10 @@ class LivePicture:
         if address in ANSWERS:
             self.waiting.pop(args[1], None)
             text = str(args[2]) if len(args) > 2 else ""
+            if address == "/stagerig/route":
+                if args[1] in self.routes:
+                    self.routes[args[1]] = "" if args[0] == 1 else text or GONE
+                return False
             text = NOTES.get(text, "") if args[0] == 1 else text
             return bool(text) and self._complain(text)
         if address == "/stagerig/stat_follow":
@@ -154,7 +159,15 @@ class LivePicture:
         now = time.monotonic()
         if now - self.asked > 0.9:  # The question or the answer may get lost, so ask again once a second.
             self.asked = now
-            self.rig.send_osc("/stagerig/set", 2)
+            self.rig.send_osc("/stagerig/set", 3)
+
+    def route(self, source, target):
+        number = self.number + 1
+        self.routes[number] = None
+        self._ask("/stagerig/route", source=self._find(source["index"], "arm"), target=self._find(target["index"], "arm"),
+                  inputs=[[pad["input_type"], pad["input_channel"]] for pad in (source, target)])
+        self.waiting.pop(number, None)  # The HTTP request waits for the routing result directly.
+        return number
 
     def put(self, changes):
         """Send [(track, what, value), ...] as one change. The phones see it when Live reports it.
@@ -332,6 +345,10 @@ class LivePicture:
         row.update(raw_name=track["name"], group=track["group"], has_midi_input=track["midi"] == 1,
                    can_be_armed="arm" in track["c"], routing={"type", "channel"})
         for name, (control, _) in track["c"].items():
+            if name == "cue":
+                row["cue"] = 0.
+                self._place(control, index, "cue", row, "cue")
+                continue
             row.setdefault(MIXER[name], 0.0)  # Sends after the second one.
             self._place(control, index, MIXER[name], row, MIXER[name])
         if not row["has_midi_input"]:

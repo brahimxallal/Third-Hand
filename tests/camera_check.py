@@ -182,7 +182,7 @@ def scan(page, secure):
     camera = server.rig.camera
     camera.told = {}  # What the phone before said.
     page.goto(f"{secure}/pair/{camera.code}")
-    page.wait_for_selector(".ready #tally", timeout=20000)  # The title may tell of a video that is there to be saved.
+    page.wait_for_selector(".ready #tally", timeout=35000)  # A slow encoder may need several recording trials.
     until(lambda: camera.told.get("state") == "ready", "the phone to say that it can film")
     return camera.told["width"], camera.told["height"]
 
@@ -242,6 +242,36 @@ MediaRecorder.prototype.start = function(every) {
     if (document.getElementById('picture').videoWidth === 3840) this.ondataavailable = () => given.call(this, {data: new Blob()});
     start.call(this, every);
 };"""
+
+# The camera opens at 1080p but the hardware encoder refuses it or the lens delivers
+# only 12 fps there. A real 720p recording is possible in both cases.
+LIMITED_CAMERA = """const devices = navigator.mediaDevices, get = devices.getUserMedia.bind(devices);
+devices.getUserMedia = wanted => {
+    const width = wanted.video.width || {};
+    const w = Math.min(1920, width.exact || width.ideal || 640);
+    const h = w === 640 ? 480 : Math.round(w * 9 / 16);
+    return get({video:{width:{exact:w},height:{exact:h},frameRate:w > 1280 ? {max:12} : {ideal:30}}});
+};"""
+SLOW_4K = LIMITED_CAMERA.replace("Math.min(1920", "Math.min(3840").replace("w > 1280 ? {max:12}", "w > 1920 ? {max:9}")
+LIMITED_ENCODER = LIMITED_CAMERA.replace("w > 1280 ? {max:12} : ", "") + """
+const Maker = window.MediaRecorder;
+window.MediaRecorder = class extends Maker {
+    constructor(stream, opts) {
+        if (stream.getVideoTracks()[0].getSettings().width > 1280) throw new DOMException('Encoder limit','NotSupportedError');
+        super(stream, opts);
+    }
+};"""
+
+
+def automatic_quality(browser, secure):
+    for setup, expected, label in (
+            (SLOW_4K, 1920, '1080p'), (LIMITED_ENCODER, 1280, '720p'), (LIMITED_CAMERA, 1280, '720p'),
+            (SMALL_CAMERA.replace("1920", "640").replace("1080", "480"), 640, '480p'),
+            (SMALL_CAMERA, 1920, '1080p'), (SILENT_RECORDER, 1920, '1080p')):
+        text, width, player_reads = tried(browser, secure, setup)
+        assert width == expected and "READY · " + label in text, (expected, width, text)
+        assert "4K" not in text + player_reads, (text, player_reads)
+        assert server.rig.camera.view()["format"].startswith('Full HD' if expected == 1920 else label)
 
 
 def plays(page, path):
@@ -410,13 +440,9 @@ def main():
         window.wait_for_function("document.getElementById('code').naturalWidth > 0")
         shot(window, "window-code")
 
-        # Less than 4K is said on the phone and to the player.
+        # Each phone chooses the best size it can actually record.
         secure = f"https://127.0.0.1:{port}"
-        text, width, player_reads = tried(browser, secure, SMALL_CAMERA)
-        assert width == 1920 and "READY · 1080p" in text and "This camera can’t do 4K." in text, (text, width)
-        assert player_reads == "Camera ready. This camera can't do 4K.", player_reads
-        text, width, player_reads = tried(browser, secure, SILENT_RECORDER)
-        assert width == 1920 and "This phone can’t keep up in 4K." in text, (text, width)
+        automatic_quality(browser, secure)
 
         odd_phones(browser, secure)
 
@@ -440,12 +466,30 @@ def main():
         # The camera phone, upright and then on its side.
         context = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844},
                                       user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1")
-        context.add_init_script(SHARE + SAFARI + SMALL_CAMERA + TALLY)
+        # The 720p original must still produce a playable full-size portrait export.
+        context.add_init_script(SHARE + SAFARI + TINY_CAMERA + TALLY)
         phone = watch(context.new_page())
         phone.goto(secure + "/")
         title(phone, "Scan the code")
         shot(phone, "no-code")
-        scan(phone, secure)
+        assert scan(phone, secure) == (1280, 720)
+        # Never save the silent original, even from an older PC. Clear a stale download too.
+        large = dict(key="test", version="oversize", name="test.mp4", size=300000001, original=True)
+        with patch.object(rig.camera, "finished", return_value=dict(videos=[large], making=None)):
+            rig.camera._made()
+            title(phone, "Live audio unavailable")
+            assert not phone.inner_text("#go")
+        # A direct download must not try to create an object URL without a File.
+        with patch.object(rig.camera, "finished", return_value=dict(videos=[dict(large, original=False)], making=None)):
+            rig.camera._made()
+            title(phone, "Your video is ready")
+            assert phone.inner_text("#go") == "Save video" and phone.is_hidden("#clip")
+        with patch.object(rig.camera, "finished", return_value=dict(videos=[], making=None, issue="audio")):
+            rig.camera._made()
+            title(phone, "Live audio unavailable")
+            assert not phone.inner_text("#go")
+        rig.camera._made()
+        phone.wait_for_function("() => !document.getElementById('go').textContent")
         shot(phone, "ready-upright")
         phone.set_viewport_size({"width": 844, "height": 390})
         shot(phone, "ready")
@@ -489,12 +533,13 @@ def main():
         shot(phone, "editing")
         turned(phone)
 
-        # Live hands over its sound, and the take opens on the phone that started it, long before the video is ready.
+        # Live hands over its sound. The player can preview before the export finishes.
         stopped = time.monotonic()
         rig.camera.take_sound(film.key, live_plays(folder, film.facts["began"] - film.wall + .4, film.seconds - 1), 0,
                               lambda: None)
         try:
-            player.wait_for_selector("#cover", timeout=60000)  # A few seconds on a PC. The test machines have no card and film beside it.
+            player.get_by_role("button", name="Preview", exact=True).click(timeout=60000)
+            player.wait_for_selector("#cover")
         except Exception:
             print("The take did not open:", rig.camera.view()["cover"], rig.performance.take, flush=True)
             raise
@@ -539,6 +584,19 @@ def main():
         turned(phone)
         phone.set_viewport_size({"width": 390, "height": 844})
         shot(phone, "video-ready-upright")
+        phone.click("#cameraClose")
+        assert phone.is_hidden("#go") and phone.is_hidden("#clip")
+        phone.click("#lastVideo")
+        phone.click("#cameraDelete")
+        player.wait_for_selector("#lineUndo button")
+        player.click("#lineUndo button")
+        phone.wait_for_selector("#cameraDelete")
+        player.click("#takeDelete")
+        phone.click("#cameraUndo button")
+        player.wait_for_selector("#takeDelete")
+        assert rig.camera.covers.done[film.key].out.is_file()
+        player.click("#takeListen")
+        player.wait_for_selector("#cover")
         phone.evaluate("window.shareAnswer = 'AbortError'")
         phone.click("#go")
         title(phone, "Not saved yet")
@@ -653,6 +711,10 @@ def main():
         until(lambda: rig.camera.covers.view(film.key)["state"] == "ready", "the video of the old take", 120)
         shot(player, "player-old-take")
         player.click("#coverClose")
+        last = rig.camera.covers.done[film.key]
+        player.click("#takeDelete")
+        player.wait_for_function("app.state.camera.cover.deleted", timeout=9000)
+        assert not last.out.exists() and last.video.is_file() and last.raw.is_file()
         time.sleep(0.5)
         player.click("#takeKeep")
         player.wait_for_selector("#record")

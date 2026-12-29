@@ -414,7 +414,7 @@ function showVersions(v) {
 }
 function display(h) {
   var osc = h.osc_install, closing = Boolean(h.ableton_osc) && h.ableton_osc.missing === 'closing';
-  var waits = !h.demo && !closing && osc.status === 'live_running', on = h.osc_connected && !waits && !closing;
+  var waits = !h.demo && !closing && osc.status === 'live_running', on = Boolean(h.osc_connected) && !closing;
   changed = osc.status === 'custom_script' || osc.status === 'linked_script';  // The player's own, which stays.
   if (release && release !== h.release) location.reload();  // This page belongs to the version before.
   release = h.release;

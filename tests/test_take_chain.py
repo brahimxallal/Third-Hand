@@ -68,6 +68,19 @@ class Chain(TakeStage):
 
 
 class ChainTests(StageCase):
+    def test_silent_review_saves_before_playback_and_redo(self):
+        chain = Chain(self)
+        for action in ("recordTake", "retake"):
+            chain.tap(action, bars=0, silentReview=True)
+            chain.wait(3)
+            chain.tap("stopTake")
+            self.assertTrue(chain.wait(3, lambda: chain.p.take == "review"))
+            self.assertFalse(chain.song.running or chain.p.playing)
+            self.assertTrue(chain.p.snapshot()["takes"][0]["open"])
+            chain.wait(.4)  # The review controls ignore a second tap on Stop.
+        chain.tap("replayTake")
+        self.assertTrue(chain.wait(3, lambda: chain.p.playing))
+
     def test_redo_twice_then_the_first_take_again(self):
         chain = Chain(self)
         for number, pitch in enumerate((60, 72, 84)):
@@ -293,6 +306,28 @@ class FilmTests(Take):
         self.p.receive("/stagerig/takes", [1, json.dumps(dict(key=1, part=1, parts=1, takes=rows))])
         self.assertEqual([{k: v for k, v in take.items() if k in ("edited", "view")} for take in self.p.snapshot()["takes"]],
                          [{}, {"edited": True}, {"view": "session"}])
+
+    def test_only_the_last_confirmed_deletion_can_remove_files(self):
+        self.camera.deleted_revision.return_value = "current"
+        row = dict(id=7, name="Take", at=1, song="", start=0, end=8, on=False, gone=False)
+        self.p.receive("/stagerig/takes", [1, json.dumps(dict(key=1, part=1, parts=1, takes=[row]))])
+        action = dict(type="deleteTakeFiles", id=7, revision="current", confirm=True)
+        with self.assertRaises(ValueError):
+            self.p.perform(action)
+        self.tap("deleteTake", id=7)
+        row["gone"] = True
+        self.p.receive("/stagerig/takes", [1, json.dumps(dict(key=2, part=1, parts=1, takes=[row]))])
+        self.assertEqual(self.p.snapshot()["takes"][0]["deletedFiles"], "current")
+        for wrong in (dict(confirm=False), dict(confirm=1), dict(id=8), dict(revision="old")):
+            with self.assertRaises(ValueError):
+                self.p.perform(dict(action, **wrong))
+        self.camera.delete_files.assert_not_called()
+        self.assertTrue(self.p.perform(action))
+        self.camera.delete_files.assert_called_once_with(7, "current")
+        self.tap("undoTake", id=7)
+        with self.assertRaisesRegex(ValueError, "Undo"):
+            self.p.perform(action)
+        self.camera.delete_files.assert_called_once()
 
     def test_the_phone_knows_which_takes_have_a_video(self):
         self.again()

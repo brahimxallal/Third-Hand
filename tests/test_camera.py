@@ -104,6 +104,28 @@ class ClockTests(unittest.TestCase):
             self.assertAlmostEqual(offset + rate * phone, 500 + phone * 1.00004, delta=.001)
         self.assertLess(unsure, .005)
 
+    def test_the_whole_film_bounds_clock_uncertainty(self):
+        sparse = [(1000, 101, 2), (6000, 106, 2)]
+        self.assertGreater(fit_clock(sparse, (1000, 301000))[2], .118)
+        self.assertLess(fit_clock(sparse, (1000, 6000))[2], .002)
+        self.assertIsNone(fit_clock(sparse[:1], (1000, 301000)))
+        wide = [(1000, 101, 2), (301000, 401, 2)]
+        self.assertLess(fit_clock(wide, (1000, 301000))[2], .002)
+        film = Mock(start=1000, seconds=300, wall=time.time() - time.perf_counter(), facts={})
+        Camera.line_up(None, film, sparse)
+        self.assertGreater(film.facts["unsure"], .118)
+    def test_fast_looks_in_one_bucket_bound_the_film(self):
+        samples = [(1000, 101, 2), (4000, 104, 2)]
+        self.assertIsNotNone(fit_clock(samples, (1000, 4000)))
+        self.assertLess(fit_clock(samples, (1000, 4000))[2], .002)
+        self.assertGreater(fit_clock(samples, (1000, 301000))[2], .19)
+    def test_a_clock_report_keeps_the_whole_tail(self):
+        film = Mock(start=None, origin=0, sharp=0, clock={})
+        camera = Mock(films={"take": film})
+        samples = [[n * 1000, n, 2] for n in range(45)]
+        Camera._note_clock(camera, {"key": "take", "clock": samples})
+        self.assertEqual(len(film.clock), 45)
+
     def test_a_clock_that_jumped_is_not_trusted(self):
         samples = [[s * 1000, 900 + s + (3 if s > 60 else 0), 4] for s in range(120)]
         self.assertGreater(fit_clock(samples)[2], 1)
@@ -145,13 +167,23 @@ class Phone(unittest.TestCase):
 
     def finish(self, key, size, **more):
         return self.camera.done({"key": key, "size": size, "seconds": 3.5, "frames": 105, "width": 1920, "height": 1080,
-                                 "began": 2000, "clock": [[2000, 900, 4]], "codec": "avc", **more})
+                                 "began": 2000, "clock": [[2000, 900, 4], [6000, 904, 4]], "codec": "avc", **more})
 
     def videos(self):
         return sorted(p.name.split(" ", 2)[-1] for p in (self.folder / "videos").iterdir())
 
 
 class FilmTests(Phone):
+    def test_slow_final_clock_sample_keeps_better_measurements_from_the_take(self):
+        key = self.film()
+        self.say(rolling=key, film={"key": key, "began": 2000, "clock": [[2000, 900, 4], [6000, 904, 4]]})
+        self.camera.piece(key, 0, b"abcd", 3.5)
+        self.camera.cut(key)
+        self.finish(key, 4, clock=[[3000, 901.08, 180]])
+        facts = self.camera.last.facts
+        self.assertAlmostEqual(facts["began"], 900 + 5e8, delta=.005)
+        self.assertLess(facts["unsure"], .005)
+
     def test_a_video_whose_phone_died_still_fits_the_sound(self):
         key = self.film()
         self.say(rolling=key, film={"key": key, "began": 2000, "clock": [[2000, 900, 4], [7000, 905.001, 6], ["x", 1, 2]]})
@@ -353,6 +385,35 @@ class FinishedTests(Phone):
     def offered(self):
         return [v["key"] for v in self.say()["videos"]]
 
+    def test_a_camera_check_does_not_replace_the_saved_performance(self):
+        key = self.film(test=True)
+        self.camera.piece(key, 0, b"test", 3.5)
+        self.camera.cut(key)
+        self.finish(key, 4)
+        self.assertTrue(self.camera.test.path.is_file())
+        self.assertEqual(self.offered(), [])
+
+    def test_missing_audio_never_offers_the_camera_original_or_an_older_take(self):
+        self.make(self.take())
+        key = self.take()
+        self.camera.no_sound(key, "No sound")
+        answer = self.say()
+        self.assertEqual(answer["videos"], [])
+        self.assertEqual(answer["issue"], "audio")
+        self.assertNotEqual(answer["phase"], "saved")
+        self.assertTrue(self.camera.last.path.is_file())
+        self.make(key)
+        self.assertEqual(self.offered()[0], key)
+        self.assertFalse(self.say().get("issue"))
+
+    def test_failed_export_does_not_offer_unedited_footage(self):
+        key = self.take()
+        made = cover.Cover(key, self.camera.last.path, {})
+        made.state = "failed"
+        self.camera.covers.known[key] = made
+        self.assertEqual(self.offered(), [])
+        self.assertEqual(self.say()["issue"], "edit")
+
     def test_the_phone_hears_of_every_finished_video_newest_first(self):
         first, second = self.take(), self.take()
         self.assertEqual(self.offered(), [])
@@ -383,6 +444,47 @@ class FinishedTests(Phone):
 
 class ShelfTests(Phone):
     """The videos of older takes: open again, deleted, and back."""
+
+    def test_permanent_delete_is_bound_to_one_deleted_recording(self):
+        key = self.take(7)
+        self.make(key)
+        self.take(8)
+        self.assertTrue(self.camera.put_away(7, True))
+        note = self.camera.shelf[7]
+        unrelated = note.with_suffix(".aiff")
+        unrelated.write_bytes(b"unrelated")
+        revision = self.camera.deleted_revision(7)
+        self.assertTrue(revision)
+        self.assertFalse(self.camera.delete_files(8, revision))
+        self.assertFalse(self.camera.delete_files(7, "old"))
+        self.assertTrue(self.camera.delete_files(7, revision))
+        self.assertEqual(list(note.parent.iterdir()), [unrelated])
+        self.assertFalse(self.camera.has_video(7))
+        self.assertTrue(self.camera.has_video(8))
+        self.assertFalse(self.camera.delete_files(7, revision))
+
+    def test_undo_or_replaced_file_invalidates_permanent_delete(self):
+        self.take(7)
+        self.assertTrue(self.camera.put_away(7, True))
+        revision = self.camera.deleted_revision(7)
+        self.assertTrue(self.camera.put_away(7, False))
+        self.assertFalse(self.camera.delete_files(7, revision))
+        self.assertTrue(self.camera.put_away(7, True))
+        other = self.camera.shelf[7].with_suffix(".wav")
+        other.write_bytes(b"this file changed")
+        self.assertFalse(self.camera.delete_files(7, self.camera.deleted_revision(7)))
+        self.assertTrue(self.camera.shelf[7].with_suffix(".mp4").exists())
+
+    def test_a_name_collision_does_not_replace_somebody_elses_recording(self):
+        self.take(7)
+        note = self.camera.shelf[7]
+        other = note.parent / camera.AWAY / note.with_suffix(".mp4").name
+        other.parent.mkdir(exist_ok=True)
+        other.write_bytes(b"another recording")
+        self.assertFalse(self.camera.put_away(7, True))
+        self.assertFalse(self.camera.deleted_revision(7))
+        self.assertEqual(other.read_bytes(), b"another recording")
+        self.assertTrue(note.with_suffix(".mp4").is_file())
 
     def take(self, number, sound=True, arrive=True, **more):
         key = self.film(**more)
@@ -568,14 +670,15 @@ class TroubleTests(Phone):
             self.say(hello=True, width=width, height=height, fps=fps)
             self.assertEqual(self.camera.view()["format"], short)
 
-    def test_less_than_4k_is_said_and_never_hidden(self):
+    def test_automatic_quality_reports_actual_size_without_a_4k_warning(self):
         best = {"width": 3840, "height": 2160, "fps": 30, "codec": "hevc", "limit": ""}
         for more, picture, why in (
                 ({}, "4K (3840 × 2160) at 30", ""),
-                ({"width": 1920, "height": 1080, "limit": "camera"}, "Full HD (1920 × 1080) at 30", "This camera can't do 4K."),
-                ({"width": 1920, "height": 1080, "limit": "phone"}, "Full HD (1920 × 1080) at 30", "The phone can't keep up in 4K."),
-                ({"width": 1920, "height": 1080}, "Full HD (1920 × 1080) at 30", "This camera can't do 4K."),
-                ({"width": 1280, "height": 720, "limit": "camera"}, "1280 × 720 at 30", "This camera can't do 4K."),
+                ({"width": 1920, "height": 1080, "limit": "camera"}, "Full HD (1920 × 1080) at 30", ""),
+                ({"width": 1920, "height": 1080, "limit": "phone"}, "Full HD (1920 × 1080) at 30", ""),
+                ({"width": 1920, "height": 1080}, "Full HD (1920 × 1080) at 30", ""),
+                ({"width": 1280, "height": 720, "limit": "camera"}, "1280 × 720 at 30", ""),
+                ({"width": 480, "height": 640, "fps": 24}, "480 × 640 at 24", ""),
                 ({"fps": 20}, "4K (3840 × 2160) at 20", "The camera gives only 20 pictures a second. More light can help.")):
             with self.subTest(more):
                 self.say(hello=True, **dict(best, **more))
@@ -585,7 +688,7 @@ class TroubleTests(Phone):
 
     def test_the_player_reads_what_is_wrong(self):
         for state, words in (("asking", "Tap Allow"), ("denied", "Allow the camera"), ("taken", "app"), ("hidden", "locked or shows another page"),
-                             ("broken", "reload"), ("old", "iOS")):
+                             ("broken", "reload"), ("old", "MP4")):
             with self.subTest(state):
                 self.say(hello=True, state=state)
                 view = self.camera.view()
@@ -1058,13 +1161,22 @@ class SecureTests(PageCase):
             with patch.object(performance, "take", take):
                 self.assertEqual(stage(), phase)
 
+    def test_busy_camera_ports_without_optional_streaming(self):
+        with patch.dict(server.os.environ, THIRDHAND_WHIP="0"), \
+                patch.object(server, "CameraServer", side_effect=OSError(errno.EADDRINUSE, "busy")):
+            reply = server.camera_on()
+        self.assertFalse(reply["ok"])
+        self.assertIn("Another program", reply["error"])
+        self.assertIsNone(server.camera_srv)
+
     def test_only_the_page_that_films_sends_its_picture_live(self):
         camera_ = self.turn_on()
         offer, word = {"Content-Type": "application/sdp"}, "0f8fad5b-d9cb-469f-a165-70867728950e"
         self.phone("POST", "/api/camera", {"page": "a", "phone": "b", "hello": True, "state": "ready"})
         status, body, _ = self.phone("POST", "/whip?page=a", b"v=0", **offer)
         self.assertEqual((status, json.loads(body)["error"]["code"]), (503, "not_ready"))  # This PC has no program for it.
-        camera_.whip.close()
+        if camera_.whip is not None:  # Live streaming is optional. Uploads work without it.
+            camera_.whip.close()
         camera_.whip = Mock(post=Mock(return_value=(201, b"v=0 the answer", word)), gets=lambda: None, ready=lambda: True, rolling=None)
         for turned_away in ({"Cookie": ""}, {"Origin": "https://example.com"}, {"Origin": ""}, {"Content-Type": "application/json"}):
             self.assertEqual(self.phone("POST", "/whip?page=a", b"v=0", **{**offer, **turned_away})[0], 403)
@@ -1160,6 +1272,29 @@ class SecureTests(PageCase):
         self.assertEqual(response.headers["Content-Disposition"], "attachment; filename*=UTF-8''Blue%20Mo%C3%B6n%20cover.mp4")
         for path in ("k2/video", "k1/other", "k1", "", "../camera.json", "k1/..%2fcamera.json"):
             self.assertEqual(self.request("GET", "/api/cover/" + path).status, 404, path)
+
+    def test_only_the_active_camera_or_controller_can_request_and_undo_video_removal(self):
+        cam = self.turn_on()
+        cam.talk({"page": "current", "phone": "p", "hello": True, "state": "ready"})
+        video = cam.videos / "Take.mp4"
+        made = cover.Cover("k1", video, {"sound": {"unsure": 0}, "unsure": 0})
+        made.out.write_bytes(b"export")
+        made.made = {"file": made.out.name}
+        made.state, made.export = "ready", cover.Export(made.export_identity())
+        cam.last = camera.Film(made.key, video)
+        cam.last.path = video
+        cam.covers.done[made.key] = cam.covers.known[made.key] = made
+        url = "/api/video-removal"
+        action = dict(type="videoRemoval", key=made.key, revision=made.export.revision, operation="a" * 24, step="start")
+        self.assertEqual(self.phone("POST", url, action)[0], 409)
+        self.assertEqual(self.phone("POST", url, dict(action, page="stale"))[0], 409)
+        self.assertEqual(self.phone("POST", url, dict(action, page="current"), Cookie="")[0], 403)
+        self.assertEqual(self.request("POST", "/api/perform", action, who="band").status, 403)
+        self.assertEqual(self.phone("POST", url, dict(action, page="current"))[0], 200)
+        self.assertTrue(cam.view()["cover"]["export"]["pending"])
+        self.assertEqual(self.answer("POST", "/api/perform", dict(action, step="undo"))[0], 200)
+        self.assertNotIn("pending", cam.finished()["videos"][0]["export"])
+        self.assertEqual(made.out.read_bytes(), b"export")
 
     def test_the_camera_phone_gets_the_finished_video_and_nothing_else(self):
         camera_ = self.turn_on()

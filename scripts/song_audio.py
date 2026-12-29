@@ -744,9 +744,15 @@ def sections(data, chart):
     for i in range(4, count - 3):
         left, right = features[i - 4 : i], features[i : i + 4]
         change[i] = ((left.mean(0) - right.mean(0)) ** 2).sum() - 0.5 * (left.var(0).sum() + right.var(0).sum())
+    floor = 0.045 if count >= 16 else 0.12
+    if count >= 16:
+        mid = change[4 : count - 3]
+        pos = mid[mid > 0]
+        if len(pos):
+            floor = max(0.045, min(0.11, float(np.percentile(pos, 78))))
     begins = [0]
     for i in np.argsort(-change):
-        if change[i] < 0.12 or len(begins) == 16:
+        if change[i] < floor or len(begins) == 16:
             break
         if all(abs(i - other) >= 4 for other in begins):
             begins.append(int(i))

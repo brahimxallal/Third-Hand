@@ -106,6 +106,7 @@ class Tape:
         self.before = []     # (track, its clips) from before the recording.
         self.song = ""       # The file of the prepared song it was played to.
         self.filmed = False
+        self.silent_review = False
         self.clock = None    # When Live was where, for a filmed take. See Sound.readings().
         self.mix = ""        # What it sounded like. See Watch.sound().
         self.first = None    # The take that this one redoes.
@@ -311,7 +312,8 @@ class Take:
                 bars, more = args[2], args[3:]
             tape.song = self._file()
             tape.filmed = bool(more and more[0])  # Then its video needs Live's sound.
-            if len(more) > 1:  # An app from before Auto Write says nothing about it.
+            tape.silent_review = len(more) > 2 and more[2] == 1
+            if len(more) > 1 and more[1] != -1:  # Older clients may send Auto Write.
                 self.auto = more[1] == 1
             self._release_range()
             self.faults = 0  # An earlier idle read error must never bypass this take's cleanup.
@@ -756,6 +758,7 @@ class Take:
         """Go on with a take that the script before this one has begun. If nothing records any more, only the end is left."""
         song, tape, book = self._song(), self.tape, self.book
         tape.song, tape.filmed = run["song"], run["filmed"]
+        tape.silent_review = run.get("silent_review", False)
         tape.slots = [(slot.canonical_parent, slot) for _, slot in book.places(run["slots"])]
         tape.rolling = [slot for _, slot in tape.slots]
         if run["before"] is None:
@@ -791,7 +794,8 @@ class Take:
         tape, spot = self.tape, self.book.spot
         self.running = {
             "id": tape.id, "view": tape.view, "start": tape.start, "plan": [tape.planned, tape.limit, tape.quiet],
-            "song": tape.song, "filmed": tape.filmed, "over": [number for number, _ in tape.over], "begins": self.begins,
+            "song": tape.song, "filmed": tape.filmed, "silent_review": tape.silent_review,
+            "over": [number for number, _ in tape.over], "begins": self.begins,
             "slots": [spot(slot) for _, slot in tape.slots], "off": [spot(track, clip) for track, clip in tape.off],
             "saved": [[spot(place, copy), muted] for place, copy, muted in tape.saved], "before": before}
         self._leave_note()
@@ -1217,7 +1221,7 @@ class Take:
                 self.save_takes(notes)
             except Exception as error:  # Then the take stays on when another song is loaded. The recording itself is safe.
                 log.warning("Third Hand couldn't write down the song of a take: %s", error)
-        if play:
+        if play and not tape.silent_review:
             yield from self._play_back()
         else:
             yield from self._review(message)

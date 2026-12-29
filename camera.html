@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#111214">
 <title>Third Hand | Camera</title>
 <link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/video-actions.css">
 <link rel="icon" href="/icon.svg">
 <style>
 :root { --canvas:#111214; --surface:#181A1D; --hairline:#2D3138; --ink-1:#F3F2EE; --ink-2:#A6ACB5; --accent:#F5B700; --accent-ink:#111214; color-scheme:dark }
@@ -51,7 +52,7 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
 @media (orientation:portrait) {
   body:not(.message) #bar { min-height:156px; align-content:flex-start }  /* So the picture keeps its size from Ready to the end of a take. */
   #words { flex-basis:100% }
-  .clip #go { flex:1 0 100%; min-height:56px; font-size:19px }
+  .clip #go { flex:1 1 auto; min-height:52px; font-size:18px }
 }
 @media (orientation:landscape) {
   body { --band:min(36vh,22vw); --band:min(36dvh,22vw) }
@@ -65,6 +66,20 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
   h1 { font-size:22px }
   p { margin-top:2px; font-size:15px }
 }
+#videoButtons { display:flex; align-items:stretch; gap:8px; width:100%; flex-wrap:wrap }
+#videoButtons button { border-radius:9px }
+#videoButtons .video-icon { padding:0; min-width:48px }
+#videoButtons #go.primary { flex:1 1 auto }
+#videoButtons:has(>button:not([hidden])) { min-height:48px }
+#videoButtons:not(:has(>button:not([hidden]))) { display:none }
+#cameraUndo { width:100%; min-height:56px; border-radius:9px }
+#cameraUndo button { border:0; background:transparent; border-radius:8px }
+#cameraUndo small { font-size:12px }
+@media (orientation:landscape) and (max-width:740px) {
+  #cameraUndo { flex-wrap:wrap; gap:4px 8px; padding:6px }
+  #cameraUndo button { margin:0; padding:0 4px }
+  #videoButtons button { padding:0 9px }
+}
 </style>
 </head>
 <body class="message">
@@ -72,13 +87,21 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
   <div id="view" aria-hidden="true" hidden><video id="picture" autoplay muted playsinline hidden></video><video id="clip" muted loop playsinline hidden></video></div>
   <div id="bar">
     <div id="words" role="status"><h1 id="title">One moment</h1><p id="text"></p></div>
-    <button id="go" class="primary" type="button" hidden></button>
-    <button id="side" type="button" hidden></button>
+    <div id="videoButtons">
+      <button id="go" class="primary" type="button" hidden></button>
+      <button id="cameraDelete" class="video-icon trash" type="button" aria-label="Delete finished video" title="Delete finished video" hidden></button>
+      <button id="cameraClose" class="video-icon" type="button" aria-label="Close video bar" title="Close video bar" hidden></button>
+      <button id="lastVideo" type="button" hidden>Last video</button>
+      <button id="side" type="button" hidden></button>
+    </div>
+    <div id="cameraUndo" class="video-removal" hidden></div>
+    <p id="removalResult" role="status" hidden></p>
   </div>
 </main>
 <div id="tally" aria-hidden="true" hidden><span id="step"></span><span id="word"><span></span><i></i><span></span></span></div>
 <div id="edge" aria-hidden="true" hidden></div>
 <script src="/awake.js"></script>
+<script src="/video-actions.js"></script>
 <script src="/camera.js"></script>
 </body>
 </html>

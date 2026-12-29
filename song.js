@@ -297,8 +297,9 @@ var Song = (function() {
     id('songFree').hidden = Boolean(chart.draft) || chart.lock !== false;
     var html = editing ? '<p class="note hint">Tap a bar to change its chord. Dotted chords are uncertain.</p>' : '';
     var tag = band ? 'div' : 'button';
+    var singlePlain = chart.sections.length === 1 && chart.sections[0][2] === 'A';
     chart.sections.forEach(function(s, n) {
-      html += '<h2>' + esc(s[2]) + '</h2>';
+      if (!singlePlain) html += '<h2>' + esc(s[2]) + '</h2>';
       drawn.lines.forEach(function(from, i) {
         if (from < s[0] - .01 || from >= s[1] - .01) return;
         var to = i + 1 < drawn.lines.length ? drawn.lines[i + 1] : chart.end;
@@ -425,7 +426,9 @@ var Song = (function() {
     var had = box.contains(document.activeElement) && document.activeElement.dataset.act && JSON.stringify(document.activeElement.dataset);
     function nudge(n, name) { return '<button data-act="nudge" data-step="' + n + '">' + icon(name) + '</button>'; }
     // The parts by name are always there. What repeats has its bars below them, as a wave with two handles.
-    box.innerHTML = '<div class="sections" id="sectionStrip">' + sections + '</div>' +
+    var hideStrip = chart.sections.length <= 1 && !part;
+    box.hidden = hideStrip;
+    box.innerHTML = '<div class="sections" id="sectionStrip"' + (hideStrip ? ' hidden' : '') + '>' + sections + '</div>' +
       '<div class="range" id="range"' + (part ? '' : ' hidden') + '>' + nudge(-1, 'minus') + '<div class="rail-wave" id="railWave">' + shape + marks +
       '<div class="picked-wave">' + shape + '</div><div class="edge from" tabindex="0" role="slider" aria-label="First bar"></div>' +
       '<div class="edge to" tabindex="0" role="slider" aria-label="Last bar"></div><i id="songNeedle"></i></div>' + nudge(1, 'plus') + '</div>';
@@ -515,8 +518,15 @@ var Song = (function() {
   function balance() {
     var box = id('balance');
     if (!box) return;
-    box.hidden = panel !== 'balance';
-    if (box.hidden || app.dragging && box.dataset.of) return;  // Never a new fader under a finger.
+    box.hidden = panel !== 'balance' && panel !== 'click';
+    if (box.hidden) return;
+    if (panel === 'click') {
+      box.setAttribute('aria-label', 'Click volume');
+      clickFader(box, function() { open('click'); land(id('click')); });
+      return;
+    }
+    box.setAttribute('aria-label', 'Song balance');
+    if (app.dragging && box.dataset.of && box.dataset.of.startsWith('channel ')) return;
     var t = viewing ? null : mixerTracks().filter(function(t) { return t.role === 'backing'; })[0], key = t ? 'channel ' + chId(t) : 'none';
     if (box.dataset.of === key) return;
     box.dataset.of = key;
@@ -660,7 +670,9 @@ var Song = (function() {
       left = Math.ceil(before + Math.max(0, chart.start - t) / pulse - .05);
     }
     var big = counting && !waits ? left > 0 ? String(left) : label(current) : over ? '—' : label(current);
-    var here = rests ? drawn.range : waits && band ? 'Starts with' : counting && !waits ? 'Count-in' : over ? 'End' : (within ? within[2] + ' / ' : '') + 'Bar ' + barNumber(m);
+    var startBar = waits && current ? barNumber(barAt(current[0])) : barNumber(m);
+    var secPrefix = within && chart.sections.length > 1 ? within[2] + ' / ' : '';
+    var here = rests ? drawn.range : waits && band ? 'Starts with' : waits ? 'Starts Bar ' + startBar : counting ? 'Count-in' : over ? 'End' : secPrefix + 'Bar ' + barNumber(m);
     if (bare()) {
       var instead = meanwhile();
       if (!countIn) { here = instead[0]; big = instead[1]; }
@@ -784,7 +796,7 @@ var Song = (function() {
     balance();
   }
   // It takes the place of the bars. Balance only lies over them.
-  function sheet() { return Boolean(panel) && panel !== 'balance'; }
+  function sheet() { return Boolean(panel) && panel !== 'balance' && panel !== 'click'; }
   // Replaces the content only when it changed, and keeps the scroll position and the focused control.
   function put(name, html) {
     if (drawn[name + 'Html'] === html) return;
@@ -1423,7 +1435,7 @@ var Song = (function() {
   }
   // The field on top takes a song or a name.
   function field() {
-    var way = naming ? ['Name of the list', 'Save'] : view === 'sets' ? ['Name of a new list', 'Create'] : ['Type a song', 'Get'];
+    var way = naming ? ['Name of the list', 'Save'] : view === 'sets' ? ['Name of a new list', 'Create'] : ['Song title or link', 'Get'];
     id('songInput').placeholder = way[0];
     id('songInput').setAttribute('aria-label', way[1] === 'Get' ? 'Song title or link' : way[0]);
     id('songLoad').textContent = way[1];
@@ -1661,7 +1673,7 @@ var Song = (function() {
   function mount(ws, readonly) {
     band = Boolean(readonly);
     ws.innerHTML = '<div class="song' + (band ? ' band' : '') + '" id="song">' + (band ? '' :
-      '<section id="songList" class="lists-view"><form id="songForm" class="find"><input id="songInput" aria-label="Song title or link" placeholder="Type a song" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">' +
+      '<section id="songList" class="lists-view"><form id="songForm" class="find"><input id="songInput" aria-label="Song title or link" placeholder="Song title or link" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">' +
       '<button id="songLoad" class="primary" hidden>Get</button><button id="songMenu" type="button" data-act="menu" aria-controls="moreRows"></button></form>' +
       '<div id="moreRows" class="more" role="group" aria-label="More" hidden></div><div id="lists" class="lists"></div></section>') +
       '<section id="songChart" class="chart" hidden><div class="title" id="title">' + (band ?
@@ -1733,7 +1745,7 @@ var Song = (function() {
     }
     if (document.fonts && document.fonts.load) document.fonts.load('700 20px "Space Grotesk"').then(function() { fit(); paint(); });
     empty(); picked = opened = ''; naming = more = false; viewing = others = null;
-    if (panel === 'balance') panel = '';
+    if (panel === 'balance' || panel === 'click') panel = '';
     view = band || now.active && (plays() || jump) && result !== 'failed' ? 'chart' : 'list';  // What failed is in the list.
     jump = false;
     pick(); go(view); transport();
@@ -1801,7 +1813,7 @@ var Song = (function() {
     close: function() { if (panel) open(panel); },
     // From the keyboard, back to the button that opened it.
     escape: function() {
-      var button = panel === 'balance' ? 'tBalance' : band ? 'tShift' : 'songMore';
+      var button = panel === 'balance' ? 'tBalance' : panel === 'click' ? 'click' : band ? 'tShift' : 'songMore';
       if (!root || !root.isConnected) return;
       if (view === 'chart') { if (edit) closeEdit(); else if (panel) { open(panel); land(id(button)); } }
       else if (more) { more = false; list(); land(id('songMenu')); }

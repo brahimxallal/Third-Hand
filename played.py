@@ -128,14 +128,14 @@ class Played:
         self.news, self.clock = threading.Condition(), clock
         self.eyes = 0          # How many phones show it
         self.sources = {}      # Who says it: {(channel, note)}. The PC and Live may both hear the same keyboard.
-        self.tonality, self.song = Tonality(), None
+        self.tonality, self.song, self.transpose = Tonality(), None, 0
         self.last, self.next = (), None  # The notes that have the name, and those that get it soon: (notes, new ones, since, when)
 
-    def in_key(self, key):
-        """The key of the song that is on, as it lies under the fingers: (tonic, mode) or None."""
+    def in_key(self, key, transpose=0):
+        """The song is already in concert pitch. MIDI input and the learned key are pre-Pitch."""
         with self.news:
-            if key != self.song:
-                self.song = key
+            if (key, transpose) != (self.song, self.transpose):
+                self.song, self.transpose = key, transpose
                 self.news.notify_all()
 
     def note(self, source, channel, note, on):
@@ -197,9 +197,14 @@ class Played:
     def _picture(self):
         now, down = self.clock(), self._down()
         self._settle(now, down)
-        key = self.song or self.tonality.key(now)
-        chord, kind = named(self.last, key)
-        return {"on": sorted({note % 12 for note in down}), "chord": chord, "kind": kind, "held": bool(down), "key": key_name(*key) if key else ""}
+        # Keep note-off matching and chord timing in raw MIDI space. Shift before reducing to
+        # pitch classes so that an inversion that crosses C still has the correct bass.
+        up, key = self.transpose, self.song
+        if not key:
+            learned = self.tonality.key(now)
+            key = ((learned[0] + up) % 12, learned[1]) if learned else None
+        chord, kind = named((note + up for note in self.last), key)
+        return {"on": sorted({(note + up) % 12 for note in down}), "chord": chord, "kind": kind, "held": bool(down), "key": key_name(*key) if key else ""}
 
     def look(self):
         with self.news:

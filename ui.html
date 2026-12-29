@@ -10,6 +10,7 @@
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/fonts/fonts.css" />
+<link rel="stylesheet" href="/video-actions.css" />
 <title>Third Hand</title>
 <style>
   :root, html[data-theme="dark"] {
@@ -164,7 +165,8 @@
   .rail-spacer { flex: 1; min-width: var(--sp-2); border-right: 1px solid var(--hairline); }
 
   .rail-btn.kill {
-    display: inline-grid; position: relative; isolation: isolate;
+    display: inline-grid; place-items: center; align-content: center;
+    position: relative; isolation: isolate;
     border-right: 0; background: var(--kill); color: var(--kill-ink);
     font-weight: 700; padding: 0 var(--sp-5);
     touch-action: none;  /* A trembling finger is no swipe. */
@@ -449,7 +451,12 @@
   .empty-state h2 { margin: 0; font-size: 18px; font-weight: 700; }
   .empty-state p { margin: 0; color: var(--ink-2); max-width: 60ch; }
   #phoneCode { margin: 0 auto var(--sp-2); text-align: center; font-weight: 700; }
-  #phoneCode img { display: block; width: 240px; height: 240px; margin-bottom: var(--sp-3); }
+  #phoneCode img { display: block; width: 240px; height: 240px; margin: 0 auto var(--sp-3); }
+  .empty-state { max-height: 100%; overflow-y: auto; }
+  @media(max-height:480px) {
+    .empty-state { padding: 12px 16px; gap: 8px; }
+    #phoneCode img { width: 120px; height: 120px; margin-bottom: 6px; }
+  }
 
   .backdrop {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
@@ -676,7 +683,8 @@
     .cover-room { grid-row:1 / 7; position:sticky; top:0; height:100%; height:100cqh; min-height:0; overflow:hidden }
     .cover-styles button { min-height:56px; padding:4px 12px 1px }
     .cover-styles.two button,.cover-row .cta { min-height:44px }
-    .cover-row { padding:4px 12px }
+    .cover-row { padding:4px 10px; gap:6px }
+    .cover-row .cta { padding:0 7px }
     .cover.shifting .cover-styles { display:none }  /* The sound's buttons need that place. */
   }
   .shell.on-cover > .workspace,.shell.on-cover > .dock:not(.stop-only),.shell.on-cover > .plan-line,.shell.on-cover > .rec-panel { display:none }
@@ -690,6 +698,7 @@
   .takes .heard { color:var(--ink-1); font-weight:700 }
   .takes .cta { min-height:48px; min-width:64px }
   .takes .more { flex:1 1 100%; display:grid; gap:8px }
+  .takes .permanent { background:var(--kill); color:var(--kill-ink); border:0 }
   .takes-none { margin:0; font-size:15px; line-height:1.4; color:var(--ink-2) }
   /* The bottom rows of Stage and Songs: what stands in the way of Record, or what it will do, and the transport. */
   .plan-line { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-shrink:0; min-height:44px; padding:4px 12px; border:0; border-top:1px solid var(--hairline); background:var(--surface); color:var(--ink-2); font:500 13px/1.3 var(--font-ui); text-align:left; cursor:pointer }
@@ -707,6 +716,44 @@
   .video-line span { flex:1 1 auto; min-width:0; max-height:3.6em; overflow:hidden; line-height:1.2; color:var(--ink-1) }
   .video-line.whole span { max-height:none; padding:6px 0 }
   .video-line small { flex:none; margin:0 12px; font-size:13px }
+  .video-line #lineEdit { min-width:44px; padding:0; font-size:20px }
+  .video-line .video-icon { min-width:46px; padding:0; color:var(--ink-2) }
+  .video-line .video-icon.trash { color:#ff8782 }
+  #lineSave { display:flex; align-items:center; gap:6px; padding:0 12px }
+  #lineSave svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  #lineSave .compact { display:none }
+  #lineReturn { color:var(--accent); padding-inline:9px }
+  #coverLine.removing { padding:0 }
+  #coverLine.removing > :not(#lineUndo) { display:none }
+  #lineUndo { width:100%; align-self:stretch }
+  #lineUndo button { color:var(--accent); border-left:0; gap:5px; min-width:76px; padding:0 8px }
+  #lineUndo small { margin:0; font-size:12px }
+  #coverDelete,#takeDelete { color:#ff8782 }
+  html[data-theme="light"] #coverDelete,html[data-theme="light"] #takeDelete { color:#ad191f }
+  #takeDelete,#coverDelete { min-width:46px; padding:0; flex:0 0 46px }
+  .video-line .long,.video-line .compact { font-weight:700; color:inherit; font-size:14px }
+  @media(max-width:460px) {
+    #lineSave { min-width:54px; padding-inline:8px }
+    #lineSave .long { display:none }
+    #lineSave .compact { display:inline }
+    #lineAct { min-width:55px }
+    .video-line .video-icon { min-width:44px }
+    #lineText { padding-right:5px }
+  }
+  @media(max-width:360px) {
+    #lineSave svg { display:none }
+    #lineSave { padding:0 5px }
+    #lineText { font-size:12px }
+  }
+  .take-info #takeEdit { flex:none; min-height:48px; padding:0 8px; font-size:13px }
+  .take-bar { position:relative }
+  .take-bar::before { content:""; position:absolute; inset:-1px 0 auto; height:3px; transform:scaleX(var(--progress,0)); transform-origin:left; background:var(--accent) }
+  @media(max-width:480px) {
+    .take-actions { flex:1 1 100%; gap:4px }
+    .take-actions .cta { flex:1 1 0; min-width:0; padding:4px; font-size:14px }
+    .video-line small { margin:0 6px }
+    .video-line #lineAct { padding:0 6px }
+  }
   @media(min-width:560px) { .video-line { height:max(48px,2.6em) } }
   .video-line a { color:var(--accent) }
   .rec-panel { display:flex; flex-wrap:wrap; gap:8px 12px; flex-shrink:0; max-height:45%; overflow-y:auto; padding:8px 12px; border-top:1px solid var(--hairline); background:var(--surface) }
@@ -744,10 +791,12 @@
   .slim .dock > #layerBtn[aria-pressed=true] { background:var(--layer); color:var(--layer-ink) }
   .slim .dock > .wrong { color:var(--accent) }
   /* The song that is on in Live is as wide as three of them, so Play, Record and the camera stand where they do on Stage. */
-  .slim .dock > #nowSong:not([hidden]) { flex:3 1 8px; min-width:0; align-items:stretch; padding:4px 0; gap:2px; text-align:left }  /* 8px: three buttons' own room and two lines between them */
+  .slim .dock > #nowSong:not([hidden]) { flex:1 1 0; min-width:0; align-items:stretch; padding:6px 0; gap:2px; text-align:left }
   .slim .dock > #nowSong > * { display:block; padding:0 12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
   .slim .dock > #nowSong small { font-size:12px; color:var(--ink-2) }
-  .slim .dock > #nowSong b { font-size:15px; line-height:1.25 }
+  .slim .dock > #nowSong b { font-size:15px; line-height:1.25; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow-wrap:anywhere }
+  .slim .dock.browsing-songs > #nowSong:not([hidden]) ~ button:not([hidden]) { flex:0 0 clamp(56px,17vw,104px) }
+  .slim .dock.browsing-songs > #nowSong:not([hidden]) ~ #play { color:var(--accent); background:var(--surface-active) }
   .slim .dock > button[aria-expanded=true] { background:var(--surface-active) }
   /* Stage's own line, right under the tabs. At its end is the way into Stage alone, and the way out again. */
   .play-line { flex:0 0 auto; display:flex; align-items:stretch; min-height:45px; background:var(--surface); border-bottom:1px solid var(--hairline) }
@@ -872,15 +921,19 @@
     .slim > * { grid-column:1 / -1 }
     .slim > .rail { grid-row:1 } .slim > #playLine { grid-row:2 } .slim > #rigNotice { grid-row:3 } .slim > #cueStrip { grid-row:4 }
     .slim > .workspace { grid-row:5 } .slim > #playLine,.slim > #rigNotice,.slim > #cueStrip,.slim > .workspace { grid-column:1 }
-    .slim > .dock { grid-row:2 / 6; grid-column:2; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
-    .slim .dock > button:not([hidden]) { width:6.4em; min-width:76px; min-height:44px; padding:2px 1px; gap:2px }
+    .slim > .rail > .rail-btn.kill { flex:0 0 83px; width:83px; min-width:83px; padding:0 }
+    .slim > .dock { grid-row:2 / 6; grid-column:2; width:84px; box-sizing:border-box; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
+    .slim .dock > button:not([hidden]) { width:100%; min-width:0; min-height:44px; padding:2px 1px; gap:2px }
+    .play-keys { margin:4px 0 4px 10px }
     .slim .dock > #nowSong > * { padding:0 6px }
-    .slim .dock > #nowSong b { font-size:13px; white-space:normal; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+    .slim .dock > #nowSong b { font-size:13px; -webkit-line-clamp:3 }
     /* Stage alone has its line and its bar in one row, with Panic in the corner where it always is. */
     .shell.slim.alone { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto }
     .alone > #playLine { grid-row:1; grid-column:1; border-right:1px solid var(--hairline) } .alone > .rail { grid-column:2 / -1 } .alone > .dock { grid-column:3 }
     .alone > #rigNotice,.alone > #cueStrip,.alone > .workspace { grid-column:1 / 3 }
     .slim > #coverLine { grid-row:6 } .slim > #planLine { grid-row:7 } .slim > #recPanel { grid-row:8 } .slim > #nextLine { grid-row:9 } .slim > #takeBar { grid-row:10 }
+    /* In this grid a percentage would shrink the panel inside its own row. */
+    .slim > #recPanel { max-height:45vh; max-height:45dvh }
   }
   @media(max-height:480px) {
     /* One line, so that pads stay in sight above the take bar. */
@@ -903,6 +956,53 @@
     .rail .stepper .value { min-width:44px }
     .rail .stepper .value small { font-size:10px }
   }
+  @media(max-height:360px) and (min-width:560px) {
+    .dialog.wide .dialog-body { padding:6px 12px }
+    .pair .how { gap:5px }
+    .pair .help { line-height:1.2 }
+  }
+  /* Mixer focus keeps the channel DOM, scroll position and live meters intact. */
+  #mixFocus { padding:0 8px; min-width:44px; gap:4px }
+  .rail.tight #mixFocus:not([aria-pressed=true]) span { display:none }
+  #mixFocus svg { flex:none }
+  #mixFocus small { color:var(--accent); font-size:11px }
+  .songs-rail #mixFocus .focus-mixer,.rail:not(.songs-rail) #mixFocus .focus-song { display:none }
+  @media(max-width:780px) and (min-height:481px), (max-width:559px) {
+    #mixFocus { order:2; border-top:1px solid var(--hairline) }
+    .rail .tab { flex-basis:0 }
+  }
+  @media(max-width:639px) { #mixFocus:not([aria-pressed=true]) span { display:none } }
+  .mix-focus > .rail > :not(#mixFocus):not(#panicBtn) { display:none }
+  .mix-focus #mixFocus { order:0; flex:1; border-top:0; color:var(--accent) }
+  @media(min-width:781px), (min-width:560px) and (max-height:480px) {
+    .shell.slim.mix-focus { display:grid; grid-template-columns:72px minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) }
+    .mix-focus > * { grid-column:1 / -1 }
+    .mix-focus.slim > .rail { grid-column:1; grid-row:1 / 4; flex-flow:column; border-right:1px solid var(--hairline) }
+    .mix-focus.slim > .rail > #panicBtn { order:-1; flex:0 0 48px; min-width:0; width:100%; padding:0 }
+    .mix-focus #mixFocus { flex-direction:column; border:0 }
+    .mix-focus.slim > #rigNotice { grid-row:1; grid-column:2 }
+    .mix-focus.slim > #cueStrip { grid-row:2; grid-column:2 }
+    .mix-focus.slim > .workspace { grid-row:3; grid-column:2 }
+  }
+  @media(min-width:560px) and (max-height:480px) {
+    .shell.slim.mix-focus { grid-template-columns:72px minmax(0,1fr) auto }
+    .mix-focus.slim > .dock { grid-column:3; grid-row:1 / 4 }
+    .slim:not(.mix-focus) > .rail.tightest.songs-rail > .rail-btn.kill { flex-basis:48px; min-width:48px; width:48px }
+    .big-text .rail.tightest.songs-rail .tab { font-size:.70rem; min-width:min-content }
+    .big-text .rail.tightest.songs-rail .tempo-val { font-size:.77rem }
+    .big-text .rail.tightest.songs-rail .stepper .value small { display:none }
+    .big-text .rail.tightest.songs-rail .stepper .value { min-width:46px }
+  }
+  /* The list needs a readable title beside transport, even on a phone turned sideways. */
+  @media(min-width:560px) and (max-height:480px) {
+    .shell.slim.browsing-songs:not(.mix-focus) { grid-template-columns:minmax(0,1fr) }
+    .shell.slim.browsing-songs.mix-focus { grid-template-columns:72px minmax(0,1fr) }
+    .slim.browsing-songs > .dock.browsing-songs { grid-column:1/-1; grid-row:11; flex-flow:row; width:100%; border-left:0; border-top:1px solid var(--hairline) }
+    .slim.browsing-songs .dock > #nowSong b { -webkit-line-clamp:2; font-size:15px }
+    .slim.browsing-songs .dock > #nowSong > * { padding-inline:12px }
+  }
+  #recClick { flex:1 0 100%; width:100%; --edge:1px solid var(--hairline) }
+  #recClick button { font:600 14px/1.25 var(--font-ui); padding:4px 12px; min-height:44px; background:var(--surface); border:0; color:var(--ink-1) }
 </style>
 <link rel="stylesheet" href="/song.css">
 </head>
@@ -919,6 +1019,10 @@
     <button id="tabPerform" class="rail-btn tab" type="button" aria-pressed="true">Stage</button>
     <button id="tabMix" class="rail-btn tab" type="button" aria-pressed="false">Mixer<small id="soloChip" hidden></small></button>
     <button id="tabSong" class="rail-btn tab" type="button" aria-pressed="false"><span id="songsWord">Songs</span><small id="songNow" hidden></small></button>
+    <button id="mixFocus" class="rail-btn" type="button" aria-label="Focus Mixer" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path class="focus-mixer" d="M9 8v8m6-8v8M7 11h4m2 2h4"/><path class="focus-song" d="M6 9h12M6 13h12M6 17h7"/></svg>
+      <span id="mixFocusName">Focus</span><small id="mixWarning" hidden></small>
+    </button>
     <div class="rail-spacer" aria-hidden="true"></div>
     <div id="keyStep" aria-label="Transpose all keyboards"></div>
     <button id="fsBtn" class="rail-btn" type="button" aria-label="Full screen" aria-pressed="false">
@@ -942,6 +1046,7 @@
       <div id="playChord" class="play-chord"><span></span></div>
       <div id="playKey" class="play-key unknown"><span></span><small>Key</small></div>
     </div>
+    <button id="lineReturn" type="button" hidden>Last video</button>
     <button id="aloneBtn" type="button" aria-label="Stage full screen">
       <svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path class="full" d="M7.5 7.5h4v4h-4zM12.5 7.5h4v4h-4zM7.5 12.5h4v4h-4zM12.5 12.5h4v4h-4z"/></svg>
       <svg class="leave" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v5H3M16 3v5h5M21 16h-5v5M3 16h5v5"/></svg><span class="leave">Exit</span>
@@ -968,19 +1073,29 @@
     <div class="cover-row">
       <span id="coverText"></span>
       <a id="coverSave" class="cta primary" download hidden>Save video</a>
+      <a id="coverAudioSave" class="cta" download hidden>Save audio (WAV)</a>
       <button id="coverAgain" class="cta primary" type="button" hidden>Try again</button>
       <button id="coverRecapture" class="cta" type="button" hidden>Re-capture audio</button>
       <button id="coverSync" class="cta" type="button" aria-expanded="false">Sound not in time?</button>
+      <button id="coverDelete" class="cta video-icon trash" type="button" aria-label="Delete finished video" title="Delete finished video" hidden></button>
       <button id="coverClose" class="cta" type="button">Close</button>
     </div>
     <div id="coverShift" class="cover-row" hidden>
       <button id="soundEarlier" class="cta" type="button">Sound earlier</button><span id="soundMs" class="num"></span><button id="soundLater" class="cta" type="button">Sound later</button>
     </div>
   </section>
-  <div id="coverLine" class="plan-line has-act video-line" role="group" aria-label="Video of your take" hidden><i class="bar"></i><span id="lineText"></span><small id="lineStep" class="num"></small><a id="lineSave" download>Save video</a><button id="lineAct" type="button"></button><button id="lineClose" type="button">Close</button></div>
+  <div id="coverLine" class="plan-line has-act video-line" role="group" aria-label="Video of your take" hidden>
+    <i class="bar"></i><span id="lineText"></span><small id="lineStep" class="num"></small>
+    <a id="lineSave" aria-label="Save video" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><b class="long">Save video</b><b class="compact">Save</b></a><button id="lineAct" type="button"></button>
+    <button id="lineEdit" type="button" hidden aria-label="Edit options" title="Edit options"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg></button>
+    <button id="lineDelete" type="button" class="video-icon trash" aria-label="Delete finished video" title="Delete finished video" hidden></button>
+    <button id="lineClose" class="video-icon" type="button" aria-label="Close video bar" title="Close video bar"></button>
+    <div id="lineUndo" class="video-removal" hidden></div>
+  </div>
   <span id="filmSay" class="sr" role="status"></span>
   <div id="planLine" class="plan-line" hidden><span id="takeHelp" role="status"></span><button id="planAct" type="button" hidden></button></div>
   <div id="recPanel" class="rec-panel" role="region" aria-label="Record settings" hidden>
+    <div id="recClick" class="balance" role="group" aria-label="Click volume" hidden></div>
     <div class="field"><label for="from">Record from</label><select id="from"><option value="start">Start of song</option><option value="playhead">Playhead</option></select></div>
     <div class="field"><label for="bars">Count-in</label><select id="bars"><option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option></select></div>
     <label id="filmLabel" class="check" hidden><input type="checkbox" id="film">Film the take with the camera phone</label>
@@ -1016,10 +1131,12 @@
         <span id="takeLine" class="take-line"></span>
         <span id="takeFilm" class="take-line"></span>
       </div>
+      <button id="takeEdit" type="button" class="cta" hidden>Cancel edit</button>
+      <button id="takeDelete" type="button" class="cta video-icon trash" aria-label="Delete finished video" title="Delete finished video" hidden></button>
     </div>
     <div class="take-actions">
       <button id="takeListen" class="cta" type="button">Listen</button>
-      <button id="takeKeep" class="cta primary" type="button">Keep</button>
+      <button id="takeKeep" class="cta primary" type="button">Keep working</button>
       <button id="takeRedo" class="cta" type="button">Redo</button>
       <button id="takeSound" class="cta" type="button">Record sound only</button>
       <button id="takeStop" class="cta record" type="button">Stop</button>
@@ -1037,6 +1154,7 @@
 <script src="/sortable.js"></script>
 <script src="/song.js"></script>
 <script src="/awake.js"></script>
+<script src="/video-actions.js"></script>
 <script src="/ways.js"></script>
 <script>
 var app = {
@@ -1230,6 +1348,8 @@ function renderRail() {
   var auto = app.state.automation && app.state.automation.auto;
   setText('soloChip', [mixerTracks().some(function(t) { return t.solo; }) && 'Solo', auto && 'Auto Write'].filter(Boolean).join(', '));
   $('soloChip').hidden = !$('soloChip').textContent;
+  setText('mixWarning', $('soloChip').textContent);
+  $('mixWarning').hidden = !app.mixFocus || $('soloChip').hidden;
   var words = $('bpmVal').textContent + $('bpmUnit').textContent + $('keyStep').textContent + $('soloChip').textContent;
   if (app.railWords !== words && !app.dragging) { app.railWords = words; fitRail(); }
   updateCues();
@@ -1242,8 +1362,10 @@ function renderRail() {
 function fitRail() {
   var rail = document.querySelector('.rail'), steps = ['tight', 'tighter', 'tightest'];
   steps.forEach(function(step) { rail.classList.remove(step); });
+  if (app.mixFocus) return;
   steps.forEach(function(step) {
-    if ($('panicBtn').offsetTop > $('tempoBtn').offsetTop || rail.scrollWidth > rail.clientWidth) rail.classList.add(step);
+    if ($('panicBtn').offsetTop > $('tempoBtn').offsetTop || rail.scrollWidth > rail.clientWidth ||
+        (!$('mixFocus').hidden && $('mixFocus').scrollWidth > $('mixFocus').clientWidth + 1)) rail.classList.add(step);
   });
 }
 window.addEventListener('resize', fitRail);
@@ -1501,6 +1623,25 @@ function beside(t) {
 // Stage and the Mixer have one order, and the PC keeps it. This puts a track before or behind another one, and with that it can
 // go to another keyboard. The phone shows it at once.
 function moves(t) { return !/^(backing|return|main)$/.test(t.role); }
+function moveKeyboard(t, next, config) {
+  function pin(p) { return trackIntent(p, {input:[p.input_type, p.input_channel]}); }
+  if (app.routingPad) { render(); return notify('Wait for the keyboard change to finish.'); }
+  app.routingPad = t.identity;
+  var delay = setTimeout(function() { notify('Connecting ' + t.name + ' to ' + next.input_type + '…'); }, 450);
+  perform(Object.assign(pin(t), {type:'routePad', to:pin(next), full:true})).then(function(result) {
+    clearTimeout(delay);
+    app.routingPad = '';
+    if (!result) { render(); return; }
+    // Live now owns the assignment. Remove an older display-only override and keep any custom name.
+    var prior = (app.state.trackMeta || {})[t.raw_name];
+    if (prior && prior.bus && !(config.trackMeta || {})[t.raw_name]) {
+      config.trackMeta = {};
+      config.trackMeta[t.raw_name] = Object.assign({}, prior, {bus:''});
+    }
+    notify(t.name + ' · ' + next.input_type + ' · ' + next.input_channel);
+    perform(config);
+  });
+}
 function putTrack(t, next, behind, bus) {
   var s = app.state, rows = s.mix_tracks || [], intent = {type:'configure'};
   function row(index) { return rows.filter(function(r) { return r.index === index; })[0]; }
@@ -1511,19 +1652,14 @@ function putTrack(t, next, behind, bus) {
     order.splice(order.indexOf(t.index), 1);
     order.splice(order.indexOf(next.index) + (behind ? 1 : 0), 0, t.index);
   }
-  if (bus && bus !== t.bus) {
-    t.bus = bus;
-    intent.trackMeta = {};
-    intent.trackMeta[t.raw_name] = Object.assign({}, s.trackMeta[t.raw_name], {bus:bus});
-  }
+  var names = order.map(function(i) { return row(i) ? row(i).name : pad(i).raw_name; });
+  intent.ui = {trackOrder:names.concat(uiPref('trackOrder', []).filter(function(name) { return names.indexOf(name) < 0; }))};
+  if (bus && bus !== t.bus) return moveKeyboard(t, next, intent);
   s.buses.forEach(function(b) {
     b.track_indices = order.filter(function(i) { return pad(i) && pad(i).bus === b.id; });
   });
   s.mix_tracks = rows.filter(function(r) { return r.role === 'backing'; }).concat(order.map(row).filter(Boolean),
     rows.filter(function(r) { return /^(return|main)$/.test(r.role); }));
-  var names = order.map(function(i) { return row(i) ? row(i).name : pad(i).raw_name; });
-  // What other Live sets have stays known.
-  intent.ui = {trackOrder:names.concat(uiPref('trackOrder', []).filter(function(name) { return names.indexOf(name) < 0; }))};
   render();
   perform(intent);
 }
@@ -1563,14 +1699,15 @@ function updateBar(slim, idle, alone, chart) {
   setName('autoWrite', 'aria-pressed', String(Boolean(auto && auto.auto)));
   $('reenable').disabled = !auto || !auto.overridden;
   // The list of songs has the one that is on in Live, and the page of a song what a player needs beside Play.
-  show('nowSong', song && !chart);
-  setText('nowName', Song.live() || 'Live set');
+  show('nowSong', song && !chart && Boolean(Song.live()));
+  setText('nowName', Song.live());
   $('nowSong').disabled = !Song.live();
   show('repeat click tBalance', song && chart);
   setName('repeat', 'aria-pressed', String(Song.loops()));
   setName('repeat', 'aria-label', Song.loops() && !Clock.playing() ? 'Loop ' + Song.loopText() : 'Loop');
   $('repeat').disabled = !Song.canLoop();
   setName('tBalance', 'aria-expanded', String(Song.shows('balance')));
+  setName('click', 'aria-expanded', String(Song.shows('click')));
   // A take has its own bar with Stop.
   show('play', !alone && (idle || !slim));
   show('record', !alone && !mix && (idle || !slim));
@@ -1582,10 +1719,8 @@ function justChanged() { return Date.now() - (app.barSince || 0) < 400; }
 // One sentence for the first time, at the place where it helps. The next touch takes it away. Who had no time to read it sees it
 // again after the next start.
 function hint(what, words) {
-  if (app.met[what] || app.hints[what]) return;
-  app.hints[what] = performance.now();
-  notify(words);
-  app.hint = what;
+  // Keep live screens uncluttered; all taps and holds remain in Settings.
+  return;
 }
 addEventListener('pointerdown', function() {
   var what = app.hint;
@@ -1776,6 +1911,8 @@ function updateLevels() {
   if (app.levelFrame) return;
   app.levelFrame = requestAnimationFrame(function() {
     app.levelFrame = 0;
+    var rec = $('recClick').querySelector('.gain');
+    if (rec && !$('recClick').hidden) rec.sync();
     var sliders = $('workspace').querySelectorAll('[role=slider],[data-live]');
     for (var i = 0; i < sliders.length; i++) if (sliders[i].sync) sliders[i].sync();
   });
@@ -2110,7 +2247,7 @@ var PlayedKeys = (function() {
   if (window.ResizeObserver) new ResizeObserver(show).observe($('playChord'));
   return {
     look: function(anew) {
-      var wanted = seen() && app.tab === 'perform' && !$('playLine').hidden && window.EventSource;
+      var wanted = seen() && !app.linkDown && !$('playLine').hidden && window.EventSource;
       if (line && (anew || !wanted || line.readyState === 2)) {
         line.close();
         line = null;
@@ -2418,13 +2555,17 @@ function channelMore(t) {
   return box;
 }
 function renderMixer(ws) {
-  var tracks = mixerTracks();
-  if (!tracks.length && app.state.connected) {
-    ws.innerHTML = '<div class="empty-state"><h2>No tracks yet</h2><p>Add a track in Live, and its channel appears here. If your set has some, close Live and open it again.</p></div>';
+  if (app.linkDown) {
+    ws.innerHTML = '<div class="empty-state"><h2>Reconnecting to Third Hand…</h2><p>' + GONE + '</p></div>';
     return;
   }
-  if (!tracks.length) {
+  if (!app.state.connected) {
     waitForLive(ws);
+    return;
+  }
+  var tracks = mixerTracks();
+  if (!tracks.length) {
+    ws.innerHTML = '<div class="empty-state"><h2>No tracks yet</h2><p>Add a track in Live, and its channel appears here. If your set has some, close Live and open it again.</p></div>';
     return;
   }
 
@@ -2891,10 +3032,13 @@ function openTrackDialog(t) {
         closeDialog();
       };
       el.querySelector('#mSave').onclick = function() {
-        var meta = {}, label = el.querySelector('#mLabel').value.trim();
+        var meta = {}, label = el.querySelector('#mLabel').value.trim(), bus = el.querySelector('#mBus').value;
+        var other = sound && bus && bus !== t.bus && app.state.tracks.find(function(p) { return p.bus === bus; });
+        if (sound && bus && bus !== t.bus && !other) return notify('That keyboard is no longer connected.');
         // A name that nobody changed stays the one from Live.
-        meta[t.raw_name] = Object.assign({}, app.state.trackMeta[t.raw_name], {label:label === t.name ? own.label || '' : label, bus:el.querySelector('#mBus').value});
-        perform({ type: 'configure', trackMeta: meta });
+        meta[t.raw_name] = Object.assign({}, app.state.trackMeta[t.raw_name], {label:label === t.name ? own.label || '' : label, bus:other ? '' : bus});
+        if (other) moveKeyboard(t, other, {type:'configure', trackMeta:meta});
+        else perform({type:'configure', trackMeta:meta});
         closeDialog();
       };
       moveButtons(el, function(by, look) {
@@ -3144,13 +3288,14 @@ function takeCommand(type, soundOnly, told, id) {
   if (onTake) intent.step = app.state.take_step;
   if (type === 'recordTake' || type === 'retake') {
     intent.bars = takePrefs.bars;
+    intent.silentReview = true;
     intent.clapper = app.flash = takePrefs.clapper && canClap();
     intent.film = takePrefs.film && !soundOnly && !app.noCamera;
     if (type === 'recordTake') {
       intent.from = takePrefs.from;
       intent.part = Song.part();
     }
-    Cover.mine = intent.film;
+    Cover.mine = false;  // Preview is opt-in. The player may already be working on another song.
   }
   app.wanted = intent.film && camera ? type : '';  // If the camera doesn't start, this phone gets the sheet.
   haptic(16);
@@ -3254,7 +3399,7 @@ function updateTakeBar() {
     title = say = 'Your take';
     line = 'Playing back';
   } else if (phase === 'review') {
-    title = say = 'Keep this take?';
+    title = say = 'Take saved';
   }
   $('takeBar').classList.toggle('rec', phase === 'countIn' || phase === 'recording');
   $('takeDot').hidden = phase !== 'recording' || lost;
@@ -3273,7 +3418,7 @@ function updateTakeBar() {
   setText('takeFilm', film && !lost && !watching && phase !== 'countIn' && phase !== 'noFilm' ? film.film : '');
   var waiting = phase === 'playing' || phase === 'review';
   // While the take plays, Listen's place holds Stop, so Keep and Redo don't move under a finger.
-  var listen = phase === 'playing' ? 'Stop' : Cover.there() ? 'Watch' : 'Listen';
+  var listen = phase === 'playing' ? 'Stop' : Cover.there() ? 'Preview' : 'Listen';
   $('takeListen').hidden = !waiting || lost && phase !== 'playing';
   if ($('takeListen').textContent === 'Stop' && listen !== 'Stop') app.listenSince = Date.now();  // A late tap on Stop.
   setText('takeListen', listen);
@@ -3293,7 +3438,7 @@ function updateTakeBar() {
 // The video of the last take. The PC sends the camera's own pictures with Live's sound and says where to move in.
 // This page moves in while it plays, so nobody has to wait for the finished video, which gets the same moves.
 var Cover = {
-  mine: false,   // This phone started the take, so its video opens here by itself.
+  mine: false,   // The player explicitly opened an existing take.
   shown: '', seen: '', made: null, plan: null, from: 0, to: 0,
   style: '', mix: 0, sound: '', known: '',  // The edit on this phone, and the last one the PC told.
   asking: 0, queue: Promise.resolve(),      // Taps the PC has not answered. They go out one after the other, so the last one counts.
@@ -3310,11 +3455,16 @@ var Cover = {
     var camera = app.state.camera, c = this.now();
     return !camera || Boolean(c ? c.seen || this.gone === c.key : !camera.film || camera.take && takePrefs.left === camera.take);
   },
+  hiddenFor: '',
+  currentId: function() {
+    var camera = app.state.camera;
+    return camera && (camera.take || (camera.cover && camera.cover.key)) || '';
+  },
   // The player saved the video or closed it. That counts here at once, and on every phone when the PC has it.
   saw: function() {
     var c = this.now(), self = this;
     if (!c) setTakePref('left', app.state.camera && app.state.camera.take);
-    else if (!this.done() && (c.state === 'ready' || c.state === 'failed')) {
+    else if (!this.done() && (c.state === 'ready' || c.state === 'failed' || c.state === 'cancelled')) {
       this.gone = c.key;
       perform({type:'coverSeen', key:c.key}).then(function() { self.gone = ''; updateTake(); });
     }
@@ -3554,43 +3704,67 @@ var Cover = {
       (!c ? '' : edited && c.state === 'ready' ? 'Live set edited' : app.state.camera.state === 'short' ? app.state.camera.film : c.text));
     $('coverPlay').hidden = Boolean(wait);
     var ready = Boolean(c) && c.state === 'ready' && !this.asking;
-    $('coverSave').hidden = !c || c.state === 'failed';
+    $('coverSave').hidden = !c || c.state === 'failed' || c.state === 'cancelled';
     $('coverSave').classList.toggle('off', !ready);
     $('coverSave').setAttribute('aria-disabled', String(!ready));
     $('coverSave').classList.toggle('primary', phase !== 'review' && phase !== 'playing');  // First comes Keep or Redo.
     if (c) $('coverSave').href = '/api/cover/' + c.key + '/video?save';
+    $('coverAudioSave').hidden = !c || c.state === 'failed' || !c.preview;
+    if (c) $('coverAudioSave').href = '/api/cover/' + c.key + '/audio';
     $('coverAgain').hidden = !c || !c.again;
     setText('soundMs', (c && c.sound_ms > 0 ? '+' : '') + (c ? c.sound_ms : 0) + ' ms');
   }
 };
+var videoActions = VideoActions($('lineUndo'), $('lineDelete'), $('lineClose'), function(command) {
+  return perform(Object.assign({full:true}, command));
+}, notify);
+$('coverDelete').innerHTML = $('takeDelete').innerHTML = $('lineDelete').innerHTML;
 // The video of the last take, from the camera to the finished file: where it is and what to do, in one line on every tab until it
 // was saved or closed. Then the same line tells on Songs that the take was changed in Live. other: another line is there already.
 function videoLine(phase, song, other) {
   var camera = app.state.camera, c = Cover.now(), line = $('coverLine'), open = !$('cover').hidden, news = !Cover.done();
+  var pending = videoActions.update(c), deleted = c && c.deleted;
+  var removable = c && c.export && !pending && c.state === 'ready' && !app.linkDown && !Clock.playing();
+  if (pending && open) { Cover.close(); open = false; }
+  if (deleted && Cover.removing) notify('Video deleted. Original take kept.');
+  if (pending !== Cover.removing) Cover.place = '';
+  Cover.removing = pending;
+  line.classList.toggle('removing', pending);
+  $('coverDelete').hidden = !removable;
+  $('takeDelete').hidden = phase !== 'review' || open || !removable;
+  $('lineDelete').hidden = !removable || !news;
+  var dismissed = Cover.hiddenFor && Cover.hiddenFor === Cover.currentId();
+  $('lineReturn').hidden = !(dismissed && news && !pending && phase === 'idle' && !open);
   var moving = news && /^(asked|filming|sending)$/.test(camera.state), making = news && c && (c.state === 'making' || c.state === 'wait');
   var failed = Boolean(c) && c.state === 'failed', edited = !news && song && Cover.edited();
   var text = edited ? 'Live set edited' : !news ? '' : c ? c.text : camera.film, percent = (/, (\d+) %$/.exec(text) || [])[1] || 0;
   var step = making ? ['audio', 'levels', 'frame', 'export'].indexOf(c.step) + 1 : 0;
+  var cancelled = c && c.state === 'cancelled';
+  var progress = step ? (step - 1 + c.percent / 100) / 4 : moving ? percent / 100 : 0;
+  $('takeBar').style.setProperty('--progress', phase === 'review' ? progress : 0);
+  $('takeEdit').hidden = phase !== 'review' || open || !(making || cancelled) || app.linkDown;
+  setText('takeEdit', deleted ? 'Make video' : cancelled ? 'Resume edit' : 'Cancel edit');
+  $('lineEdit').hidden = !making;
   text = text.replace(/, \d+ %$/, '');  // The bar shows it.
   // Kept or not, a video that failed can be tried again.
   var due = phase === 'idle' || phase === 'review' && failed && c.again;
   // On Stage it comes and goes only together with the rows below, or with a tap on this phone, because the pads move with it.
-  var place = [app.tab, phase, open, Boolean(other)].join();
-  if (app.tab !== 'perform' || place !== Cover.place) setRow('coverLine', due && !open && text && !other);
+  var place = [app.tab, phase, open, Boolean(other), pending, Boolean(deleted)].join();
+  if (app.tab !== 'perform' || place !== Cover.place) setRow('coverLine', pending || due && !dismissed && !open && text && !other);
   Cover.place = place;
   // A screen reader hears the steps, not every percent.
   setText('filmSay', news && text ? text.replace(/\.$/, '') + (step ? ', step ' + step + ' of 4.' : '.') : '');
   if (!text) return;
   setText('lineText', text);
   setText('lineStep', step ? step + ' of 4' : moving && percent ? percent + ' %' : '');
-  setText('lineAct', edited ? 'Re-capture audio' : failed && c.again ? 'Try again' : c && c.preview ? 'Watch' : '');
-  $('lineStep').hidden = !$('lineStep').textContent;
+  setText('lineAct', cancelled ? 'Resume edit' : edited ? 'Re-capture audio' : failed && c.again ? 'Try again' : c && c.preview ? 'Watch' : '');
+  $('lineStep').hidden = !$('lineStep').textContent || Boolean(c && c.state === 'wait');
   $('lineAct').hidden = !$('lineAct').textContent;
   $('lineSave').hidden = !news || !c || c.state !== 'ready';
-  $('lineClose').hidden = !news || !failed && (c || moving);
+  $('lineClose').hidden = !news;
   if (c) $('lineSave').href = '/api/cover/' + c.key + '/video?save';
-  line.classList.toggle('whole', song && !$('lineClose').hidden);  // There is room on Songs, and why it failed can be long.
-  line.querySelector('.bar').style.setProperty('--work', step ? (step - 1 + c.percent / 100) / 4 : moving ? percent / 100 : 0);
+  line.classList.toggle('whole', song && !pending && (failed || !c && !moving));  // A failure can be long.
+  line.querySelector('.bar').style.setProperty('--work', progress);
 }
 // Live plays the take once more, so that its video gets the sound of now. Never by itself.
 function recapture() {
@@ -3626,10 +3800,41 @@ $('coverClose').onclick = function() {
 };
 // The download starts first.
 $('coverSave').onclick = $('lineSave').onclick = function() { setTimeout(function() { Cover.saw(); updateTake(); }, 0); };
-$('lineClose').onclick = function() { Cover.saw(); updateTake(); };
+$('lineClose').onclick = function() {
+  var c = Cover.now(), camera = app.state.camera;
+  if ((!c && camera.state !== 'sending') || (c && /failed|cancelled/.test(c.state))) Cover.saw();
+  else Cover.hiddenFor = Cover.currentId();
+  Cover.place = '';
+  updateTake();
+};
+$('lineReturn').onclick = function() {
+  Cover.hiddenFor = Cover.place = '';
+  updateTake();
+  if (app.keys) $('lineClose').focus({preventScroll:true});
+};
+$('lineDelete').onclick = $('coverDelete').onclick = $('takeDelete').onclick = function() {
+  var c = Cover.now();
+  if (!c || !c.export || Clock.playing() || app.linkDown) return;
+  videoActions.start(c);
+};
+$('takeEdit').onclick = $('lineEdit').onclick = function() {
+  var c = Cover.now();
+  if (!c) return;
+  if (c.state === 'cancelled') return perform({type:'resumeEdit', key:c.key});
+  openDialog('Video edit', '<p class="help">You can use Third Hand while the video finishes. Cancelling the edit keeps the original take and recording.</p>' +
+    '<button type="button" class="cta primary" id="editContinue">Keep working</button>' +
+    '<button type="button" class="cta" id="editCancel">Cancel edit</button>', function() {
+      $('editContinue').onclick = function() { closeDialog(); };
+      $('editCancel').onclick = function() {
+        closeDialog();
+        perform({type:'cancelEdit', key:c.key});
+      };
+    });
+};
 $('lineAct').onclick = function() {
   var c = Cover.now();
   Cover.place = '';  // The pads may move now.
+  if (c && c.state === 'cancelled') return perform({type:'resumeEdit', key:c.key});
   if (this.textContent === 'Re-capture audio') return recapture();
   if (this.textContent === 'Try again') return perform({type:'coverSound', ms:0});
   if (c && c.preview) Cover.open();
@@ -3663,6 +3868,7 @@ var Takes = {
   is: function() { return $('backdrop').classList.contains('open') && Boolean($('takesList')); },
   open: function() {
     this.more = 0;
+    this.removing = null;
     openDialog(this.title(), '<ul id="takesList" class="takes"></ul><p id="takesNone" class="takes-none">No takes of this song yet. Tap Record to make one.</p><span id="takesSay" class="sr" role="status"></span>');
     this.draw(true);
   },
@@ -3678,8 +3884,16 @@ var Takes = {
   },
   row: function(take) {
     var id = ' data-id="' + take.id + '"', name = escAttr(take.name);
-    if (take.gone) return '<li><div><b>' + name + '</b><small>Deleted</small></div><button type="button" class="cta" data-do="undo"' + id +
-      ' aria-label="Undo, bring ' + name + ' back">Undo</button></li>';
+    if (take.gone) {
+      var confirm = this.removing && this.removing.id === take.id && this.removing.revision === take.deletedFiles;
+      return '<li><div><b>' + name + '</b><small>Deleted</small></div><button type="button" class="cta" data-do="undo"' + id +
+        ' aria-label="Undo, bring ' + name + ' back">Undo</button>' +
+        (take.deletedFiles ? '<button type="button" class="cta" data-do="files"' + id + ' aria-expanded="' + Boolean(confirm) + '">Delete files…</button>' : '') +
+        (confirm ? '<div class="more"><p class="help">Permanently delete Third Hand’s camera video, copied audio, finished video, mastered audio and edit metadata for <b>' +
+          name + '</b> on this PC? Undo can only restore the Live clips. Files saved elsewhere stay untouched.</p>' +
+          '<button type="button" class="cta" data-do="cancelFiles"' + id + '>Cancel</button>' +
+          '<button type="button" class="cta permanent" data-do="purge"' + id + '>Delete permanently</button></div>' : '') + '</li>';
+    }
     var open = this.more === take.id;
     return '<li><div><b>' + name + '</b><small>' + this.when(take.at) + ', ' + this.bars(take) + '</small>' +
       (take.on || take.video ? '<small>' + (take.on ? '<span class="heard">In the song</span>' : '') + (take.on && take.video ? ', ' : '') + (take.video ? 'with video' : '') + '</small>' : '') + '</div>' +
@@ -3713,6 +3927,14 @@ var Takes = {
     if (!take) return;
     if (what === 'more') { this.more = this.more === id ? 0 : id; return this.draw(); }
     if (this.busy) return;
+    if (what === 'files' || what === 'cancelFiles') {
+      this.removing = what === 'files' && take.gone && take.deletedFiles && !this.removing ?
+        {id:id, revision:take.deletedFiles, since:Date.now()} : null;
+      return this.draw();
+    }
+    if (what === 'purge' && (!this.removing || this.removing.id !== id || this.removing.revision !== take.deletedFiles ||
+        !take.gone || Date.now() - this.removing.since < 400)) return;
+    this.removing = null;
     var name = $('takeName') ? $('takeName').value.trim() : '';
     if (what === 'rename' && !name) return notify('Type a name for the take.');
     haptic(12);
@@ -3723,9 +3945,11 @@ var Takes = {
       Cover.seen = now && camera.take !== id ? now.key : '';  // The video of another take is still there for a moment.
       app.takeSince = Date.now();
     }
-    perform({play:{type:'openTake', id:id}, 'delete':{type:'deleteTake', id:id}, undo:{type:'undoTake', id:id}, rename:{type:'renameTake', id:id, name:name}}[what]).then(function(ok) {
+    perform({play:{type:'openTake', id:id}, 'delete':{type:'deleteTake', id:id}, undo:{type:'undoTake', id:id}, rename:{type:'renameTake', id:id, name:name},
+      purge:{type:'deleteTakeFiles', id:id, revision:take.deletedFiles, confirm:true}}[what]).then(function(ok) {
       self.busy = false;
-      if (!ok) return;
+      if (!ok) return self.draw();
+      if (what === 'purge') notify('Third Hand files removed. Live clips kept.');
       if (what === 'rename' || what === 'delete') self.more = 0;
       if (what === 'play') {
         if (self.is()) closeDialog();
@@ -3790,7 +4014,17 @@ function updateTake() {
   document.querySelector('.shell').classList.toggle('slim', slim);
   app.pads = slim && stage && Boolean((s.buses || []).length);
   var alone = app.pads && app.alone && !app.editMode;
-  setRow('playLine', app.pads && !app.editMode);
+  var canFocus = slim && (app.tab === 'mix' || song);
+  if ($('mixFocus').hidden === canFocus || app.focusTab !== app.tab) {
+    app.focusTab = app.tab;
+    document.querySelector('.rail').classList.toggle('songs-rail', song);
+    $('mixFocus').hidden = !canFocus;
+    setMixFocus(false);
+  }
+  setRow('playLine', app.tab !== 'mix' && !app.mixFocus && !app.linkDown && !app.editMode && $('cover').hidden);
+  document.querySelector('.shell').classList.toggle('browsing-songs', song && !chart);
+  $('dock').classList.toggle('browsing-songs', song && !chart);
+  $('aloneBtn').hidden = !app.pads;
   PlayedKeys.look();
   if (app.stood !== app.pads + ' ' + alone) { app.stood = app.pads + ' ' + alone; showAlone(alone); }
   // While a take runs, its bar has the controls, so the list has nothing here.
@@ -3804,9 +4038,10 @@ function updateTake() {
   videoLine(phase, song, wrong || options);
   $('planLine').classList.toggle('problem', Boolean(wrong));
   $('recPanel').hidden = !options || !idle;
+  if ($('recPanel').hidden) $('recClick').hidden = true;
   // Its state stands on the button, so on Stage no line comes and goes for it.
-  var camera = s.camera, look = !camera ? 'Off' : camera.ready ? 'Ready ' + (camera.format || '').replace(/ /g, '\u00a0') : camera.here === false ? 'Connect' : 'Check';
-  setText('camWhat', !camera ? 'Camera' : camera.ready ? 'Ready' : look);
+  var camera = s.camera, look = !camera ? 'Off' : camera.ready ? 'Ready ' + (camera.format || '') : camera.here === false ? 'Connect' : 'Check';
+  setText('camWhat', !camera ? 'Camera' : look.split(' ')[0]);
   setName('camBtn', 'aria-label', 'Camera ' + look.trim());
   $('camBtn').classList.toggle('wrong', Boolean(camera) && !camera.ready);
   var its = Boolean(wrong) && Boolean(camera) && wrong === camera.text;
@@ -4006,6 +4241,52 @@ $('toStart').onclick = function() {
 };
 $('metro').onclick = function() { var on = !isOn('click', app.state.metronome); setOn('click', on, {type:'metronome', on:on}); };
 $('click').onclick = function() { if (!justChanged()) { haptic(10); $('metro').onclick(); } };
+// Same horizontal fader as Balance, with the chart and transport still in reach.
+function clickFader(box, close) {
+  var available = typeof app.state.click_volume === 'number' && !app.linkDown;
+  var key = available ? 'click' : 'waiting';
+  if (box.dataset.of === key) return;
+  box.dataset.of = key;
+  box.innerHTML = (available ? '<div class="gain" tabindex="0" role="slider" aria-label="Click volume" title="Also controls Live’s Cue and Preview volume"><span>Click · Cue</span><b class="num"></b><i><i></i><i></i></i></div>' :
+    '<p>Reopen Live to connect Cue volume.</p>') + '<button type="button" class="gain-close">Done</button>';
+  box.querySelector('button').onclick = close;
+  if (!available) return;
+  var slider = box.querySelector('.gain');
+  slider.normal = .85;
+  slider.hint = ' Tap twice for 0 dB.';
+  slider.whole = function() {};
+  bindSlider(slider, 'clickVolume', 0, 1, function() {
+    return !app.linkDown && typeof app.state.click_volume === 'number' ? app.state.click_volume : undefined;
+  }, function(v) {
+    var label = app.state.scale && app.state.scale.volume ? levelText('volume', v) : Math.round(v * 100) + '%';
+    slider.style.setProperty('--gain', v);
+    slider.setAttribute('aria-valuetext', label);
+    slider.querySelector('b').textContent = label;
+  }, function(v) { return {type:'clickVolume', value:v}; }, false);
+}
+function clickVolume(button) {
+  if (button.id === 'click') { Song.open('click'); return; }
+  var box = $('recClick');
+  box.hidden = !box.hidden;
+  if (!box.hidden) {
+    clickFader(box, function() {
+      box.hidden = true;
+      button.focus({preventScroll:true});
+      button.scrollIntoView({block:'nearest'});
+    });
+    var fader = box.querySelector('.gain');
+    if (fader) fader.sync();
+    box.scrollIntoView({block:'nearest'});
+  }
+}
+['click', 'metro'].forEach(function(id) {
+  var button = $(id);
+  button.title = 'Hold for click volume';
+  button.setAttribute('aria-controls', id === 'click' ? 'balance' : 'recClick');
+  button.onkeydown = function(e) { if (e.key === 'ArrowUp') { e.preventDefault(); clickVolume(button); } };
+});
+onHold($('dock'), '#click', clickVolume);
+onHold($('recPanel'), '#metro', clickVolume);
 $('from').onchange = function() { setTakePref('from', this.value); };
 $('bars').onchange = function() { setTakePref('bars', Number(this.value)); };
 $('clapper').onchange = function() { setTakePref('clapper', this.checked); };
@@ -4073,6 +4354,10 @@ function openCameraDialog(wanted) {
     setText('camNew', setup ? 'Back to the code' : 'Safari warns you?');
     $('camNew').setAttribute('aria-expanded', String(setup));
     var lines = !wanted && c.on && test && test.lines || [];  // An old test is no reason why Record waits.
+    if ($('camTestLog')) {
+      $('camTestLog').hidden = !lines.length;
+      if (running) $('camTestLog').open = true;
+    }
     if ($('camLines').children.length !== lines.length || $('camLines').textContent !== lines.join('')) {
       $('camLines').innerHTML = lines.map(function(line) { return '<li>' + escAttr(line) + '</li>'; }).join('');
     }
@@ -4087,16 +4372,17 @@ function openCameraDialog(wanted) {
     $('camOff').disabled = $('camTest').disabled = Boolean(stay);
     $('camStay').hidden = !stay || $('camOff').hidden;
     setText('camStay', stay);
-    $('camSkip').hidden = !wanted || back;
+    $('camChoice').hidden = $('camSkip').hidden = !wanted || back;
   }
   openDialog(wanted ? 'The camera is not ready' : 'Camera phone',
     '<div class="pair"><img id="camCode" alt="Code for the camera phone" hidden><div class="how"><div id="camText" class="help" role="status">Looking for the camera…</div>' +
-    '<p id="camWay" class="help" hidden>Or open <b id="camUrl" class="num">https://000.000.000.000:0000</b> there<span id="camType"> and type <b id="camPin" class="num">000 000</b></span>.</p><ul id="camLines"></ul>' +
+    '<p id="camWay" class="help" hidden>Or open <b id="camUrl" class="num">https://000.000.000.000:0000</b> there<span id="camType"> and type <b id="camPin" class="num">000 000</b></span>.</p><details id="camTestLog" class="rare" hidden><summary>Last camera test</summary><ul id="camLines"></ul></details>' +
     '<div id="camSide" class="side" hidden><a id="camProfile" class="cta" href="/third-hand.mobileconfig" hidden>Profile for iPhone</a><button type="button" id="camNew" class="cta"></button></div>' +
     '<button type="button" id="camOn" class="cta primary" hidden>Turn on the camera</button>' +
     '<button type="button" id="camTest" class="cta" hidden></button><button type="button" id="camOff" class="cta" aria-describedby="camStay" hidden>Turn off the camera</button>' +
     '<span id="camStay" class="help" hidden></span>' +
-    '<button type="button" id="camSkip" class="cta primary" hidden>' + (wanted === 'retake' ? 'Redo' : 'Record') + ' without it</button></div></div>',
+    '<div class="side" id="camChoice" hidden><button type="button" id="camSkip" class="cta" hidden>' +
+      (wanted === 'retake' ? 'Redo' : 'Record') + ' audio only</button><button type="button" class="cta primary" id="camWait">Wait for camera</button></div></div></div>',
     function(sheet) {
       sheet.classList.add('wide');
       box = $('camText');
@@ -4111,6 +4397,12 @@ function openCameraDialog(wanted) {
         $('dlgClose').setAttribute('aria-label', 'Cancel');
         // The second tap of a double tap on Record means nothing here.
         $('dlgClose').onclick = function() { if (Date.now() - since > 400) leave(); };
+        $('camWait').onclick = function() {
+          if (Date.now() - since < 400) return;
+          setText('dialogTitle', 'Waiting for camera');
+          this.disabled = true;
+          look();
+        };
         $('camSkip').onclick = function() {
           if (Date.now() - since < 400) return;
           closeDialog();
@@ -4131,12 +4423,12 @@ $('camera').onclick = $('camBtn').onclick = $('planAct').onclick = function() { 
 // What taps and holds do, in the words of the player. docs/guide.md has the same.
 var WAYS = {
   Everywhere: [['Play twice', 'Starts the song from the beginning'], ['Hold Record', 'What a take starts with']],
-  Stage: [['Hold a sound', 'Move or rename it'], ['Hold Layer', 'Layers until you let go'], ['Hold a saved sound', 'Move, rename or delete it'],
+  Stage: [['Hold a sound', 'Move or rename it'], ['Drag to another keyboard', 'Use its MIDI input and channel in Live'], ['Hold Layer', 'Layers until you let go'], ['Hold a saved sound', 'Move, rename or delete it'],
     ['Hold a keyboard’s name', 'Rename it']],
   Mixer: [['Hold a name', 'Move its channel, or several faders together'], ['A name twice', 'Rename it'],
     ['A fader twice', 'Back to 0 dB. Pan goes to the middle, Reverb and Delay go off.'], ['A fader three times', 'The whole channel is back to normal'],
     ['Hold Solo or Mute', 'Only until you let go']],
-  Songs: [['Hold a song', 'Move or delete it'], ['Hold a part', 'Repeat it'], ['A part or bar twice', 'Play from there'], ['Hold a bar', 'Correct its chord']]
+  Songs: [['Hold Click', 'Adjust Live’s Cue / Preview volume'], ['Hold a song', 'Move or delete it'], ['Hold a part', 'Repeat it'], ['A part or bar twice', 'Play from there'], ['Hold a bar', 'Correct its chord']]
 };
 function openSettingsDialog() {
   var cur = uiPref('theme', 'dark') === 'light' ? 'light' : 'dark';
@@ -4262,6 +4554,8 @@ document.addEventListener('keydown',function(e){
     }
     return;
   }
+  if (e.key === 'Escape' && (Song.shows('click') || Song.shows('balance'))) return Song.escape();
+  if (e.key === 'Escape' && app.mixFocus) return setMixFocus(false);
   if (e.key === 'Escape') Song.escape();
   if(e.code==='Space' && app.queued && !e.repeat && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
     e.preventDefault(); fireQueued();
@@ -4322,6 +4616,23 @@ $('fsBtn').onclick = function() {
   var asked = isFull() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : fillScreen.call(document.documentElement);
   if (asked && asked.catch) asked.catch(function() {});
 };
+function setMixFocus(on) {
+  var title = app.tab === 'song' ? 'Songs' : 'Mixer';
+  app.mixFocus = on;
+  document.querySelector('.shell').classList.toggle('mix-focus', on);
+  setName('mixFocus', 'aria-pressed', String(on));
+  setName('mixFocus', 'aria-label', on ? 'Exit ' + title + ' focus' : 'Focus ' + title);
+  $('mixFocus').title = on ? 'Exit' : title + ' full screen';
+  setText('mixFocusName', on ? 'Exit' : 'Focus');
+  $('mixWarning').hidden = !on || $('soloChip').hidden;
+  if (app.tab === 'song') {
+    setRow('playLine', !on && !app.linkDown && !app.editMode && $('cover').hidden);
+    PlayedKeys.look();
+    requestAnimationFrame(function() { if (app.tab === 'song') Song.fit(); });
+  }
+  fitRail();
+}
+$('mixFocus').onclick = function() { haptic(8); setMixFocus(!app.mixFocus); };
 // Stage has a full screen of its own inside the app: the sounds, Transpose, Octave, Layer and Panic. The page makes it by itself. It
 // never asks the browser, which would show a notice, and neither of the two ends the other. A reload keeps it.
 function setAlone(on) {
@@ -4398,7 +4709,7 @@ function draw() {
     var tracks = app.state.tracks || [];
     var mix = app.state.mix_tracks || [];
     var isLevel = function(k) { return k === 'volume' || k === 'pan' || k.indexOf('send_') === 0; };
-    var levels = JSON.stringify([app.state.automation, app.state.undo, tracks.concat(mix).map(function(t) {
+    var levels = JSON.stringify([app.state.automation, app.state.undo, app.state.click_volume, tracks.concat(mix).map(function(t) {
       return [Object.keys(t).filter(isLevel).map(function(k) { return t[k]; }),
         (t.macros || []).map(function(m) { return m.value; })];
     })]);
@@ -4410,7 +4721,7 @@ function draw() {
     // Everything except the position, which changes all the time, the levels, and what the rows at the bottom draw by themselves.
     var layout = JSON.stringify(Object.assign({}, app.state, {
       song_time: 0, count_in: 0, tempo: 0, is_playing: 0, run: 0, version: 0, clap_id: 0, camera: 0, takes: 0,
-      automation: !app.state.automation, undo: !app.state.undo,
+      automation: !app.state.automation, undo: !app.state.undo, click_volume: null,
       mix_tracks: mix.map(flat),
       tracks: tracks.map(function(t) {
         return Object.assign(flat(t), {macros: (t.macros || []).map(function(m) { return Object.assign({}, m, {value: 0}); })});

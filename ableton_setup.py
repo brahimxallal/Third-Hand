@@ -287,7 +287,12 @@ def _locked(folder):
     try:
         os.listdir(folder)
         with open(folder / "__init__.py", "rb"):
-            return False
+            pass
+        marker = folder / _MARKER
+        if marker.exists():
+            with open(marker, "rb"):
+                pass
+        return False
     except PermissionError:
         return True
     except OSError:
