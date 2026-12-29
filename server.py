@@ -3280,7 +3280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     view["song"] = rig.song_now("band")
                 self._send_json(view)
             return
-        if (path.startswith("/api/") or path in ("/", "/index.html", "/band")) and role != "control":
+        if (path.startswith("/api/") or path in ("/", "/index.html", "/band", "/film")) and role != "control":
             if path.startswith("/api/"):
                 self._refuse_role(role)
             else:
@@ -3291,6 +3291,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             with open(UI_PATH, "rb") as f:
                 self._send_bytes(f.read(), "text/html; charset=utf-8")
+            return
+        if path == "/film":  # The phone that asks becomes the camera. What stands behind the # is never sent, so the code stays on this phone.
+            here = self._camera_host(camera_addresses())
+            web = camera_srv  # The demo has a camera and no page for it.
+            if web and here:
+                self._send_bytes(b"", "text/plain; charset=utf-8", 303, headers=(
+                    ("Location", f"http://{here}:{HTTP_PORT}/camera-setup?film#{web.camera.code}"),))
+            else:
+                self._send_bytes(b"", "text/plain; charset=utf-8", 303, headers=(("Location", "/"),))
             return
         if path == "/connect":
             with open(CONNECT_PATH, "rb") as f:

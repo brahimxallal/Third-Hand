@@ -916,9 +916,12 @@ class SetupPageTests(CameraCase):
           return nodes[id] = nodes[id] || {id: id, hidden: page.hidden.indexOf(id) >= 0, textContent: '', open: true,
             parentNode: {insertBefore: function(one, other) { moved = one.id + ' before ' + other.id; }}};
         }
-        var document = {hidden: false, body: {className: page.state, dataset: page.data}, getElementById: node,
+        Object.defineProperty(globalThis, 'navigator', {value: {userAgent: page.agent}});
+        var history = {replaceState: function(state, title, url) { location.search = ''; kept = url; }}, kept = '', went = '';
+        var document = {hidden: false, documentElement: {className: ''}, body: {className: page.state, dataset: page.data}, getElementById: node,
           addEventListener: function(what, does) { listeners[what] = does; }};
-        var location = {hash: page.hash, pathname: '/camera-setup', port: '8765', reload: function() { reloads++; }};
+        var location = {hash: page.hash, pathname: '/camera-setup', port: '8765', search: page.search, reload: function() { reloads++; },
+          assign: function(url) { went = url; }};
         function setInterval(does) { timers.push(does); }
         setTimeout = (function(real) {
           return function(does, ms) { return ms > 100 ? real(does, page.patience).unref() : real(does, ms); };
@@ -941,7 +944,7 @@ class SetupPageTests(CameraCase):
           await new Promise(function(done) { setTimeout(done, 20); });
           console.log(JSON.stringify({state: document.body.className, title: node('title').textContent,
             lead: node('lead').textContent, go: node('go').href || '', open: node('steps').open, moved: moved,
-            lost: !node('lost').hidden, asked: asked, reloads: reloads}));
+            lost: !node('lost').hidden, asked: asked, reloads: reloads, other: document.documentElement.className, went: went, kept: kept}));
         })();
     """
 
@@ -956,14 +959,14 @@ class SetupPageTests(CameraCase):
     def words(page):
         return html.unescape(" ".join(re.sub(r"<(style|script)>.*?</\1>|<[^>]+>", " ", page, flags=re.S).split()))
 
-    def run_page(self, page, answers=(), looks=0, away=(), code="", patience=5):
+    def run_page(self, page, answers=(), looks=0, away=(), code="", patience=5, search="", agent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)"):
         """What the page shows after so many looks. answers: what the camera's server says, one after the other. patience: ms that
         the page waits for one."""
         if not shutil.which("node"):
             self.skipTest("needs Node.js")
         state, ways = re.search(r'<body class="(\w*)" data-ways="([^"]*)">', page).groups()
         told = {"state": state, "data": {"ways": ways}, "hidden": re.findall(r'<[^>]* id="(\w+)"[^>]* hidden[ >]', page),
-                "hash": code, "answers": list(answers), "looks": looks, "away": list(away), "patience": patience}
+                "hash": code, "search": search, "agent": agent, "answers": list(answers), "looks": looks, "away": list(away), "patience": patience}
         script = self.SCRIPT % re.search("<script>(.*?)</script>", page, re.S)[1]
         done = subprocess.run(["node", "-e", script], input=json.dumps(told), capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.stderr, "")
@@ -980,6 +983,35 @@ class SetupPageTests(CameraCase):
             at = words.index(name, at) + len(name)
         self.assertIn('href="/third-hand.mobileconfig"', page)
         self.assertIn(f'href="https://127.0.0.1:{self.port}/"', page)
+
+    def test_a_phone_that_films_for_its_player_goes_on_by_itself(self):
+        """Film with this phone: once the phone trusts this PC there is nothing to read, and Back doesn't send it on again."""
+        web = self.turn_on()
+        code, there = f"#{web.camera.code}", f"https://127.0.0.1:{self.port}/pair/{web.camera.code}"
+        seen = self.run_page(self.page(), ["yes", "yes"], looks=3, code=code, search="?film")
+        self.assertEqual((seen["went"], seen["kept"], seen["state"]), (there, "/camera-setup" + code, "ready"))
+        self.assertEqual(self.run_page(self.page(), ["yes"], code=code)["went"], "")  # Who scanned the code decides alone.
+        self.assertEqual(self.run_page(self.page(), [], looks=2, code=code, search="?film")["went"], "")
+
+    def test_an_android_phone_reads_nothing_of_an_iphone(self):
+        self.turn_on()
+        android = "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/143.0 Mobile Safari/537.36"
+        for agent, words in ((android, "Tap Advanced, then Proceed."), ("Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0",
+                                                                         "Accept the Risk and Continue.")):
+            seen = self.run_page(self.page(), agent=agent)
+            self.assertEqual(seen["other"], "other")
+            self.assertIn(words, seen["lead"])
+            self.assertNotIn("iOS", seen["title"] + seen["lead"])
+        self.assertEqual(self.run_page(self.page())["other"], "")
+
+    def test_film_with_this_phone_leads_to_the_camera(self):
+        web = self.turn_on()
+        answer = self.request("GET", "/film", who="control")
+        self.assertEqual((answer.status, answer.headers["Location"]),
+                         (303, f"http://127.0.0.1:{server.HTTP_PORT}/camera-setup?film#{web.camera.code}"))
+        for who in ("stranger", "band"):  # The code is only for whoever plays.
+            answer = self.request("GET", "/film", who=who)
+            self.assertNotIn(web.camera.code, str(answer.headers) + answer.read().decode())
 
     def test_it_holds_nothing_that_lets_a_phone_in(self):
         web = self.turn_on()

@@ -18,6 +18,7 @@ from unittest.mock import Mock, patch
 import camera
 import camera_ingest
 import cover
+import performance
 import server
 from camera import Camera
 from camera_ingest import fit_clock, look_inside
@@ -1048,14 +1049,20 @@ class TakeWithCamera(Take):
         self.p.panic()
         self.camera.cut.assert_called_once_with("film1", True)
 
-    def test_without_a_camera_nothing_changes(self):
+    def test_a_take_never_goes_without_the_film_that_was_asked_for(self):
+        """No phone was set up, or its page was closed a moment ago. The player hears it before the take, and says how to go on."""
         self.camera.expected.return_value = False
         self.tap("recordTake", film=True)
-        self.assertEqual(self.asked()[0], "record")
+        self.assertEqual((self.p.snapshot()["film_failed"], self.sent), (performance.NO_CAMERA, []))
+        self.camera.roll.assert_not_called()
+        self.tap("recordTake", film=False)  # Sound only.
+        self.assertEqual((self.asked()[0], self.p.snapshot()["film_failed"]), ("record", ""))
         self.rig.camera = None
         self.stat("review", self.number())
         self.tap("retake", film=True)
-        self.assertEqual(self.asked()[0], "redo")
+        self.assertEqual(self.p.snapshot()["film_failed"], performance.NO_CAMERA)
+        self.tap("retake")
+        self.assertEqual((self.asked()[0], self.p.snapshot()["film_failed"]), ("redo", ""))
 
 
 def slowly():

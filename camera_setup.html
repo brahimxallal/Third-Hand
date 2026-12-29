@@ -30,6 +30,9 @@ a { display:flex; align-items:center; justify-content:center; min-height:48px; m
 #go { min-height:56px; border-color:var(--accent); background:var(--accent); color:var(--accent-ink); font-size:19px }
 .ready #go { margin-top:24px }
 .ready ol { margin-top:0 }
+.other #steps > :not(#go),.other .note { display:none }
+.other #go { margin-top:24px }
+.other .ready #steps { display:none }
 #go ~ h2 { margin-top:32px }
 summary { display:flex; align-items:center; justify-content:space-between; min-height:52px; margin-top:24px; border-top:1px solid var(--hairline); font-weight:600; cursor:pointer; touch-action:manipulation }
 summary::-webkit-details-marker { display:none }
@@ -46,7 +49,7 @@ a:focus-visible,summary:focus-visible { outline:3px solid var(--ink-1); outline-
   <p>Turn it on with the camera button on the player’s phone, or in the Third Hand window on the PC. This page goes on by itself.</p>
 </main>
 <main id="on">
-  <h1 id="title" aria-live="polite">Set up the iPhone that films</h1>
+  <h1 id="title" aria-live="polite">Set up the phone that films</h1>
   <p id="lead">The camera page comes from your PC and not from the internet, so iOS asks once whether to trust it. After these three steps it doesn’t ask again.</p>
   <p class="note">{{hint}}</p>
   <p class="note" id="lost" role="status" hidden>This phone doesn’t find the name that Tailscale gave your PC. Turn off Limit IP Address Tracking in the settings of your Wi-Fi or cellular network, and pause any DNS app. Then you need no profile.</p>
@@ -74,6 +77,15 @@ var ways = document.body.dataset.ways.split(' '), best = ways.length, waiting = 
 // The code that the player’s phone shows for this page brings the camera’s own along, so that nobody scans twice.
 var there = location.hash.length > 1 ? '/pair/' + location.hash.slice(1) : '/';
 
+// Only an iPhone or iPad has a profile to install. Every other phone has one warning, and a button that goes past it.
+var apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent), firefox = /Firefox\//.test(navigator.userAgent);
+if (!apple) {
+  $('title').textContent = 'One tap before the camera';
+  $('lead').textContent = 'The camera page comes from your PC and not from the internet, so your browser warns you once. Tap ' +
+    (firefox ? 'Advanced, then Accept the Risk and Continue.' : 'Advanced, then Proceed.') + ' The picture stays between this phone and your PC.';
+  document.documentElement.className = 'other';
+}
+
 // iOS alone would wait a minute for a PC that is gone.
 function ask(url, how) {
   return Promise.race([fetch(url, how), new Promise(function(_, late) { setTimeout(late, 8000); })]);
@@ -90,6 +102,8 @@ function ready(n) {
   $('steps').open = false;
   $('steps').parentNode.insertBefore($('go'), $('steps'));
   document.body.className = 'ready';
+  // The player tapped "Film with this phone". Nothing is left to read here, so it goes on by itself, once.
+  if (/^\?film/.test(location.search)) { history.replaceState(null, '', location.pathname + location.hash); location.assign($('go').href); }
 }
 // The page came over Tailscale. If the name leads nowhere on that way either, this phone doesn’t know it.
 function named(way) {

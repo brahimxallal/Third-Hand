@@ -98,6 +98,20 @@
         }
       }
     },
+    "/film": {
+      "get": {
+        "summary": "Makes the phone that asks the camera",
+        "description": "Leads to the camera's page, or back to the Stage while the camera is off.",
+        "security": [{"player": []}],
+        "responses": {
+          "303": {
+            "description": "Location is the page. The code stands behind its #, which no browser sends",
+            "headers": {"Location": {"schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/refused"}
+        }
+      }
+    },
     "/camera-setup": {
       "get": {
         "summary": "Three steps for the phone that films, and the way without them",
@@ -168,6 +182,24 @@
       "get": {
         "summary": "Lets a finger drag what it holds to another place",
         "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/video-actions.js": {
+      "get": {
+        "summary": "Takes away a finished video, with a few seconds to undo it",
+        "servers": [
+          {"url": "http://127.0.0.1:8765", "description": "The Stage"}, {"url": "https://127.0.0.1:8767", "description": "The camera's page"}
+        ],
+        "responses": {"200": {"$ref": "#/components/responses/script"}, "default": {"$ref": "#/components/responses/refused"}}
+      }
+    },
+    "/video-actions.css": {
+      "get": {
+        "summary": "The look of that",
+        "servers": [
+          {"url": "http://127.0.0.1:8765", "description": "The Stage"}, {"url": "https://127.0.0.1:8767", "description": "The camera's page"}
+        ],
+        "responses": {"200": {"$ref": "#/components/responses/style"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
     "/away.js": {
@@ -917,6 +949,32 @@
           "507": {"$ref": "#/components/responses/piece", "description": "The disk is full or doesn't take it, as trouble says"},
           "default": {"$ref": "#/components/responses/refused"}
         }
+      }
+    },
+    "/api/video-removal": {
+      "post": {
+        "summary": "Takes away the finished video of the last take. The recording stays",
+        "servers": [{"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
+        "security": [{"camera": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["page", "key", "revision", "operation", "step"],
+                "properties": {
+                  "page": {"type": "string", "description": "The page that is the camera now"},
+                  "key": {"type": "string", "description": "Number of the film"},
+                  "revision": {"type": "string", "description": "Which video, as the answers to /api/camera say it"},
+                  "operation": {"type": "string", "description": "24 random digits from 0 to f, the same for every step"},
+                  "step": {"type": "string", "enum": ["start", "undo", "finish"]}
+                }
+              }
+            }
+          }
+        },
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
     "/api/done": {

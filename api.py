@@ -22,7 +22,7 @@ FAILED = "That did not work. Try again."
 UNREADABLE = "Third Hand could not read this message."
 KEY = re.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")  # A UUID
 # The requests to stagerig_bridge.py that carry a number. Its answer says 1 or 0, the number, and after a 0 the reason.
-NUMBERED = ("/stagerig/take", "/stagerig/locate", "/stagerig/play", "/stagerig/put", "/stagerig/song", "/stagerig/remove",
+NUMBERED = ("/stagerig/take", "/stagerig/locate", "/stagerig/play", "/stagerig/put", "/stagerig/song", "/stagerig/remove", "/stagerig/route",
             "/stagerig/undo", "/stagerig/reenable", "/stagerig/auto")
 # A Windows path, or a folder of any other system.
 FOLDER = re.compile(r"\\|\b[A-Za-z]:/|(?<![\w/])/[\w.~-]+/")

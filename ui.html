@@ -790,6 +790,11 @@
   .slim .dock > button[aria-pressed=true] { outline:0; background:var(--accent); color:var(--accent-ink) }
   .slim .dock > #layerBtn[aria-pressed=true] { background:var(--layer); color:var(--layer-ink) }
   .slim .dock > .wrong { color:var(--accent) }
+  /* Two words in two lines, in every state, so that no news of the camera moves a button. The dot says it once more for whoever only glances. */
+  .slim .dock > #camBtn:not([hidden]) { position:relative; gap:1px; padding:2px 1px }
+  #camBtn svg { width:18px; height:18px }
+  #camWhat,#camHow { display:block }
+  #camBtn.able::after { content:""; position:absolute; left:calc(50% + 9px); top:5px; width:8px; height:8px; border-radius:50%; background:var(--level) }
   /* The song that is on in Live is as wide as three of them, so Play, Record and the camera stand where they do on Stage. */
   .slim .dock > #nowSong:not([hidden]) { flex:1 1 0; min-width:0; align-items:stretch; padding:6px 0; gap:2px; text-align:left }
   .slim .dock > #nowSong > * { display:block; padding:0 12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
@@ -1119,7 +1124,7 @@
     <button id="tBalance" type="button" aria-expanded="false" aria-controls="balance" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>Balance</button>
     <button id="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class=go><polygon points="5 3 19 12 5 21 5 3"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class=halt><rect x="4" y="4" width="16" height="16"/></svg><span id="playText">Play</span><small id="playWhat"></small></button>
     <button id="record" class="record" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>Record<small id="recordWhat" hidden></small></button>
-    <button id="camBtn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span id="camWhat">Camera</span></button>
+    <button id="camBtn" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span><span id="camWhat">No</span> <span id="camHow">camera</span></span></button>
     <button id="autoWrite" type="button" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Auto Write</button>
     <button id="reenable" type="button" aria-label="Re-enable automation" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>Re-enable</button>
   </div>
@@ -3253,6 +3258,13 @@ function setTakePref(key, value) {
   try { localStorage.setItem('stagerig_take', JSON.stringify(takePrefs)); } catch (e) {}
   updateTake();
 }
+// "Sound only" counts for every take until a camera is ready or the player asks for one. Its word stands on the camera button meanwhile.
+app.noCamera = takePrefs.soundOnly === true;
+function soundOnly(on) {
+  app.noCamera = on;
+  if (Boolean(takePrefs.soundOnly) !== on) setTakePref('soundOnly', on);
+}
+function filmWanted() { return takePrefs.film && !app.noCamera; }
 
 function takePhase() {
   var s = app.state, take = s.take || 'idle';
@@ -3263,26 +3275,27 @@ function takePhase() {
 function canClap() {
   return Boolean(app.state.demo || app.state.can_import) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
-// What the camera phone is doing, for the line above Record. Empty without one.
+// What the camera phone is doing, for the line above Record.
 function filmText() {
   var camera = app.state.camera;
-  if (!camera || !takePrefs.film) return '';
+  if (!filmWanted()) return 'Sound only.';
+  if (!camera) return 'No camera.';
   if (camera.state === 'sending' || camera.state === 'short') return camera.film;
-  return camera.text || (camera.ready ? 'Camera ready.' : '');
+  return camera.text || (camera.ready ? 'Camera ready.' : 'No camera.');
 }
-// The PC says what is wrong with a phone that is in use. Since its start it may know of none, but this phone remembers that it
-// had a camera. Nobody waits for a video where none was ever, or where somebody has closed its page meanwhile.
-function cameraMissing(camera) {
-  return camera && !camera.ready && Boolean(camera.text || takePrefs.camera && !app.camSeen);
+// The two words on the camera button. They are always there, so nobody has to guess whether the next take gets a video.
+function cameraWords(camera) {
+  return camera && camera.ready && filmWanted() ? ['Camera', 'ready'] : !filmWanted() ? ['Sound', 'only'] :
+    camera && camera.text && !camera.ready ? ['Check', 'camera'] : ['No', 'camera'];
 }
-function takeCommand(type, soundOnly, told, id) {
+function takeCommand(type, silent, told, id) {  // silent: this take goes without the camera.
   var onTake = /Take$|^retake$/.test(type);
   // The second tap of a double tap must not hit what the button has become.
   // Stop never waits for the answer to an earlier tap.
   if (app.takeBusy && (app.takeBusy === type || !/^stop/.test(type)) || onTake && Date.now() - app.takeSince < 400) return;
   var intent = {type: type}, camera = app.state.camera;
-  // A camera that is in use but not ready comes first, before anything is recorded. "Without it" counts until it is back.
-  if (/^(recordTake|retake)$/.test(type) && takePrefs.film && !soundOnly && !app.noCamera && cameraMissing(camera)) return openCameraDialog(type);
+  // Without a phone that films the question comes before anything is recorded. "Sound only" counts until a camera is ready.
+  if (/^(recordTake|retake)$/.test(type) && filmWanted() && !silent && !(camera && camera.ready)) return openCameraDialog(type);
   if (id) intent.id = id;
   // The PC ignores a tap that was made on an older picture of the take.
   if (onTake) intent.step = app.state.take_step;
@@ -3290,14 +3303,14 @@ function takeCommand(type, soundOnly, told, id) {
     intent.bars = takePrefs.bars;
     intent.silentReview = true;
     intent.clapper = app.flash = takePrefs.clapper && canClap();
-    intent.film = takePrefs.film && !soundOnly && !app.noCamera;
+    intent.film = filmWanted() && !silent;
     if (type === 'recordTake') {
       intent.from = takePrefs.from;
       intent.part = Song.part();
     }
     Cover.mine = false;  // Preview is opt-in. The player may already be working on another song.
   }
-  app.wanted = intent.film && camera ? type : '';  // If the camera doesn't start, this phone gets the sheet.
+  app.wanted = intent.film ? type : '';  // If the camera doesn't start, this phone gets the sheet.
   haptic(16);
   app.takeBusy = type;
   updateTake();
@@ -3314,7 +3327,7 @@ function lastBar(end) { return Math.ceil(end / (app.state.beats_per_bar || 4) - 
 
 // What stands in the way of the next take, one thing at a time. Empty while all is well.
 function problem() {
-  var s = app.state, camera = takePrefs.film && s.camera;
+  var s = app.state, camera = filmWanted() && s.camera;
   if (app.linkDown) return GONE;
   if (!s.connected) return 'Open Ableton Live to record.';
   if (s.storage_error) return s.storage_error;
@@ -3415,7 +3428,9 @@ function updateTakeBar() {
   setText('takeSay', say);
   // The video of this take. While nothing is wrong, "Filming" is all there is to say.
   var watching = !$('cover').hidden;  // Then the same words are right above.
-  setText('takeFilm', film && !lost && !watching && phase !== 'countIn' && phase !== 'noFilm' ? film.film : '');
+  var runs = /^(countIn|recording)$/.test(s.take || ''), films = film && /^(asked|filming)$/.test(film.state);
+  setText('takeFilm', lost || watching || phase === 'noFilm' || phase === 'countIn' && !runs ? '' : runs && !films ? 'Sound only, no video' :
+    phase === 'countIn' && film.state === 'asked' || !film ? '' : film.film);
   var waiting = phase === 'playing' || phase === 'review';
   // While the take plays, Listen's place holds Stop, so Keep and Redo don't move under a finger.
   var listen = phase === 'playing' ? 'Stop' : Cover.there() ? 'Preview' : 'Listen';
@@ -4040,20 +4055,18 @@ function updateTake() {
   $('recPanel').hidden = !options || !idle;
   if ($('recPanel').hidden) $('recClick').hidden = true;
   // Its state stands on the button, so on Stage no line comes and goes for it.
-  var camera = s.camera, look = !camera ? 'Off' : camera.ready ? 'Ready ' + (camera.format || '') : camera.here === false ? 'Connect' : 'Check';
-  setText('camWhat', !camera ? 'Camera' : look.split(' ')[0]);
-  setName('camBtn', 'aria-label', 'Camera ' + look.trim());
-  $('camBtn').classList.toggle('wrong', Boolean(camera) && !camera.ready);
+  var camera = s.camera, words = cameraWords(camera), able = words[1] === 'ready';
+  var look = !camera ? 'Off' : camera.ready ? 'Ready ' + (camera.format || '') : camera.here === false ? 'Connect' : 'Check';
+  setText('camWhat', words[0]);
+  setText('camHow', words[1]);
+  setName('camBtn', 'aria-label', words.join(' ') + (able && camera.format ? ', ' + camera.format : ''));
+  $('camBtn').classList.toggle('wrong', words[0] === 'Check');
+  $('camBtn').classList.toggle('able', able);
   var its = Boolean(wrong) && Boolean(camera) && wrong === camera.text;
   setText('planAct', look);
   $('planAct').hidden = !its;
   $('planLine').classList.toggle('has-act', its);
-  if (!camera) app.camSeen = false;
-  else if (camera.ready) {
-    app.noCamera = false;
-    app.camSeen = true;
-    if (!takePrefs.camera) setTakePref('camera', true);
-  }
+  if (camera && camera.ready && app.noCamera) soundOnly(false);
   if (phase === 'noFilm' && app.wanted) { app.takeSince = Date.now(); openCameraDialog(app.wanted); }
   if (phase === 'noFilm' || phase === 'recording') app.wanted = '';
   // Somebody else began to record, and Stop has to be in reach.
@@ -4063,7 +4076,7 @@ function updateTake() {
   // A part that is being rehearsed can go straight to recording.
   $('record').disabled = off || !s.can_record || playing && !own;
   setText('takeHelp', wrong || planText());
-  var what = [part && Song.partBars(), takePrefs.film && s.camera && s.camera.ready && (part ? 'filmed' : 'with the camera')].filter(Boolean).join(', ');
+  var what = [part && Song.partBars(), !able ? 'sound only' : part ? 'filmed' : 'with the camera'].filter(Boolean).join(', ');
   if (playing && !own) what = 'stop first';
   setText('recordWhat', what);
   $('recordWhat').hidden = !what;
@@ -4296,20 +4309,30 @@ $('film').onchange = function() { setTakePref('film', this.checked); };
 // How the camera phone gets here, and what stands in its way. wanted is the tap on Record or Redo that this sheet came before: then it
 // offers to go on without the camera, and goes by itself as soon as that is ready.
 function openCameraDialog(wanted) {
-  var timer, box, waiting = false, setup = false, shown = '', host = '', last = {}, since = Date.now(), turned = 0, failed = app.state.film_failed;
+  var timer, box, waiting = false, setup = false, shown = '', host = '', last = {}, stays = false, since = Date.now(), turned = 0, failed = app.state.film_failed;
   var camera = app.state.camera, away = !camera || !camera.ready;
   function here() { return box === $('camText') && $('backdrop').classList.contains('open'); }
   function leave() {
     closeDialog();
     if (takePhase() === 'noFilm') takeCommand('stopTake');
   }
-  function ask(what) {
+  function ask(what, then) {
     if (waiting) return;
     waiting = true;
     var tapped = Date.now();
     request('/api/camera', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({do:what})}).then(function(r) {
       if (!r.ok) notify(errorText(r));
+      else if (then) then();
     }).catch(function() { notify(unanswered(tapped)); }).then(function() { waiting = false; look(); });
+  }
+  // This phone becomes the camera. Its page is another one, because browsers give no camera to this one.
+  function filmHere() {
+    if (Date.now() - since < 400) return;
+    if (app.state.demo) { notify('The demo has a camera of its own.'); return; }
+    soundOnly(false);
+    // On the Home Screen iOS takes the camera away while it films, so there the page opens in Safari. That works only right after a tap.
+    if (last.on && navigator.standalone && open('/film', '_blank')) return;
+    if (last.on) location.href = '/film'; else ask('on', function() { location.href = '/film'; });
   }
   function look() {
     clearTimeout(timer);
@@ -4320,7 +4343,6 @@ function openCameraDialog(wanted) {
     if (!here()) return;
     last = c;
     if (!c.ready) { away = true; failed = ''; }  // What is wrong now counts more than why it did not start.
-    if (wanted && !c.on) return leave();
     var back = Boolean(wanted && c.ready && away);  // The sheet says so and goes. Nothing records by itself.
     if (back) setText('dialogTitle', 'The camera is ready');
     if (back) setTimeout(function() {
@@ -4330,7 +4352,9 @@ function openCameraDialog(wanted) {
     }, 1200);
     var test = c.test, running = Boolean(test && test.state === 'running'), scan = Boolean(c.on && c.firewall_ok && !c.here && !c.error && c.url !== '');
     setup = setup && scan;
-    setText('camText', !c.on ? 'Put a second phone on a stand. It films every take by itself, and the video comes to the PC. Nothing goes online.' :
+    if (wanted && !back && !stays) setText('dialogTitle', c.on && c.here ? 'The camera is not ready' : 'No phone is filming');
+    setText('camText', !c.on ? wanted ? 'This take would have sound and no video. Connect the phone that films, or go on without one.' :
+      'Put a second phone on a stand. It films every take by itself, and the video comes to the PC. Nothing goes online.' :
       c.error || failed || (!c.firewall_ok ? 'The PC keeps the camera phone out. Open Third Hand there and click Allow the camera phone.' :
       c.url === '' && !c.here ? 'The PC is in no network now, so no phone can reach it.' :
       setup ? 'Scan this with the iPhone that films. After three steps Safari warns no more. ' + (c.hint || '') :
@@ -4362,6 +4386,8 @@ function openCameraDialog(wanted) {
       $('camLines').innerHTML = lines.map(function(line) { return '<li>' + escAttr(line) + '</li>'; }).join('');
     }
     $('camOn').hidden = c.on;
+    // Only a phone that isn't there yet can be this one, and a PC with a mouse is none.
+    $('camHere').hidden = Boolean(c.here || c.on && !c.firewall_ok || c.error) || !matchMedia('(pointer: coarse)').matches;
     $('camTest').hidden = !c.on || Boolean(wanted) || !running && (!c.ready || Boolean(test && test.state === 'sending'));
     setText('camTest', running ? 'Stop the test' : test ? 'Test again' : 'Test the camera');
     $('camTest').dataset.go = running ? 'stop' : 'test';
@@ -4373,16 +4399,18 @@ function openCameraDialog(wanted) {
     $('camStay').hidden = !stay || $('camOff').hidden;
     setText('camStay', stay);
     $('camChoice').hidden = $('camSkip').hidden = !wanted || back;
+    $('camWait').hidden = !c.on;
   }
-  openDialog(wanted ? 'The camera is not ready' : 'Camera phone',
+  openDialog(wanted ? camera && camera.here ? 'The camera is not ready' : 'No phone is filming' : 'Camera phone',
     '<div class="pair"><img id="camCode" alt="Code for the camera phone" hidden><div class="how"><div id="camText" class="help" role="status">Looking for the camera…</div>' +
     '<p id="camWay" class="help" hidden>Or open <b id="camUrl" class="num">https://000.000.000.000:0000</b> there<span id="camType"> and type <b id="camPin" class="num">000 000</b></span>.</p><details id="camTestLog" class="rare" hidden><summary>Last camera test</summary><ul id="camLines"></ul></details>' +
     '<div id="camSide" class="side" hidden><a id="camProfile" class="cta" href="/third-hand.mobileconfig" hidden>Profile for iPhone</a><button type="button" id="camNew" class="cta"></button></div>' +
-    '<button type="button" id="camOn" class="cta primary" hidden>Turn on the camera</button>' +
+    '<button type="button" id="camOn" class="cta primary" hidden>' + (wanted ? 'Connect a phone' : 'Turn on the camera') + '</button>' +
+    '<button type="button" id="camHere" class="cta" hidden>Film with this phone</button>' +
     '<button type="button" id="camTest" class="cta" hidden></button><button type="button" id="camOff" class="cta" aria-describedby="camStay" hidden>Turn off the camera</button>' +
     '<span id="camStay" class="help" hidden></span>' +
     '<div class="side" id="camChoice" hidden><button type="button" id="camSkip" class="cta" hidden>' +
-      (wanted === 'retake' ? 'Redo' : 'Record') + ' audio only</button><button type="button" class="cta primary" id="camWait">Wait for camera</button></div></div></div>',
+      (wanted === 'retake' ? 'Redo' : 'Record') + ' sound only</button><button type="button" class="cta primary" id="camWait">Wait for camera</button></div></div></div>',
     function(sheet) {
       sheet.classList.add('wide');
       box = $('camText');
@@ -4399,22 +4427,25 @@ function openCameraDialog(wanted) {
         $('dlgClose').onclick = function() { if (Date.now() - since > 400) leave(); };
         $('camWait').onclick = function() {
           if (Date.now() - since < 400) return;
-          setText('dialogTitle', 'Waiting for camera');
+          stays = true;
+          setText('dialogTitle', 'Waiting for the camera');
           this.disabled = true;
           look();
         };
         $('camSkip').onclick = function() {
           if (Date.now() - since < 400) return;
           closeDialog();
-          app.noCamera = true;
+          soundOnly(true);
           takeCommand(wanted, true);
         };
       }
-      $('camOn').onclick = function() { ask('on'); };
+      $('camOn').onclick = function() { if (wanted && Date.now() - since < 400) return; soundOnly(false); ask('on'); };
+      $('camHere').onclick = filmHere;
       $('camOff').onclick = function() { ask('off'); };
       $('camTest').onclick = function() { ask(this.dataset.go); };
       // What the page knows already is there at once, so that nothing moves when the answer comes.
       if (camera) show({on:true, firewall_ok:true, here:camera.here !== false, ready:camera.ready, text:camera.text || 'Scan the code with the phone that will film.'});
+      else show({on:false, firewall_ok:true, here:false, ready:false});
       look();
     });
 }
@@ -4536,7 +4567,7 @@ $('takeListen').onclick=function(){
   else if (Cover.there()) { Cover.open(); updateTake(); }
   else takeCommand('replayTake');
 };
-$('takeSound').onclick=function(){takeCommand(app.state.take === 'review' ? 'retake' : 'recordTake', true);};
+$('takeSound').onclick=function(){soundOnly(true);takeCommand(app.state.take === 'review' ? 'retake' : 'recordTake', true);};
 $('cueStrip').onclick=function(){
   var now=cueState().now;
   if(now) openNotes(now);

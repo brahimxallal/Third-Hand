@@ -41,6 +41,7 @@ _BOOK_TAPS = {"openTake": "open", "renameTake": "rename", "deleteTake": "delete"
               "recapture": "recapture"}
 _TAKE_TAPS = ("recordTake", "retake", "stopTake", "keepTake", "replayTake")
 FILM_WAIT = 5  # Seconds the camera phone has for its first picture.
+NO_CAMERA = "No phone is set up to film, so this take would have sound and no video."
 FADE = 1.0     # Seconds that a take of only a part goes on after its last bar. The video fades out there.
 STEMS_WAIT = 3  # Seconds that the parts of a sound may take. After that the video gets the whole mix alone.
 _TAKE_RANK = {"countIn": 0, "recording": 1, "playing": 2, "review": 2, "idle": 3}
@@ -845,11 +846,12 @@ class Performance:
     # Its first picture comes before Live counts in, so the video always covers the whole take.
 
     def _film_first(self, kind, intent):
-        """True if this record or redo has to wait for the camera."""
-        camera = self.rig.camera
-        if intent.get("film") is not True or not camera or not camera.expected():
+        """True if this record or redo has to wait for the camera, or for the player to say that it goes without one."""
+        if intent.get("film") is not True:
             return False
-        trouble = camera.trouble()
+        camera = self.rig.camera
+        # Whoever asked for a film hears it before the take, never after. A take without one is recorded only when the player said so.
+        trouble = camera.trouble() if camera and camera.expected() else NO_CAMERA
         if trouble:
             self._no_film(trouble)
             return True
