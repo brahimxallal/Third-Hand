@@ -446,12 +446,12 @@ class DaemonTests(unittest.TestCase):
                 except Trouble as trouble:
                     self.assertEqual(trouble.code, code)
 
-    def test_what_the_site_said_counts_for_a_minute(self):
+    def test_what_the_site_said_counts_for_five_minutes(self):
         """Its addresses are signed and end after a while."""
         clock, asked = Clock(), []
         with patch.object(studio_daemon, "time", clock), patch.object(studio_daemon, "youtube") as youtube:
             youtube.return_value.__enter__.return_value.extract_info = lambda url, download: asked.append(url) or {"duration": 200}
-            for seconds in (0, 59, 2):
+            for seconds in (0, 299, 2):
                 clock.now += seconds
                 self.worker.find("abcdefghijk")
         self.assertEqual(asked, ["https://www.youtube.com/watch?v=abcdefghijk"] * 2)

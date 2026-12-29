@@ -119,7 +119,8 @@ class BetweenSongsTests(Case):
         w.until(lambda: w.active == "Beta")
         self.assertTrue(w.live.playing)
 
-    def test_live_keeps_the_tracks_of_the_open_list(self):
+    def test_live_keeps_only_the_song_that_is_on(self):
+        """The songs of the open list are on the disk. Their tracks would only pile up in the set."""
         w = self.world()
         alpha, beta, _ = w.save("Alpha", "Beta", "Gamma")
         w.tap("set", op="add", item=alpha)
@@ -127,7 +128,7 @@ class BetweenSongsTests(Case):
             w.load(title)
             w.until(lambda: w.active == title)
         keep = w.orders("load")[-1]["keep"]
-        self.assertEqual([w.library.version(version)["file"][9:21] in keep for version in (alpha, beta)], [True, False])
+        self.assertEqual([w.library.version(version)["file"][9:21] in keep for version in (alpha, beta)], [False, False])
 
     def test_play_on_a_row(self):
         w = self.world()
@@ -436,7 +437,6 @@ class SetlistTests(Case):
         home = w.songs.home()["set"]
         self.assertEqual(home["songs"][1]["why"], "This recording can't be downloaded. Choose another version.")
         self.assertEqual((home["missing"], home["total"], w.live.loads), (1, 3, []))
-        w.until(lambda: [r["live"] for r in w.songs.home()["set"]["songs"]] == [True, False, True])  # As muted tracks.
         behave(w.studio, seconds=8)
         w.tap("prepare")
         self.assertEqual({state for _, state in self.end(w)}, {"offline"})

@@ -23,6 +23,14 @@ ALPHA, BETA, GAMMA = "yt:alpha000000", "yt:beta0000000", "yt:gamma000000"
 NO_INTERNET = "Waits for internet"
 
 
+def no_room(w):
+    """The PC has too little memory to listen to a song, until stop(). Downloads go on."""
+    real = w.songs._may
+    held = patch.object(w.songs, "_may", lambda lane, wait="": lane is not w.songs.hear and real(lane, wait))
+    held.start()
+    return held
+
+
 class PlaysAtOnceTests(Case):
     def draft(self, w, title="Alpha"):
         """A typed song that is on in Live, while its analysis stands still."""
@@ -161,15 +169,15 @@ class PlaysAtOnceTests(Case):
                 w.close()
                 self.folder = self.folder.parent / title
 
-    def test_the_songs_of_a_whole_list_join_live_once_and_leave_one_file_each(self):
+    def test_the_songs_of_a_whole_list_leave_one_file_each_and_nothing_in_live(self):
         w = self.world()
         for title in ("Alpha", "Beta"):
             w.tap("set", op="add", text=title)
         w.tap("prepare")
-        w.until(lambda: w.row(0)["live"] and w.row(1)["live"])
+        w.until(lambda: len(w.prepared()) == 2)
         w.settle()
         files = {w.library.version(w.row(n)["rendition"])["file"] for n in (0, 1)}
-        self.assertEqual({order["file"] for order in w.orders("load", "prepare")}, files)
+        self.assertEqual(w.orders("load", "prepare"), [])
         self.assertEqual({path.name for path in (w.root / "Music").iterdir()}, files)
         self.assertEqual((w.fetched(), w.prepared()), ([ALPHA, BETA], [ALPHA, BETA]))
 
@@ -274,12 +282,12 @@ class PlaysAtOnceTests(Case):
 
     def test_a_full_disk_is_told_at_once_for_every_song(self):
         w = self.world()
-        w.play()
+        hold = no_room(w)
         for title in ("Alpha", "Beta"):
             w.tap("grab", text=title)
         w.until(lambda: w.row(0)["draft"] and w.row(1)["draft"])
         w.settle()
-        w.stop()
+        hold.stop()
         with patch("studio_device.free", return_value=100_000_000), patch.object(song, "free", return_value=100_000_000):
             w.seconds(7)
             w.until(lambda: w.row(0)["why"] and w.row(1)["why"])
@@ -302,10 +310,10 @@ class PlaysAtOnceTests(Case):
 
     def test_a_song_whose_chords_were_not_found_is_heard_again_on_a_tap(self):
         w = self.world()
-        w.play()
+        hold = no_room(w)
         w.tap("grab", text="Alpha")
         w.until(lambda: w.row()["draft"])
-        w.stop()
+        hold.stop()
         with patch("studio_device.free", return_value=100_000_000), patch.object(song, "free", return_value=100_000_000):
             w.seconds(7)
             w.until(lambda: w.row()["offer"] == "space")
@@ -358,7 +366,8 @@ class PlaysAtOnceTests(Case):
         self.assertEqual([w.row(n)["why"] for n in (3, 0)],
                          ["No beat found, so this song has no chords.", "The chords couldn't be found. Tap Try again."])
 
-    def test_nobody_listens_while_live_plays(self):
+    def test_a_song_is_heard_while_live_plays(self):
+        """With one thread, see Networks. Only a take keeps everything waiting."""
         w = self.world()
         w.save("Zulu")
         w.load("Zulu")
@@ -366,16 +375,9 @@ class PlaysAtOnceTests(Case):
         w.play()
         w.seconds(1)
         w.tap("grab", text="Alpha")
-        w.until(lambda: w.row()["live"])  # It is there to be played, right after the running song.
-        w.seconds(5)
-        w.settle()
-        self.assertEqual((w.prepared().count(ALPHA), w.row()["draft"], w.row()["why"]), (0, True, ""))
-        said = [event for event in w.events if event["event"] == "audio-guard-deferred"]
-        self.assertEqual([(event["kind"], event["reason"]) for event in said], [("analysis", "Live plays")])
-        self.assertEqual(said[0]["flowId"], w.jobs.last("analysis", w.row()["rendition"])["id"])
-        w.stop()
-        w.seconds(7)
-        w.until(lambda: not w.row()["draft"])
+        w.until(lambda: not w.row()["draft"] and w.row()["state"] == "offline")
+        self.assertEqual((w.prepared().count(ALPHA), w.row()["why"], w.live.playing), (1, "", True))
+        self.assertIn(["pace", "gentle"], log(w.studio))
 
     def test_live_plays_its_own_song_first(self):
         """The one that is on goes first, then those of the open list. A song that no list has waits for a list."""
@@ -383,15 +385,17 @@ class PlaysAtOnceTests(Case):
         w.save("Zulu")
         w.load("Zulu")
         w.until(lambda: w.active == "Zulu")
-        w.play()
+        w.play()  # Or each new song would go on in Live.
         w.seconds(1)
+        hold = no_room(w)
         for title in ("Alpha", "Beta", "Gamma"):
             w.tap("grab", text=title)
-            w.until(lambda: w.row()["live"])
+            w.until(lambda: w.row()["draft"])
         w.tap("set", op="remove", item=w.row(0)["id"])  # Gamma
         w.tap("play", item=w.row(1)["id"], go="stop")   # Alpha
         w.until(lambda: w.active == "Alpha")
         behave(w.studio, seconds=8, step=0.02)
+        hold.stop()
         w.seconds(7)
         w.until(lambda: len(w.prepared()) == 3)
         w.settle()
@@ -721,13 +725,13 @@ class NeverBehindTests(Case):
 
     def test_a_song_is_not_heard_while_its_recording_is_fetched(self):
         w = self.world()
-        w.play()
+        hold = no_room(w)
         w.tap("grab", text="https://youtu.be/alpha000000")
         w.until(lambda: w.row()["draft"])
         behave(w.studio, seconds=8, stay=[ALPHA, "decoding"])
         w.tap("grab", text="https://youtu.be/alpha000000?t=2")
         w.until(lambda: len(w.fetched()) == 2)
-        w.stop()
+        hold.stop()
         w.seconds(7)
         said = w.now["seq"]
         time.sleep(0.3)
