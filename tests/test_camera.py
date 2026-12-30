@@ -1173,7 +1173,7 @@ class SecureTests(PageCase):
         for body, page in ((b"no picture", "a"), (picture, "other")):
             self.assertEqual(json.loads(self.phone("POST", "/api/look?page=" + page, body, **kind)[1]), {"watched": False})
         self.assertEqual(self.phone("POST", "/api/look?page=a", picture, Cookie="", **kind)[0], 403)
-        self.assertEqual(self.request("GET", "/api/camera/look", who="band").status, 401)
+        self.assertEqual(self.request("GET", "/api/camera/look", who="band").status, 403)
         # The other side, but never in the middle of a film.
         self.assertEqual(self.request("POST", "/api/camera", {"do": "turn"}).status, 200)
         self.assertEqual(json.loads(self.phone("POST", "/api/camera", hello)[1])["side"], "user")

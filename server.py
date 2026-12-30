@@ -3506,8 +3506,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif do == "turn":
                 why = rig.camera.turn() if rig.camera else "The camera is off."
                 if why:
-                    raise Refused(why, "refused")
-                self._send_json({"ok": True})
+                    self._refuse(why, 409)
+                else:
+                    self._send_json({"ok": True})
             elif do in ("test", "stop"):
                 self._test_camera(do == "test")
             else:
