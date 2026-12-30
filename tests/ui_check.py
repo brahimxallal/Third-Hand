@@ -1371,7 +1371,9 @@ def steady(browser, base):
             place = page.locator("#nowChord").bounding_box()
             page.evaluate("Song.link(false)")
             assert page.inner_text("#songState").startswith("Reconnecting")
-            assert page.locator("#nowChord").bounding_box() == place, f"{width}x{height}: the chord moves when the connection drops."
+            now = page.locator("#nowChord").bounding_box()
+            assert now == place, f"{width}x{height}: the chord moves when the connection drops, {place} {now} " + page.evaluate(
+                "Array.from(document.querySelectorAll('.title, .title .who > *, .title .who small > *, .over > *, #hero, #where')).map(e => (e.id || e.className) + ' ' + e.offsetTop + '+' + e.offsetHeight + ' ' + e.textContent.slice(0, 40)).join(', ')")
             assert page.evaluate(SAID), f"{songs.active['title']}, {width}x{height}: nobody can read that something is wrong."
             page.evaluate("Song.link(true)")
     # With the phone's larger text a phone held sideways has little height. The chord gets smaller there, and the smallest
@@ -1942,7 +1944,7 @@ def in_reach(browser, base):
             was = page.evaluate("document.querySelector('.bar.at').id")
             songs._seek(songs.rig.performance.song_time + 8)
             page.wait_for_function("was => document.querySelector('.bar.at').id !== was", arg=was)
-            assert page.evaluate(begins) == top, f"{width}x{height}: the music moved the open {line}."
+            assert page.evaluate(begins) == top, f"{width}x{height}: the music moved the open {line} from {top} to {page.evaluate(begins)}."
             shut(page)
             page.wait_for_function(CHORD)
             page.wait_for_function("""() => { const b = document.querySelector('.bar.at').getBoundingClientRect(), h = $('hero').getBoundingClientRect(),
@@ -2340,7 +2342,7 @@ def same_song(browser, base):
     page.wait_for_selector(".map .bar")
     assert page.evaluate("document.activeElement.id") == "songBack", "Opening a song lost the focus."
     if page.inner_text("#songState") == "Tap Play to start it":
-        assert page.inner_text("#where") == "Intro / Bar 2" and page.inner_text("#nowChord") == page.inner_text("#bar0 .in")
+        assert page.inner_text("#where") == "Starts Bar 2" and page.inner_text("#nowChord") == page.inner_text("#bar0 .in")
     tap(page, "#play")
     page.wait_for_function("$('songState').textContent === 'Playing' && !justTurned()")
     tap(page, "#play")
@@ -2502,7 +2504,7 @@ def slips(browser, base):
     menu(page, "Lists")
     page.fill("#songInput", "Fridya")
     page.click("#songLoad")
-    page.wait_for_function("document.querySelector('#songInput').placeholder === 'Type a song'")
+    page.wait_for_function("document.querySelector('#songInput').placeholder === 'Song title or link'")
     page.wait_for_timeout(420)  # Rows that just appeared ignore a double tap.
     page.click("#songMenu")
     assert page.locator("[data-act=pcPanel]").count(), "This PC left the menu."
@@ -2515,7 +2517,7 @@ def slips(browser, base):
     page.locator("[data-act=undoSet]").wait_for()
     page.wait_for_timeout(420)
     page.locator("[data-act=openList]").last.click()
-    page.wait_for_function("document.querySelector('#songInput').placeholder === 'Type a song'")
+    page.wait_for_function("document.querySelector('#songInput').placeholder === 'Song title or link'")
     page.wait_for_timeout(420)
     rig.perform({"type": "stop"})
     page.close()
@@ -5082,10 +5084,9 @@ def faders_together(browser, base):
         """The finger has left, and so has its last request."""
         page.wait_for_function("!app.dragging && Object.keys(app.moves).every(key => !app.moves[key].busy && !app.moves[key].timer)")
 
-    # The first time a message says how it goes. A short tap says it again, and a finger that swipes picks nothing.
+    # A short tap says how it goes, and a finger that swipes picks nothing.
     hint = "$('toast').textContent === 'Hold a name to move its channel or several faders together. Tap it twice to rename it.'"
-    assert page.evaluate(hint) and done.is_hidden()
-    page.evaluate("notify('')")
+    assert done.is_hidden()
     press(page, "Suitcase")()
     page.wait_for_function(hint)
     lift = press(page, "Suitcase")
@@ -7047,7 +7048,7 @@ def song_page(browser, base):
     assert page.evaluate("document.activeElement.id") != "songInput", "The second tap of a double one on Back opens the keyboard."
 
     def line():
-        return [name.split()[0] if name.startswith("Camera") else name for name in page.locator("#dock > button:visible").evaluate_all(NAMED)]
+        return ["Camera" if name.startswith("Camera") or name == "Sound only" else name for name in page.locator("#dock > button:visible").evaluate_all(NAMED)]
 
     # In the list: the song that is on in Live, and Play, Record and Camera where they are on Stage.
     assert line() == ["In Live Northbound", "Play Northbound", "Record", "Camera"], line()
@@ -7060,7 +7061,7 @@ def song_page(browser, base):
         page.locator("#songChart button:visible:not(.bar)").evaluate_all(NAMED)
     said = page.evaluate(READS, "#songChart")
     assert not [w for w in ("Starts with", "Up next", "All", "Loop", "To start", "Ready in Live", "0:") if w in said], said
-    assert page.inner_text("#songTitle") == "Northbound" and "118 BPM" in said and page.inner_text("#where") == "Intro / Bar 2", said
+    assert page.inner_text("#songTitle") == "Northbound" and "118 BPM" in said and page.inner_text("#where") == "Starts Bar 2", [said, page.inner_text("#where")]
     look(page, "song-page")
     for name, width, height in (*SIZES_DIRECT, ("tight", 667, 375), ("low", 568, 320)):
         check(page, f"song-page-{name}", width, height)

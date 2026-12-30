@@ -161,7 +161,7 @@
 .title .meta { place-self:center end; display:flex; flex-wrap:nowrap; justify-content:flex-end; gap:0 8px; margin-left:8px; font-size:13px; line-height:1.25; color:var(--ink-2); white-space:nowrap; flex-shrink:0 }
 .title #songStart:not([hidden]) + .meta { display:none }
 @media (max-width:480px) {
-  .title .who:has(+ #songStart:not([hidden])) .state:not(.say):not(:empty) ~ #songKind { display:none }
+  .title.asks .state:not(.say):not(:empty) ~ #songKind { display:none }
   .big-text .dock.browsing-songs > #nowSong:not([hidden]) { flex-basis:100%; flex-flow:row; align-items:center; justify-content:flex-start }
   .big-text .dock.browsing-songs > #nowSong:not([hidden]) ~ button:not([hidden]) { flex:1 1 0 }
   .big-text .dock.browsing-songs > #nowSong b { -webkit-line-clamp:1 }

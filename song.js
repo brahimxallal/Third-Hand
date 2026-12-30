@@ -697,6 +697,7 @@ var Song = (function() {
       // Stop keeps its place in the line below, so another song than the one that plays starts from up here.
       var other = Boolean(viewing) && plays(), asks = other && sure === viewing.rendition;
       if (id('songStart').hidden === other) id('songStart').hidden = !other;
+      id('title').classList.toggle('asks', other);
       setText('songStart', asks ? 'Switch?' : 'Play this');
       if (drawn.asks !== asks) { drawn.asks = asks; id('songStart').setAttribute('aria-label', asks ? 'Switch to this song?' : 'Play this song'); }
       markPart(sectionAt(t));
