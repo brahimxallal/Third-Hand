@@ -52,6 +52,7 @@ jobs:
       - run: mkdir shots
       - run: python tests/ui_check.py shots
       - run: python tests/camera_check.py shots
+        if: ${{ !cancelled() }}  # The camera is worth its own answer.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

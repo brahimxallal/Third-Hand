@@ -3604,7 +3604,8 @@ def camera_sheet(browser, base):
         for width, height in ((390, 844), (320, 568), (844, 390), (667, 375), (568, 320), (1280, 800)):
             page.set_viewport_size({"width": width, "height": height})
             drawn(page)
-            assert page.evaluate("$('dialog').scrollHeight <= $('dialog').clientHeight + 1"), f"The camera sheet scrolls at {width}x{height}."
+            assert page.evaluate("$('dialog').scrollHeight <= $('dialog').clientHeight + 1"), f"The camera sheet scrolls at {width}x{height}: " + page.evaluate(
+                "$('dialog').scrollHeight + ' in ' + $('dialog').clientHeight + ' ' + Array.from($('dialog').querySelectorAll('*')).filter(e => e.offsetHeight && !e.children.length).map(e => e.offsetHeight + ' ' + e.textContent.slice(0, 60)).join(', ')")
             covered = page.evaluate("""() => ['panicBtn', 'play'].filter(id => {
                 const sheet = $('dialog').getBoundingClientRect(), at = $(id).getBoundingClientRect(), x = at.left + at.width / 2, y = at.top + at.height / 2;
                 return x > sheet.left && x < sheet.right && y > sheet.top - 4 && y < sheet.bottom + 4; })""")
@@ -8278,6 +8279,13 @@ def stream(browser):
 FAILED, SHARED = [], None
 
 
+# What a page shows, for a failure that nobody can watch.
+STANDS = """() => JSON.stringify({size: innerWidth + 'x' + innerHeight, focus: document.activeElement && (document.activeElement.id || document.activeElement.outerHTML.slice(0, 80)),
+    toast: (document.getElementById('toast') || {}).textContent, dialog: document.querySelector('#dialog[open], .backdrop:not([hidden]) #dialog') ? document.getElementById('dialog').innerText.slice(0, 400) : '',
+    buttons: Array.from(document.querySelectorAll('button')).filter(b => b.offsetWidth).slice(0, 60).map(b => (b.id ? '#' + b.id + ':' : '') + (b.innerText || b.ariaLabel || '').trim().slice(0, 24)).join(' | '),
+    text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 500)})"""
+
+
 def step(check, *args):
     """One check after the other, also after one that failed, so a single run tells everything that is wrong."""
     begun = time.monotonic()
@@ -8286,6 +8294,10 @@ def step(check, *args):
     except Exception:
         traceback.print_exc()
         FAILED.append(check.__name__)
+        pages = [page for context in args[0].contexts for page in context.pages] if hasattr(args[0], "contexts") else [SHARED]
+        for page in pages:
+            with contextlib.suppress(Exception):
+                print("  on", page.url, page.evaluate(STANDS), flush=True)
         with contextlib.suppress(Exception):  # What it left behind would only make the next one fail.
             server.rig.perform({"type": "stop"})
             server.rig.camera = None
