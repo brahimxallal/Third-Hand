@@ -64,6 +64,12 @@ strings = re.findall(r"'((?:[^'\\\n]|\\.)*)'", re.sub(r"(?m)(^|\s)//.*$", "", sc
 marks = "".join(re.sub(r"(?s)<(script|style)\b.*?</\1>|<!--.*?-->", "", page) for page in (html, band))
 said = " ".join([s for s in strings if " " in s] + re.findall(r">([^<>]+)<", marks) + re.findall(r'(?:aria-label|title|placeholder)="([^"]*)"', marks))
 jargon = set(re.findall(r"Wi-?Fi|\bOSC\b|\bSSE\b|\bfirewall\b|PowerShell|\bterminal\b|\bport \d|\bscript\b|\bpackets\b", said, re.I))
+# Two things on one page that share a name take each other's value without a word.
+own = [n for line in re.sub(r"(?m)(^|\s)//.*$", "", read("camera.js")).splitlines() if re.match(r"var |(?:async )?function ", line)
+       for n in re.findall(r"^(?:var|(?:async )?function) (\w+)|, (\w+)(?= =)", line if line.startswith("var") else line.split("(")[0])]
+own = [a or b for a, b in own]
+twice = sorted({n for n in own if own.count(n) > 1})
+check("Every name on the camera page once", not twice and len(own) > 100, f"{len(own)} names" if not twice else ", ".join(twice))
 check("Zero words of a technician", not jargon, "plain words" if not jargon else ", ".join(sorted(jargon)))
 check("Zero hardcoded gear names", not re.search(r"keystation|oxygen|montage|modx", pages + srv, re.I), "100% dynamic auto-mapping")
 

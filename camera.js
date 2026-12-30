@@ -142,7 +142,7 @@ function follow(answer) {
   wrong = answer.wrong.replace(/(\d) /g, '$1\u00a0');  // A number and its unit stay on one line.
   way = answer.way;
   gets = answer.gets;
-  watched = Boolean(answer.watched);
+  viewed = Boolean(answer.watched);
   if (answer.side && answer.side !== facing && !rolling && !answer.roll) turn(answer.side);
   choose();
   films.slice().forEach(function(f) { if (answer.films.indexOf(f.key) < 0) f.drop(); });
@@ -724,11 +724,11 @@ function filmLive(key) {
 /* === What the player sees on another phone === */
 // Small pictures of what is on this page, while somebody looks. They are drawn from the picture that is here anyway, so the camera, the film and
 // its times stay as they are. While it films there are fewer, and none at all while the clocks are compared after a film.
-var watched = false, comparing = false;
+var viewed = false, comparing = false;
 async function mirror() {
   var canvas = document.createElement('canvas'), brush = canvas.getContext('2d', {alpha: false}), pause = 0;
   for (;;) {
-    if (!watched || comparing || link !== 'on' || state !== 'ready' || document.hidden || !video.videoWidth) { await sleep(150); continue; }
+    if (!viewed || comparing || link !== 'on' || state !== 'ready' || document.hidden || !video.videoWidth) { await sleep(150); continue; }
     var begun = performance.now(), every = rolling ? 250 : 80, share = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
     try {
       var w = Math.round(video.videoWidth * share), h = Math.round(video.videoHeight * share);
@@ -737,7 +737,7 @@ async function mirror() {
       var picture = await new Promise(function(done) { canvas.toBlob(done, 'image/jpeg', .6); });
       if (picture) {
         var r = await post('/api/look?page=' + page, picture, 3000, 'image/jpeg');
-        if (r.status === 200) watched = Boolean(r.data.watched);
+        if (r.status === 200) viewed = Boolean(r.data.watched);
       }
       pause = 0;
     } catch (e) { pause = 1000; }
