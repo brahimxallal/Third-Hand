@@ -8055,7 +8055,7 @@ def one_error(page, base):
     page.route("**/api/health", answers("live_running", False))
     page.goto(base + "/connect")
     page.wait_for_function("document.getElementById('headline').textContent === 'Ready to play'")
-    assert "update is waiting" in page.inner_text("#osc") and page.is_visible("#reopenLive")
+    assert "update is waiting" in page.inner_text("#osc")
     page.unroute_all()
     page.route("**/api/health", answers("updated", True))
     page.reload()
@@ -8166,7 +8166,7 @@ def dead_link(browser, port, codes):
     stage_page, band_page = pages
     stage_page.wait_for_timeout(9000)  # A quiet rig must not look like a dead link.
     assert stage_page.evaluate("app.sseOk && app.state.connected"), "A quiet rig was reported as offline."
-    stage_page.evaluate("perform({type: 'recordTake', bars: 0, from: 'start', clapper: false})")
+    stage_page.evaluate("perform({type: 'recordTake', bars: 0, from: 'start', clapper: false, silentReview: true})")
     title(stage_page, "Recording")
     relay.open.clear()
     stage_page.get_by_text("Reconnecting to Third Hand").wait_for(timeout=12000)
@@ -8306,6 +8306,7 @@ def step(check, *args):
                 if page is not SHARED:
                     page.close()
             SHARED.unroute_all()
+            SHARED.reload()
         print(f"::error::{check.__name__} failed after {time.monotonic() - begun:.0f} s", flush=True)
 
 

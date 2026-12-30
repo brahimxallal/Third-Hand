@@ -38,6 +38,7 @@ jobs:
           python -c "import xml.etree.ElementTree as ET; from qr_svg import qr_svg; s = qr_svg('http://192.168.137.1:8765'); ET.fromstring(s); print('QR SVG valid:', len(s), 'bytes')"
 
   browser:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -50,8 +51,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --quiet playwright==1.66.1 cryptography numpy imageio-ffmpeg==0.8.2
       - run: mkdir shots
-      - run: python tests/ui_check.py shots
-      - run: python tests/camera_check.py shots
+      - run: python -u tests/ui_check.py shots
+      - run: python -u tests/camera_check.py shots
         if: ${{ !cancelled() }}  # The camera is worth its own answer.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
