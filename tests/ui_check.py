@@ -8041,7 +8041,8 @@ def one_error(page, base):
     check(page, "update-waiting", 960, 690)
     page.unroute_all()
 
-    # Live still answers with the older script. That isn't ready, and a script somebody changed needs Repair in sight.
+    # Live still answers with the older script. The player can play, and the update waits in sight. A script somebody
+    # changed needs Repair in sight.
     def answers(status, ok):
         def health(route):
             data = route.fetch().json()
@@ -8051,8 +8052,8 @@ def one_error(page, base):
 
     page.route("**/api/health", answers("live_running", False))
     page.goto(base + "/connect")
-    page.wait_for_function("document.getElementById('headline').textContent === 'Close Live to finish'")
-    assert "update is waiting" in page.inner_text("#osc") and "close it" in page.inner_text("#guidance")
+    page.wait_for_function("document.getElementById('headline').textContent === 'Ready to play'")
+    assert "update is waiting" in page.inner_text("#osc") and page.is_visible("#reopenLive")
     page.unroute_all()
     page.route("**/api/health", answers("updated", True))
     page.reload()
