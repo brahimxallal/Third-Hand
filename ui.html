@@ -640,6 +640,8 @@
     #camCode { flex:none }
     #camSee { max-height:34vh }
   }
+  @media(max-height:600px) and (max-width:359px) { #camCode { width:148px } }
+  @media(max-height:340px) and (min-width:520px) { .slim.on-chart > #playLine { display:none } }  /* The song needs this height. */
   @media(max-height:480px) and (min-width:560px) {
     .dialog.wide { max-width:720px }
     .dialog.wide .dialog-body { padding:12px 16px }
@@ -932,10 +934,9 @@
     .slim > .rail { grid-row:1 } .slim > #playLine { grid-row:2 } .slim > #rigNotice { grid-row:3 } .slim > #cueStrip { grid-row:4 }
     .slim > .workspace { grid-row:5 } .slim > #playLine,.slim > #rigNotice,.slim > #cueStrip,.slim > .workspace { grid-column:1 }
     .slim:not(.alone) > .rail > .rail-btn.kill { flex:0 0 83px; width:83px; min-width:83px; padding:0 }
-    .slim > .dock { grid-row:2 / 6; grid-column:2; width:84px; box-sizing:border-box; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
+    .slim > .dock { grid-row:2 / 6; grid-column:2; min-width:84px; box-sizing:border-box; flex-flow:column; overflow-y:auto; border-top:0; border-left:1px solid var(--hairline) }
     .slim .dock > button:not([hidden]) { width:100%; min-width:0; min-height:44px; padding:2px 1px; gap:2px }
-    .slim.big-text > .dock:not(.browsing-songs) { width:auto; min-width:84px }  /* Large words need their own room. */
-    .slim.big-text .dock:not(.browsing-songs) > button:not([hidden]) { width:6.4em; min-width:100% }
+    .slim .dock:not(.browsing-songs) > button:not([hidden]) { width:6.4em; min-width:83px }  /* As wide as Panic above, and wider for large text. */
     .play-keys { margin:4px 0 4px 10px }
     .slim .dock > #nowSong > * { padding:0 6px }
     .slim .dock > #nowSong b { font-size:13px; -webkit-line-clamp:3 }

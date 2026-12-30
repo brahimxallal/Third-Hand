@@ -693,7 +693,10 @@ var Song = (function() {
     var state = stateText(live);
     setText('songState', state);
     if (!band) {
-      if (drawn.usual !== USUAL.test(state)) id('songState').classList.toggle('say', drawn.usual = USUAL.test(state));
+      if (drawn.usual !== USUAL.test(state)) {
+        id('songState').classList.toggle('say', drawn.usual = USUAL.test(state));
+        id('title').classList.toggle('says', !drawn.usual);
+      }
       // Stop keeps its place in the line below, so another song than the one that plays starts from up here.
       var other = Boolean(viewing) && plays(), asks = other && sure === viewing.rendition;
       if (id('songStart').hidden === other) id('songStart').hidden = !other;

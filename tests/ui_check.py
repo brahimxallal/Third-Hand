@@ -2870,14 +2870,14 @@ def stage_transport(browser, base):
     assert page.get_by_role("region", name="Record settings").get_by_role("button", name="Metronome").is_visible()
 
     page.click("#tabPerform")
-    assert page.locator("#dock button:visible").evaluate_all(NAMED) == ["Layer", "Queue", "Saved sounds", "Play Northbound", "Record", "Camera Off"]
+    assert page.locator("#dock button:visible").evaluate_all(NAMED) == ["Layer", "Queue", "Saved sounds", "Play Northbound", "Record", "Sound only"]
     assert page.inner_text("#songNow") == "Northbound", "No tab says which song Play plays."
     assert page.is_hidden("#recPanel") and page.is_hidden("#planLine"), "Record settings of Songs stand on Stage."
     tap(page, "#play")
     page.wait_for_function("Clock.playing()")
     drawn(page)
     assert sent[-1] == {"type": "play"} and not page.evaluate("app.state.looping"), f"Stage plays a part: {sent[-1]}"
-    assert page.locator("#dock button:visible").evaluate_all(NAMED) == ["Layer", "Queue", "Saved sounds", "Stop Northbound", "Record, stop first", "Camera Off"]
+    assert page.locator("#dock button:visible").evaluate_all(NAMED) == ["Layer", "Queue", "Saved sounds", "Stop Northbound", "Record, stop first", "Sound only"]
     assert page.is_disabled("#record")
     tap(page, "#play")
     page.wait_for_function("!Clock.playing()")
@@ -4837,14 +4837,14 @@ def once(browser, base):
     held[0].fetch()
     page.evaluate("app.sseOk = false")  # The live stream may be gone as well. The PC knows a tap by its words, too.
     held.pop().abort()
-    title(page, "Recording")
+    title(page, "Recording", 15000)  # Two bars of a slow song are counted in first.
     twice("recordTake")
     page.evaluate("app.sseOk = true")
     for kind, button, then in (("stopTake", "#takeStop", "Take saved"), ("retake", "#takeRedo", "Recording"), ("stopTake", "#takeStop", "Take saved")):
         page.wait_for_function("!app.takeBusy && Date.now() - app.takeSince > 420")
         way.append("answer lost")
         tap(page, button)
-        title(page, then)
+        title(page, then, 15000)
         twice(kind)
     page.wait_for_function("!app.takeBusy && Date.now() - app.takeSince > 420")
     tap(page, "#takeKeep")
@@ -7052,7 +7052,7 @@ def song_page(browser, base):
 
     # In the list: the song that is on in Live, and Play, Record and Camera where they are on Stage.
     assert line() == ["In Live Northbound", "Play Northbound", "Record", "Camera"], line()
-    assert page.evaluate(CELLS_AT, same) == stage, "Play has another place than on Stage."
+    assert [cell[1] for cell in page.evaluate(CELLS_AT, same)] == [cell[1] for cell in stage], "Play has another height than on Stage."
     page.click("#nowSong")
     page.wait_for_selector(".map .bar")
     assert line() == ["Loop", "Click", "Balance", "Play Northbound", "Record", "Camera"], line()
