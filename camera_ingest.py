@@ -368,7 +368,7 @@ class Whip:
     def rescue(self):
         """Films that were written when Third Hand stopped. The program ended with it, so their files are as far as they came."""
         for name in {file.name.partition("-")[0] for file in self._files("*")}:
-            if name == "test":  # Only the window that is open now can show the film of a camera test.
+            if name == "test":  # From the camera test of older versions.
                 for file in self._files(name):
                     file.unlink(missing_ok=True)
             else:
@@ -523,7 +523,7 @@ class Whip:
 
     def _film(self, film, before):
         """From the switch to the name of the file. Everything that waits for the program or the disk is done here."""
-        camera, name, why, begun = self.camera, "test" if film.test else film.key, "", False
+        camera, name, why, begun = self.camera, film.key, "", False
         if before:
             before.thread.join(10)  # The program writes one film at a time.
         try:
@@ -591,7 +591,7 @@ class Whip:
             elif time.monotonic() - heard > LOST:
                 return "broke"
             film.heard = time.monotonic()
-            film.size = sum(file.stat().st_size for file in self._files("test" if film.test else film.key))
+            film.size = sum(file.stat().st_size for file in self._files(film.key))
             if film.size > FILM_LIMIT:
                 return "long"
         return ""
@@ -606,7 +606,7 @@ class Whip:
 
     def keep(self, film, why):
         """The film gets out of the folder of the program, with what is known about it."""
-        camera, files = self.camera, self._whole("test" if film.test else film.key)
+        camera, files = self.camera, self._whole(film.key)
         found, file = files[0]
         if found["frames"] and film.start is None and film.origin is not None and found["ntp"] is not None:
             film.start = (found["ntp"] + found["first"]) * 1000 - film.origin
@@ -619,7 +619,7 @@ class Whip:
             film.facts.update(began=film.seen - .3, unsure=.3, rate=1.0, steady=True)
         try:
             publish(file, film.part)
-        except OSError:  # The film of a camera test can go to another disk.
+        except OSError:  # The videos can be on another disk.
             shutil.move(file, film.part)
         for _, rest in files[1:]:  # The program begins another file when the clock of the phone jumps.
             _again(rest.unlink)

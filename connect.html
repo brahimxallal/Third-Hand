@@ -63,8 +63,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible 
 #camOn,#camOff,#next { margin-top:16px }
 #wifiOffer { justify-content:center; margin-top:16px }
 #camOn,#wifiOn,#wifiFix { background:#141517; color:#fff; border-color:#141517 }
-#camLines { list-style:none; margin:10px 0 0; padding:0; font-size:14px; color:#b6bcc6 }
-#camVideo { display:block; width:100%; max-height:300px; margin-top:12px; background:#000 }
 .checks { display:flex; flex-direction:column; justify-content:center; gap:20px }
 .row { border-top:1px solid #373b42; padding-top:16px }
 .row h2::before { content:""; display:inline-block; width:9px; height:9px; background:#f5b700; margin-right:10px; border-radius:50% }
@@ -148,10 +146,6 @@ details .actions { margin-bottom:14px }
         <button id="stageOn" hidden>Get ready for a stage</button>
         <button id="wifiOff" hidden>Turn off this Wi-Fi</button></div>
       <div class="row" id="camRow" hidden><h2>Camera phone</h2><p id="camText"></p><p id="camNote"></p>
-        <ul id="camLines"></ul>
-        <video id="camVideo" controls playsinline preload="metadata" hidden></video>
-        <p id="camCant" hidden>This browser can’t show the camera’s 4K video. That changes nothing for your finished videos.</p>
-        <button id="camTest">Test the camera</button>
         <button id="camAllow" hidden>Allow the camera phone</button></div>
       <p id="rigNotice" role="alert"></p>
       <p id="feedback" role="status"></p>
@@ -193,7 +187,7 @@ details .actions { margin-bottom:14px }
 </main>
 <script>
 var $ = function(id) { return document.getElementById(id); };
-var role = 'control', network = [], pins = {}, cam = {}, camList = '', link = '', busy = false, stopped = false, changed = false, locked = false, looks = true, release = '', timer;
+var role = 'control', network = [], pins = {}, cam = {}, link = '', busy = false, stopped = false, changed = false, locked = false, looks = true, release = '', timer;
 // away: the part in the browser that has a page for the time without Third Hand, see away.js. lost: questions in a row without an answer.
 var away = null, lost = 0, installing = false;
 var asked = false, asking = false;  // Whether this window has let Windows ask by itself, and whether the question is there now.
@@ -317,30 +311,12 @@ function showCamera(here, slow) {
 function showFilm() {
   $('camRow').hidden = !cam.on;
   if (!cam.on) return;
-  var test = cam.test, running = Boolean(test && test.state === 'running');
   $('camRow').classList.toggle('ok', cam.ready && cam.firewall_ok);
   $('camText').textContent = cam.firewall_ok ? cam.text + (cam.ready && cam.picture ? ' ' + cam.picture : '') + ' Videos are saved in ' + cam.folder + '. ' + (cam.disk || '') :
     asking ? 'Windows asks now. Click Yes, so the camera phone can connect.' :
     link === 'blocked' ? 'The camera phone can connect as soon as you allow phone connections.' : 'Windows keeps the camera phone out. Click the button, then Yes.';
   $('camAllow').hidden = cam.firewall_ok || asking || link === 'blocked';  // The button for the phones asks for both.
-  $('camTest').hidden = !running && (!cam.ready || Boolean(test && test.state === 'sending'));
   $('camNote').textContent = cam.on && cam.note || '';
-  $('camTest').textContent = running ? 'Stop the test' : test ? 'Test again' : 'Test the camera';
-  var lines = JSON.stringify(test && test.lines || []);
-  if (lines !== camList) {
-    camList = lines;
-    $('camLines').innerHTML = '';
-    (test && test.lines || []).forEach(function(text) {
-      $('camLines').appendChild(document.createElement('li')).textContent = text;
-    });
-  }
-  var video = Boolean(test && test.video);
-  if (video === $('camVideo').hidden) {
-    $('camVideo').hidden = !video;
-    $('camCant').hidden = true;
-    if (video) $('camVideo').src = '/api/local/camera-test.mp4?' + Date.now();
-    else $('camVideo').removeAttribute('src');
-  }
 }
 function updateNetwork(net) {
   var list = net.endpoints;
@@ -544,11 +520,6 @@ addEventListener('focus', function() { if (tries > 0 && own === 'offer' && !open
 $('wifiOff').onclick = function() { mine = false; action('wifi-off'); };
 $('camOn').onclick = function() { action('camera-on'); };
 $('camOff').onclick = function() { action('camera-off'); };
-// Not every PC can show HEVC. A browser then says so, or finds a video without a picture.
-$('camVideo').onerror = $('camVideo').onloadedmetadata = function(e) {
-  $('camCant').hidden = !this.getAttribute('src') || e.type !== 'error' && this.videoWidth > 0;
-};
-$('camTest').onclick = function() { action(cam.test && cam.test.state === 'running' ? 'camera-stop' : 'camera-test'); };
 $('network').onchange = function() { picked = this.value; showCode(); };
 $('copy').onclick = function() {
   var button = this;

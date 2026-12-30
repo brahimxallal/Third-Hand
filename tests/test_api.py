@@ -361,8 +361,8 @@ class RefusalTests(Case):
                 patch.object(server, "ensure_ableton_osc_installed", return_value={"ok": False, "status": "blocked", "error": "No."}), \
                 patch.object(server.ableton_setup, "live_program", return_value=None):
             for path, body, who, status, code in (
-                    ("/api/camera", {"do": "on"}, "control", 500, "failed"), ("/api/camera", {"do": "test"}, "control", 409, "refused"),
-                    ("/api/local/camera-on", {}, "pc", 500, "failed"), ("/api/local/camera-test", {}, "pc", 409, "refused"),
+                    ("/api/camera", {"do": "on"}, "control", 500, "failed"),
+                    ("/api/local/camera-on", {}, "pc", 500, "failed"),
                     ("/api/local/install-osc", {}, "pc", 409, "refused"), ("/api/local/versions-on", {}, "pc", 409, "refused"),
                     ("/api/local/versions-now", {}, "pc", 409, "refused"), ("/api/local/open-live", {}, "pc", 409, "refused")):
                 with self.subTest(path=path, body=body):
@@ -376,9 +376,9 @@ class RefusalTests(Case):
             self.assertEqual(self.answer("POST", "/api/local/install-osc", {}, who="pc"), (202, {"ok": True, "status": "live_running", "backup": False}))
 
     def test_a_recording_in_the_way_says_what_goes_on(self):
-        self.rig.camera, self.rig.performance.take, self.rig.is_playing = Mock(test=None), "recording", True
+        self.rig.camera, self.rig.performance.take, self.rig.is_playing = Mock(view=lambda: {"state": "filming"}), "recording", True
         with patch.object(server, "DEMO", False):
-            status, body = self.answer("POST", "/api/camera", {"do": "test"})
+            status, body = self.answer("POST", "/api/camera", {"do": "off"})
         self.refused((status, body), 409, "recording")
         self.assertEqual(body["currentState"], {"take": "recording", "recording": True, "playing": True})
 
@@ -1318,8 +1318,8 @@ class DescriptionTests(Case):
         """The player of films in a browser reads it, and nobody else."""
         film = Path(self.folder, "test.mp4")
         film.write_bytes(b"0123456789")
-        self.rig.camera = SimpleNamespace(test=SimpleNamespace(path=film))
-        response = self.request("GET", "/api/local/camera-test.mp4", who="pc", headers={"Range": "bytes=20-"})
+        self.rig.camera = SimpleNamespace(covers=SimpleNamespace(known={}, file=lambda *asked: film))
+        response = self.request("GET", "/api/cover/k1/video", headers={"Range": "bytes=20-"})
         self.assertEqual((response.status, response.headers["Content-Range"], response.read()), (416, "bytes */10", b""))
         for scheme in ("http", "https"):
             for _, path, about in self.operations(scheme):

@@ -235,6 +235,61 @@ class FilmTests(Phone):
         self.assertEqual(self.camera.piece("trial", 0, b"abcd"), (0, ""))
         self.assertEqual(self.videos(), [])
 
+    def test_a_phone_that_connects_is_checked_by_itself(self):
+        """Nobody has to test anything. What would cost the finished video is said before the first take, and goes by itself."""
+        self.say(hello=True, state="start")
+        self.assertEqual((self.camera.view()["ready"], self.camera.view()["checking"]), (False, True))
+        self.say(state="trying")
+        self.assertTrue(self.camera.view()["checking"])
+        size = {"width": 3840, "height": 2160, "fps": 30, "codec": "hevc"}
+        self.say(trip=6, **size)
+        self.assertEqual((self.camera.view()["ready"], self.camera.view()["checking"], self.camera.view()["warn"]), (True, False, False))
+        # The short film comes in parts, and is gone once the PC has read it.
+        short = film(3840, 2160, pictures(1))
+        half = len(short) // 2
+        for at, part in ((0, short[:half]), (half, short[half:])):
+            self.assertEqual(self.camera.piece("trial", at, part, 0, len(short)), (0, ""))
+        self.assertIs(self.camera.proof, True)
+        self.assertFalse((self.folder / "camera" / "trial.part").exists())
+        self.assertEqual(self.camera.window()["picture"], "It films in 4K (3840 × 2160) at 30 pictures a second.")
+        # A connection that is too slow for the timing, and one that only costs sharpness.
+        self.say(trip=80, **size)
+        self.assertTrue(self.camera.view()["warn"])
+        self.assertIn("in time with the sound", self.camera.view()["text"])
+        self.say(trip=6, sharp=.6, **size)
+        self.assertFalse(self.camera.view()["warn"])
+        self.assertIn("less sharp", self.camera.view()["text"])
+        self.say(trip=6, sharp=1, **size)
+        self.assertEqual(self.camera.view()["text"], "")
+        # What the PC can't read warns too, until the next one or another page.
+        self.camera.piece("trial", 0, b"no film", 0, 7)
+        self.assertTrue(self.camera.view()["ready"] and self.camera.view()["warn"])
+        self.assertIn("update the browser", self.camera.view()["text"])
+        self.say(page="two", hello=True, **size)
+        self.assertFalse(self.camera.view()["warn"])
+
+    def test_parts_of_two_short_films_never_mix(self):
+        self.say(hello=True)
+        self.camera.piece("trial", 0, b"abcd", 0, 8)
+        self.camera.piece("trial", 0, b"efgh", 0, 9)
+        self.camera.piece("trial", 4, b"abcd", 0, 8)
+        self.assertIsNone(self.camera.proof)
+        self.camera.piece("trial", 0, b"a" * (camera.TRIAL + 1), 0, camera.TRIAL + 1)
+        self.assertEqual((self.camera.proof, len(self.camera._trial)), (None, 0))
+
+    def test_a_folder_that_windows_protects_is_found_before_the_first_take(self):
+        self.say(hello=True)
+        self.camera.tick()
+        self.assertEqual((self.camera.view()["ready"], self.videos()), (True, []))
+        self.say(page="two", hello=True)
+        with patch.object(Path, "write_bytes", side_effect=PermissionError):
+            self.camera.tick()
+            self.assertEqual((self.camera.view()["ready"], self.camera.stuck), (False, "blocked"))
+        self.now += 6
+        self.camera.heard = self.now
+        self.camera.tick()
+        self.assertEqual((self.camera.view()["ready"], self.camera.stuck), (True, ""))
+
     def test_a_take_that_never_began_leaves_nothing(self):
         key = self.film()
         self.camera.piece(key, 0, b"abcd")
@@ -386,14 +441,6 @@ class FinishedTests(Phone):
 
     def offered(self):
         return [v["key"] for v in self.say()["videos"]]
-
-    def test_a_camera_check_does_not_replace_the_saved_performance(self):
-        key = self.film(test=True)
-        self.camera.piece(key, 0, b"test", 3.5)
-        self.camera.cut(key)
-        self.finish(key, 4)
-        self.assertTrue(self.camera.test.path.is_file())
-        self.assertEqual(self.offered(), [])
 
     def test_missing_audio_never_offers_the_camera_original_or_an_older_take(self):
         self.make(self.take())
@@ -648,7 +695,7 @@ class ShelfTests(Phone):
 
 class TroubleTests(Phone):
     def test_a_camera_that_nobody_uses_waits_for_its_phone_and_is_no_trouble(self):
-        nobody = {"ready": False, "here": False, "text": "", "format": "", "film": "", "state": "", "take": 0, "cover": None}
+        nobody = {"ready": False, "here": False, "checking": False, "warn": False, "text": "", "format": "", "film": "", "state": "", "take": 0, "cover": None}
         self.assertEqual(self.camera.view(), nobody)
         self.say(hello=True)
         self.assertEqual(self.camera.view(), dict(nobody, ready=True, here=True))
@@ -788,51 +835,6 @@ class TroubleTests(Phone):
         self.camera.close()
         self.assertFalse(Camera.was_on(self.folder / "camera"))
 
-    def test_the_camera_test_ends_by_itself_and_says_what_arrived(self):
-        self.say(hello=True)
-        key = self.camera.roll(test=True)
-        self.say(rolling=key, browser="iPhone Version/26.1 Mobile/15E148 Safari/604.1")
-        self.assertEqual(self.started, [])  # No take waits for it.
-        self.camera.piece(key, 0, b"abcd", 5)
-        self.assertEqual(self.camera.window()["test"]["state"], "running")
-        self.now += camera.TEST_SECONDS + 1
-        self.camera.tick()
-        self.assertIsNone(self.camera.roll_key)
-        self.finish(key, 4, pause=.1)
-        test = self.camera.window()["test"]
-        self.assertEqual((test["state"], test["video"]), ("done", True))
-        self.assertIn("Picture 1920 × 1080 (Full HD), 30.0 pictures a second, H.264.", test["lines"])
-        self.assertIn("Phone: Safari 26.1.", test["lines"])
-        self.assertEqual(self.videos(), [])
-
-    def test_the_camera_test_counts_what_is_really_in_the_file(self):
-        def tested(data, **more):
-            self.say(hello=True, width=3840, height=2160, fps=30)
-            key = self.camera.roll(test=True)
-            self.say(rolling=key)
-            self.camera.piece(key, 0, data, 5)
-            self.camera.cut(key)
-            self.finish(key, len(data), **{"seconds": 10, "width": 3840, "height": 2160, "codec": "hevc", "frames": 301, **more})
-            return "\n".join(self.camera.window()["test"]["lines"])
-
-        lines = tested(film(3840, 2160, pictures(10, 29.8)))
-        self.assertIn("Picture 3840 × 2160 (4K), 29.8 pictures a second, HEVC.", lines)
-        self.assertIn("No picture is missing.", lines)  # Two less in ten seconds is only the camera's own clock.
-        self.assertNotIn("too slow", lines)
-        # The phone says that all is well, and the file says something else.
-        lines = tested(film(1920, 1080, pictures(10, without={*range(100, 111), *range(200, 265)})), pause=.4)
-        self.assertIn("Picture 1920 × 1080 (Full HD), 22.4 pictures a second, HEVC.", lines)
-        self.assertIn("76 of 300 pictures are missing. The longest pause was 2.20 s.", lines)
-        self.assertIn("switch off Low Power Mode", lines)  # Nothing gets lost on the way, so the phone was too slow.
-        lines = tested(film(3840, 2160, pictures(10)), sharp=.42)
-        self.assertIn("The connection was too slow, so the video has 42 % of the best quality.", lines)
-        # An upright video lies on its side in the file.
-        self.assertIn("Picture 2160 × 3840 (4K)", tested(film(3840, 2160, pictures(10)), width=2160, height=3840))
-        self.assertIn("Picture 3840 × 2160 (4K), 30.1", tested(b"no video"))
-        nested = b""
-        for _ in range(3000):
-            nested = box(b"moov", nested)
-        self.assertIn("Picture 3840 × 2160 (4K), 30.1", tested(nested))
 
 
 class PhaseTests(Phone):
@@ -914,25 +916,6 @@ class PhaseTests(Phone):
         self.assertEqual(self.say("two", "q", hello=True)["phase"], "ready")
         self.finish(key, 4)
         self.assertEqual(self.say("two", "q")["phase"], "ready")
-
-    def test_a_camera_test_counts_its_seconds_and_is_not_a_take(self):
-        self.say(hello=True)
-        key = self.camera.roll(test=True)
-        self.assertEqual(self.phase()[0], "ready")
-        self.assertEqual(self.phase(rolling=key), ("recording", 0))
-        self.camera.piece(key, 0, b"abcd", 5)
-        self.camera.cut(key)
-        self.assertEqual(self.phase()[0], "uploading")
-        self.finish(key, 4)
-        self.assertEqual(self.phase()[0], "ready")
-
-    def test_a_camera_test_that_comes_live_is_not_edited(self):
-        self.say(hello=True)
-        key = self.camera.roll(test=True)
-        self.camera.films[key].way = Mock()
-        self.camera.begun(self.camera.films[key], self.camera.page)
-        self.camera.cut(key)
-        self.assertEqual((list(self.camera.films), self.phase()[0]), ([key], "ready"))
 
     def test_the_rig_never_waits_for_the_camera(self):
         """It asks with its own lock in its hand, and the camera may just be deleting a film."""
@@ -1266,8 +1249,7 @@ class SecureTests(PageCase):
         for who, status in (("band", 403), ("stranger", 401)):
             for method, path, body in (("GET", "/api/camera", None), ("GET", "/api/camera/code.svg", None), ("POST", "/api/camera", {"do": "off"})):
                 self.assertEqual(self.request(method, path, body, who=who).status, status, (who, path))
-        status, said = self.answer("POST", "/api/camera", {"do": "test"})
-        self.assertEqual((status, said["ok"], said["error"]["message"]), (409, False, "Scan the code with the camera phone first."))
+        self.assertEqual(self.answer("POST", "/api/camera", {"do": "test"})[0], 400)
         self.assertEqual(self.answer("POST", "/api/camera", {"do": "forget"})[0], 400)
         self.assertEqual(self.answer("POST", "/api/camera", {"do": "off"}), (200, {"ok": True}))
         self.assertIsNone(self.rig.camera)
@@ -1279,7 +1261,6 @@ class SecureTests(PageCase):
         self.assertEqual(self.request("GET", "/api/qr.svg?role=camera&text=127.0.0.1", who="pc").status, 200)
         self.assertEqual(self.request("GET", "/api/qr.svg?role=camera&text=192.0.2.8", who="pc").status, 400)
         self.assertEqual(self.request("GET", "/api/qr.svg?role=camera&text=127.0.0.1").status, 403)
-        self.assertEqual(self.request("GET", "/api/local/camera-test.mp4").status, 404)
 
     def test_a_film_that_is_not_here_yet_keeps_the_camera_on(self):
         filming, coming = "It films now. Stop the take first.", "The video of the last take is still coming in."
@@ -1294,12 +1275,13 @@ class SecureTests(PageCase):
             self.assertEqual(self.answer("POST", "/api/camera", {"do": "off"}), (200, {"ok": True}))
             self.assertIsNone(server.rig.camera)
 
-    def test_the_test_video_can_be_played_in_parts(self):
-        self.turn_on().test = Mock(path=self.data / "test.mp4")
-        (self.data / "test.mp4").write_bytes(b"0123456789")
+    def test_a_video_can_be_played_in_parts(self):
+        made = self.turn_on().covers.known["k1"] = cover.Cover("k1", self.data / "Take.mp4", {})
+        made.state = "ready"
+        made.out.write_bytes(b"0123456789")
         for asked, status, body in (("", 200, b"0123456789"), ("bytes=2-4", 206, b"234"), ("bytes=7-", 206, b"789"),
                                     ("bytes=20-", 416, b"")):
-            response = self.request("GET", "/api/local/camera-test.mp4", who="pc", headers={"Range": asked})
+            response = self.request("GET", "/api/cover/k1/video", headers={"Range": asked})
             self.assertEqual((response.status, response.read()), (status, body))
 
     def test_only_the_player_gets_the_video_of_a_take(self):

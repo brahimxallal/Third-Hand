@@ -1133,8 +1133,8 @@ class Covers:
             files += [(file, 1) for file in (self.folder / "scratch").iterdir()]
         with suppress(OSError):  # Live's script puts the notes of a take there, see _played().
             files += [(file, 1) for file in Path(tempfile.gettempdir()).glob("stagerig-notes-*.json")]
-        if start:  # Only the window that is open now can show the video of a camera test.
-            files += [(self.folder / name, 0) for name in ("test.mp4", "test.part")]
+        if start:  # What a short check left behind, also one of an older version.
+            files += [(self.folder / name, 0) for name in ("test.mp4", "test.part", "trial.part")]
         gone = size = 0
         for file, days in files:
             with suppress(OSError):

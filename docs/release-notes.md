@@ -10,6 +10,8 @@ Version 3.0 rebuilds the Stage, Mixer and Songs tabs, and it works where there i
 
 - The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no phone can film when you tap Record, Third Hand asks first, and any phone that is connected can become the camera with **Film with this phone**.
 - Tap the camera's button on your phone, and you see what the camera phone sees. One tap there switches between its front and back camera.
+- While a take is filmed, a small live picture of the camera stands beside **Stop**. Tap it to see it big.
+- Nobody has to test the camera any more. Third Hand checks a phone by itself as soon as it connects, and the camera's button says **Check camera** if something would cost you the video.
 - The camera phone stays on its stand. After a call, another app or another phone that filmed for a while, it is the camera again by itself.
 - Android phones get their own short instructions for the camera page.
 - The finished video is ready much sooner on PCs without a graphics card that can help. 30 seconds of 4K took 52 seconds in our test and take 15 now.

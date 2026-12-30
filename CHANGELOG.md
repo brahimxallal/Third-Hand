@@ -52,6 +52,10 @@
   words there.
 - The camera's button always says what the next take gets: **Camera ready**, **No camera**, **Check camera** or **Sound only**. If no
   phone can film when you tap Record, a sheet asks first: connect a phone, film with this phone, or record sound only.
+- While a take is filmed, a small live picture of the camera stands beside **Stop**. A tap makes it big, and Stop stays in reach.
+- Third Hand checks a phone by itself as soon as it connects: whether the PC can read its video and save it, how fast the Wi-Fi is, and
+  how closely the clocks agree. The camera test and its button are gone. If you tap Record while the phone still gets ready, the take
+  begins by itself once it can film.
 - See on your own phone what the camera phone sees, and switch between its front and back camera. Tap the camera's button.
 - The camera phone stays on its stand. After a call, another app, a changed setting or another phone that filmed for a while, it is the
   camera again by itself, without a tap there.

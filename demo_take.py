@@ -222,7 +222,7 @@ class DemoCamera:
 
     def window(self):
         here = self.here()
-        return {"on": True, "here": here, "ready": here, "facing": self.facing, "error": "", "test": None, "text": self.trouble() or "Ready to film.",
+        return {"on": True, "here": here, "ready": here, "facing": self.facing, "error": "", "text": self.trouble() or "Ready to film.",
                 **({"picture": "It films in 4K (3840 × 2160) at 30 pictures a second."} if here else {})}
 
     def view(self):

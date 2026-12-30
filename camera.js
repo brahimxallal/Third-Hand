@@ -57,6 +57,8 @@ var tries = 0, again = 0, used = 0;  // How often it was tried, when it may be t
 var origin = 0;          // What the wall clock of this phone said when performance.now() began. WebRTC counts from there.
 var samples = [], wire = null, rewire = 0, pendingClock = new Map();
 var pipe = 0;            // Bytes a second that the Wi-Fi carried lately, 0 while nobody knows.
+var trip = 0;            // Ms to the PC and back in the quickest of many looks at its clock, 0 while nobody knows.
+var probe = null;        // The short film that showed what this camera can do. It also shows the PC what it will get.
 var made = {videos: [], making: false};  // What the PC has finished, newest first.
 var clip = null;         // The finished video that is loaded here, or on its way.
 var tapped = -1e9;       // When Save video was tapped.
@@ -77,6 +79,7 @@ async function post(path, body, ms, kind) {
 function report(more) {
   return Object.assign({page: page, phone: phone, state: state, browser: navigator.userAgent, width: camera.width,
     height: camera.height, fps: camera.fps, codec: camera.codec, facing: facing, seen: seen, way: proven ? 'whip' : 'pieces',
+    trip: trip, sharp: camera.bits ? bitsFor(camera.bits) / camera.bits : 1,
     rolling: rolling && rolling.begun ? rolling.key : '',
     film: rolling && rolling.begun ? {key: rolling.key, began: rolling.first || null, origin: rolling.live ? origin : null, sharp: rolling.sharp,
       clock: samples.slice(-45)} : null}, more);
@@ -210,6 +213,8 @@ async function burst(quick) {
   }
   return best;
 }
+// Too slow for a sharp picture, or for a video in time with the sound. The PC says so before a take, and this phone looks again soon.
+function weak() { return trip > 40 || Boolean(camera.bits) && bitsFor(camera.bits) < .9 * camera.bits; }
 // Again and again while this phone is ready, so that no take has to wait for it. A film fills the way to the PC, so there single looks do.
 async function compare() {
   var last = -1e9;
@@ -218,9 +223,12 @@ async function compare() {
     if (link === 'on' && !document.hidden) {
       connect();
       if (rolling) await look();
-      else if (performance.now() - last > 30000) {
-        await burst();
+      else if (performance.now() - last > (weak() ? 5000 : 30000)) {
+        var before = weak();
+        trip = await burst();
+        if (probe && !films.length && (before || !pipe)) await measure();
         last = performance.now();
+        if (before !== weak()) tell();
       }
     }
     await sleep(500);
@@ -446,7 +454,8 @@ async function tryOut(type, bits) {
   if (told && Math.abs(fps - told) < Math.min(3, .1 * told)) fps = told;
   var encoded = found.count / found.seconds, rate = Math.min(30, fps, encoded);
   if (!Number.isFinite(rate) || rate < 1) return null;
-  measure(slices);
+  probe = new Blob(slices);
+  measure();
   var keepsUp = encoded >= .9 * Math.min(30, fps);
   return {smooth: rate >= 23.5 && keepsUp, keepsUp: keepsUp, fps: rate,
     codec: found.codec[0] === 'h' ? 'hevc' : 'avc', width: found.width, height: found.height};
@@ -728,7 +737,8 @@ var viewed = false, comparing = false;
 async function mirror() {
   var canvas = document.createElement('canvas'), brush = canvas.getContext('2d', {alpha: false}), pause = 0;
   for (;;) {
-    if (!viewed || comparing || link !== 'on' || state !== 'ready' || document.hidden || !video.videoWidth) { await sleep(150); continue; }
+    // A Wi-Fi that is behind with the film gets no pictures beside it.
+    if (!viewed || comparing || held() > 8 * PIECE || link !== 'on' || state !== 'ready' || document.hidden || !video.videoWidth) { await sleep(150); continue; }
     var begun = performance.now(), every = rolling ? 250 : 80, share = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
     try {
       var w = Math.round(video.videoWidth * share), h = Math.round(video.videoHeight * share);
@@ -754,17 +764,25 @@ function noted(bytes, ms) {
   var now = bytes * 1000 / Math.max(1, ms);
   pipe = pipe ? pipe * 0.7 + now * 0.3 : now;
 }
-// Before the first film, the one that was made to try out the phone shows it. The PC doesn't keep that.
-async function measure(slices) {
-  var all = new Blob(slices);
-  for (var at = 0; at < all.size && at < 6 * PIECE && link === 'on' && !films.length; at += PIECE) {
+// Before the first film, the one that was made to try out the phone shows it. The PC looks whether it can read it, and doesn't keep it.
+var measured = Promise.resolve();
+function measure() { return measured = measured.then(sendProbe); }
+async function sendProbe() {
+  var all = probe;
+  for (var at = 0; all === probe && at < all.size && link === 'on' && !films.length; at += PIECE) {
     var part = all.slice(at, at + PIECE), before = performance.now();
     try {
-      await post('/api/piece?key=trial&at=0', part, 5000, 'application/octet-stream');
+      await post('/api/piece?key=trial&at=' + at + '&of=' + all.size, part, 5000, 'application/octet-stream');
       noted(part.size, performance.now() - before);
-    } catch (e) { return; }
+    } catch (e) {
+      if (performance.now() - before < 4900) return;
+      noted(part.size, 5000);  // So slow that not even this part arrived in time.
+      break;
+    }
   }
+  tell();
 }
+
 async function send() {
   for (;;) {
     var f = films.find(function(one) { return one.sent < one.size || one.whole; });

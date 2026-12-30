@@ -2954,23 +2954,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             shutil.copyfileobj(stream, self.wfile)
 
-    def _test_camera(self, start: bool):
-        camera = rig.camera
-        if not camera:
-            raise Refused("Turn the camera on first.", status=409)
-        running = camera.test and camera.test.key == camera.roll_key
-        if start and not running:
-            with rig.lock:
-                if rig.is_recording():
-                    raise Refused("Finish the take first.", "recording")
-                trouble = camera.trouble() if camera.expected() else "Scan the code with the camera phone first."
-                if trouble:
-                    raise Refused(trouble, status=409)
-                camera.roll(test=True)
-        elif not start and running:
-            camera.cut(camera.test.key)
-        self._send_json({"ok": True})
-
     def _open(self, what, trouble: str):
         """Something of Windows on the screen of the PC."""
         try:
@@ -3380,13 +3363,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/cover/"):
             self._send_cover(path[11:], "save" in parsed.query)
             return
-        if path == "/api/local/camera-test.mp4":
-            film = self._is_local_pc() and rig.camera and rig.camera.test
-            if film and film.path:
-                self._send_video(film.path)
-            else:
-                self._refuse("There is no test video.", 404)
-            return
         if path.startswith("/fonts/"):
             fname = os.path.basename(path)
             fpath = os.path.join(FONTS_DIR, fname)
@@ -3492,8 +3468,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rig.camera = DemoCamera(rig) if do == "on" else None
                 rig._schedule_broadcast()
                 self._send_json({"ok": True})
-            elif DEMO and do in ("test", "stop"):  # demo
-                self._refuse("The demo can't do this.", 409)
             elif do == "on":
                 self._done(camera_on(), 500)
             elif do == "off":
@@ -3509,8 +3483,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._refuse(why, 409)
                 else:
                     self._send_json({"ok": True})
-            elif do in ("test", "stop"):
-                self._test_camera(do == "test")
             else:
                 self._refuse(UNKNOWN, 400)
             return
@@ -3591,9 +3563,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if action == "camera-off":
                 camera_off()
                 self._send_json({"ok": True})
-                return
-            if action in ("camera-test", "camera-stop"):
-                self._test_camera(action == "camera-test")
                 return
             if action == "forget":
                 obs.log("phones-forgotten", reason="asked in the window")

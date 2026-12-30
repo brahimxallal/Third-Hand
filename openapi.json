@@ -825,7 +825,7 @@
         }
       },
       "post": {
-        "summary": "Turns the camera on or off, or films a test",
+        "summary": "Turns the camera on or off, or to its other side",
         "description": "On the camera's server the phone that films tells how it is, and hears what to do: seen, roll, films and videos, way (whip or pieces) for the film that runs or the next one, and gets, the size of the live picture that arrives. phase says where the take is (idle, ready, count_in, recording, uploading, editing or saved), since for how many seconds, making which step of the edit runs and how far it is, and wrong why the PC can't save a video now.",
         "servers": [{"url": "http://127.0.0.1:8765", "description": "The Stage"}, {"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
         "security": [{"player": []}, {"camera": []}],
@@ -836,7 +836,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "do": {"type": "string", "enum": ["on", "off", "turn", "test", "stop"], "description": "For the Stage's server. turn: the other side of the phone that films"},
+                  "do": {"type": "string", "enum": ["on", "off", "turn"], "description": "For the Stage's server. turn: the other side of the phone that films"},
                   "page": {"type": "string", "description": "For the camera's server: which page this is"},
                   "wait": {"type": "boolean", "description": "The answer comes when there is news"},
                   "seen": {"type": "integer", "description": "The number of the last news that the page knows"}
@@ -1097,19 +1097,6 @@
         }
       }
     },
-    "/api/local/camera-test.mp4": {
-      "get": {
-        "summary": "The film of the camera's test",
-        "security": [{"player": []}],
-        "responses": {
-          "200": {"$ref": "#/components/responses/film"},
-          "206": {"$ref": "#/components/responses/part"},
-          "404": {"$ref": "#/components/responses/refused", "description": "There is none, or it isn't the PC that asks"},
-          "416": {"$ref": "#/components/responses/beyond"},
-          "default": {"$ref": "#/components/responses/refused"}
-        }
-      }
-    },
     "/api/local/firewall": {
       "post": {
         "summary": "Lets phones in, after one question of Windows",
@@ -1248,26 +1235,6 @@
     "/api/local/camera-off": {
       "post": {
         "summary": "Turns the camera off",
-        "x-pc-only": true,
-        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
-        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
-      }
-    },
-    "/api/local/camera-test": {
-      "post": {
-        "summary": "Films a test",
-        "x-pc-only": true,
-        "requestBody": {"$ref": "#/components/requestBodies/nothing"},
-        "responses": {
-          "200": {"$ref": "#/components/responses/done"},
-          "409": {"$ref": "#/components/responses/refused", "description": "Not now. The sentence says why"},
-          "default": {"$ref": "#/components/responses/refused"}
-        }
-      }
-    },
-    "/api/local/camera-stop": {
-      "post": {
-        "summary": "Ends the test",
         "x-pc-only": true,
         "requestBody": {"$ref": "#/components/requestBodies/nothing"},
         "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}

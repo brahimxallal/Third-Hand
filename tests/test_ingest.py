@@ -274,16 +274,6 @@ class FilmTests(LiveCase):
         self.assertEqual((made.state, made.why), ("short", "hidden"))
         self.assertEqual(self.say(state="hidden")["roll"], None)
 
-    def test_the_camera_test_comes_live_as_well(self):
-        self.send()
-        key = self.camera.roll(test=True)
-        until(lambda: self.camera.films[key].state == "filming", "the first picture")
-        time.sleep(.3)
-        self.camera.cut(key)
-        self.assertEqual(self.over(key).state, "done")
-        self.assertEqual([p.name for p in self.left()], ["test.mp4"])
-        self.assertIn("It came live.", " ".join(self.camera.window()["test"]["lines"]))
-
     def test_turning_the_camera_off_ends_the_film_and_the_program(self):
         self.send()
         key = self.roll()

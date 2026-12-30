@@ -2,7 +2,7 @@
 
 Chrome's test picture stands in for the camera of the phone, and a small synthesizer for Live. It shows that the pages,
 the secure connection, the video and its zooms work together. It says nothing about Safari on an iPhone, which only the
-camera test in the Third Hand window can. Needs `pip install playwright cryptography numpy imageio-ffmpeg`.
+short take can. Needs `pip install playwright cryptography numpy imageio-ffmpeg`.
 STAGERIG_BROWSER works as in ui_check.py. With the path of MediaMTX for this computer in STAGERIG_MEDIAMTX it films live as well.
 """
 import atexit
@@ -466,21 +466,17 @@ def main():
 
         odd_phones(browser, secure)
 
-        # The camera test, in the best that this computer can film, shows its result and the video in the window on the PC.
+        # The PC checks a phone by itself as soon as it connects: it reads a short film of it, and knows how quick the way to it is.
         context = browser.new_context(ignore_https_errors=True, viewport={"width": 844, "height": 390})
         phone = watch(context.new_page())
         size = scan(phone, secure)  # A slow computer may not keep up in 4K.
         assert ("READY · 4K" in phone.text_content("#word")) == (size == (3840, 2160)), size
-        rig.camera.roll(test=True)
-        title(phone, "Recording")
-        time.sleep(4)
-        rig.camera.cut(rig.camera.test.key)
-        until(lambda: rig.camera.test.state == "done", "the test video")
-        window.wait_for_selector("#camVideo", timeout=8000)
-        width, height, seconds, light = plays(window, "/api/local/camera-test.mp4")
-        assert (width, height) == size and abs(seconds - rig.camera.test.seconds) < 0.5 and light > 0, (width, height, seconds, light)
+        until(lambda: rig.camera.proof is not None and rig.camera.told.get("trip"), "the check of the phone")
+        assert rig.camera.proof is True and rig.camera.view()["ready"] and not rig.camera.view()["warn"], (rig.camera.proof, rig.camera.told, rig.camera.view())
+        print("Checked by itself:", {k: rig.camera.told[k] for k in ("width", "height", "fps", "codec", "trip", "sharp")})
+        assert not list(rig.camera.videos.glob("*")), "The check left something in the folder of the videos."
         window.locator("#camRow").scroll_into_view_if_needed()
-        shot(window, "window-test")
+        shot(window, "window-ready")
         context.close()
 
         # The camera phone, upright and then on its side.
@@ -528,7 +524,12 @@ def main():
         player.wait_for_function("document.getElementById('takeFilm').textContent === 'Filming'")
         shot(phone, "recording")
         turned(phone)
+        player.wait_for_function("document.getElementById('takeEye').naturalWidth > 0")
         shot(player, "player-recording")
+        player.click("#takeSee")
+        player.wait_for_function("document.getElementById('camEye').naturalWidth > 0")
+        shot(player, "player-looks")
+        player.click("#camBigClose")
         looks_through(player, 15, phone)
 
         # The Wi-Fi goes away in the middle of the take, and nothing gets lost.
@@ -700,12 +701,12 @@ def main():
         assert film.facts["unsure"] < 0.02, film.facts
 
         # A phone whose page is put aside still hands over what it has filmed, and the choice is the player's.
-        rig.camera.roll(test=True)
-        title(phone, "Recording")
-        until(lambda: rig.camera.test.size, "the first piece")  # Safari keeps the one that it is still filling.
+        aside = rig.camera.films[rig.camera.roll("Aside")]
+        until(lambda: aside.size, "the first piece")  # Safari keeps the one that it is still filling.
         phone.evaluate("Object.defineProperty(document, 'hidden', {value: true}); document.dispatchEvent(new Event('visibilitychange'))")
-        until(lambda: rig.camera.test.state == "short", "the film of the page that was put aside")
-        assert rig.camera.test.why == "hidden" and rig.camera.test.path, rig.camera.test.why
+        until(lambda: aside.state == "short", "the film of the page that was put aside")
+        assert aside.why == "hidden" and aside.path, aside.why
+        rig.camera.last = film
         until(lambda: rig.camera.trouble(), "the phone to say that it is hidden")
         player.click("#takeKeep")
         player.wait_for_selector("#record")

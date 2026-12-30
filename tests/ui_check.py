@@ -3642,9 +3642,6 @@ def camera_sheet(browser, base):
         page.wait_for_timeout(400)
         page.click("#camNew")
         page.wait_for_function(code, arg="/code.svg")
-    # What the last test found stands here, but never in the sheet that Record brings.
-    rig.camera.window = lambda: dict(server.DemoCamera.window(rig.camera), test={"state": "short", "lines": ["The video ends at 0:03.", "It came in pieces."]})
-    page.wait_for_function("$('camLines').children.length === 2")
     page.keyboard.press("Escape")
     assert not page.evaluate(is_open)
 
@@ -3661,8 +3658,7 @@ def camera_sheet(browser, base):
     mixed = page.evaluate("""() => new Promise(done => { let count = 0; const end = performance.now() + 1700;
         (function frame() { count += Number($('camType').hidden); performance.now() < end ? requestAnimationFrame(frame) : done(count); })(); })""")
     assert not mixed, "The sheet before this one still draws into it."
-    assert page.is_hidden("#camOff") and page.is_hidden("#camTest") and not page.inner_text("#camLines"), page.inner_text("#camLines")
-    del rig.camera.window
+    assert page.is_hidden("#camOff")
     look(page, "camera-record")
     fits()
     page.click("#camNew")
@@ -3678,21 +3674,42 @@ def camera_sheet(browser, base):
     assert title.inner_text() == "The camera is ready"
     page.wait_for_function(f"!{is_open} && $('toast').textContent === 'Camera ready. Tap Record.'")
     page.wait_for_function("$('camHow').textContent === 'ready'")
-    # Opened by hand it stays, for the test and to turn the camera off. The window on the PC also names the folder and the room on its disk.
+    # Opened by hand it stays, to look through the camera and to turn it off. The window on the PC also names the folder and the room on its disk.
     rig.camera.window = lambda: dict(server.DemoCamera.window(rig.camera), disk="30.7 GB are free there.")
     page.click("#camBtn")
-    page.wait_for_function("$('camTest').checkVisibility() && $('camText').textContent.startsWith('Ready to film.')")
+    page.wait_for_function("$('camOff').checkVisibility() && $('camText').textContent.startsWith('Ready to film.')")
     assert page.inner_text("#camText") == "Ready to film. It films in 4K (3840 × 2160) at 30 pictures a second.", page.inner_text("#camText")
     del rig.camera.window
     gaps = page.evaluate("""() => { const at = Array.from(document.querySelectorAll('.pair .how > *')).map(e => e.getBoundingClientRect()).filter(r => r.height);
         return at.slice(1).map((r, i) => Math.round(r.top - at[i].bottom)); }""")
-    assert gaps == [12, 12], f"The rows of the ready camera stand {gaps} px apart."
+    assert gaps and set(gaps) == {12}, f"The rows of the ready camera stand {gaps} px apart."
     page.wait_for_timeout(1700)
     assert page.evaluate(is_open)
     page.keyboard.press("Escape")
     tap(page, "#record")
     page.wait_for_function("sent.length && !app.takeBusy")
     assert sent() == [["recordTake", True]]
+    # A phone that has just connected still finds its best setting. The tap on Record counts, and the take begins by itself.
+    rig.camera.view = lambda: dict(server.DemoCamera.view(rig.camera), ready=False, checking=True, text=TROUBLE["trying"])
+    rig.camera.window = lambda: dict(server.DemoCamera.window(rig.camera), ready=False, text=TROUBLE["trying"])
+    rig._schedule_broadcast()
+    page.wait_for_function("app.state.camera.checking && $('camWhat').textContent === 'Check'")
+    tap(page, "#record")
+    page.wait_for_function(f"{is_open} && $('dialogTitle').textContent === 'The camera is getting ready'")
+    assert not sent() and skip.is_visible() and page.is_hidden("#camWait") and "starts by itself" in page.inner_text("#camText")
+    fits()
+    del rig.camera.view, rig.camera.window
+    rig._schedule_broadcast()
+    page.wait_for_function(f"!{is_open} && sent.length && !app.takeBusy")
+    assert sent() == [["recordTake", True]]
+    # The phone films, and something would still cost the video: the button says so, and Record goes on working.
+    rig.camera.view = lambda: dict(server.DemoCamera.view(rig.camera), warn=True, text="Camera ready. The connection is too slow.")
+    rig._schedule_broadcast()
+    page.wait_for_function("$('camWhat').textContent === 'Check' && $('camBtn').classList.contains('wrong')")
+    tap(page, "#record")
+    page.wait_for_function("sent.length && !app.takeBusy")
+    assert sent() == [["recordTake", True]] and not page.evaluate(is_open)
+    del rig.camera.view
     # It is gone again. Record without it is one tap, and that answer counts until it is back.
     rig.camera.comes = float("inf")
     page.wait_for_function("$('camWhat').textContent === 'Check'")
@@ -3868,7 +3885,6 @@ def safety(browser, base):
         off.wait_for(state="visible")
         page.wait_for_function("why => ($('camStay').hidden ? '' : $('camStay').textContent) === why", arg=why)
         assert off.is_disabled() == bool(why) and off.get_attribute("aria-describedby") == "camStay"
-        assert page.is_disabled("#camTest") == bool(why)  # A test would need the same phone.
         page.keyboard.press("Escape")
     turns_off("")
     page.evaluate("perform({type:'recordTake', bars:0, from:'start', clapper:false, film:true})")
@@ -4087,8 +4103,38 @@ def demo_camera(browser, base):
     # A take is filmed from before the count-in to its end. Then its video goes through its four steps, and both sounds can be heard.
     page.evaluate("perform({type:'recordTake', bars:0, from:'start', clapper:false, film:true})")
     page.wait_for_function("app.state.take === 'recording' && app.state.camera.state === 'filming'")
-    page.wait_for_timeout(1500)
+    # What the camera sees stands small beside Stop, and big after a tap. Stop, the title and Panic stay in reach, and no new picture moves anything.
+    page.wait_for_function("$('takeEye').naturalWidth > 0")
+    small, big, stop = page.locator("#takeSee"), page.locator("#camBig"), page.locator("#takeStop")
+    first, at = page.get_attribute("#takeEye", "src"), stop.bounding_box()
+    page.wait_for_function("old => $('takeEye').src !== old && $('takeEye').naturalWidth > 0", arg=first)
+    assert stop.bounding_box() == at
+    for width, height in ((390, 844), (360, 740), (320, 568), (844, 390), (667, 375), (568, 320), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        drawn(page)
+        bar, eye = page.locator("#takeBar").bounding_box(), small.bounding_box()
+        assert eye["width"] >= 44 and eye["height"] >= 44, eye
+        assert abs(eye["y"] + eye["height"] / 2 - stop.bounding_box()["y"] - stop.bounding_box()["height"] / 2) < 8, f"{width}x{height}: the picture stands in another row than Stop."
+        assert page.evaluate("$('takeBar').scrollWidth <= $('takeBar').clientWidth"), f"{width}x{height}: the bar is too wide."
+        assert not page.evaluate(OVERFLOW) and not page.evaluate(SMALL_PADS), f"{width}x{height}: {page.evaluate(OVERFLOW)}, {page.evaluate(SMALL_PADS)}"
+        small.click()
+        page.wait_for_function("$('camEye').naturalWidth > 0")
+        assert big.is_visible() and small.get_attribute("aria-expanded") == "true"
+        box = page.locator(".cam-big-box").bounding_box()
+        assert box["y"] >= 0 and box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= bar["y"], f"{width}x{height}: {box} over {bar}"
+        assert page.locator("#camEye").bounding_box()["height"] > 1.5 * eye["height"], f"{width}x{height}: the big picture is small."
+        assert page.evaluate("() => { const r = $('takeStop').getBoundingClientRect(); return $('takeStop').contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }"), "The big picture lies over Stop."
+        check(page, f"camera-big-{width}", width, height)
+        page.click("#camBigClose")
+        assert big.is_hidden() and page.evaluate("document.activeElement.id") == "takeSee"
+        check(page, f"camera-small-{width}", width, height)
+    page.set_viewport_size({"width": 390, "height": 844})
+    small.click()
+    page.keyboard.press("Escape")
+    assert big.is_hidden()
+    small.click()
     page.evaluate("perform({type:'stopTake'})")
+    page.wait_for_function("$('takeSee').hidden && $('camBig').hidden && !$('takeEye').src")
     seen = []
     until(lambda: seen.append(page.evaluate("app.state.camera.cover && [app.state.camera.cover.step, app.state.camera.cover.sounds.length]"))
           or seen[-1] == ["", 2], 30)
