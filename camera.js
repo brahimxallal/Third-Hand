@@ -217,7 +217,7 @@ async function burst(quick) {
 function weak() { return trip > 40 || Boolean(camera.bits) && bitsFor(camera.bits) < .9 * camera.bits; }
 // Again and again while this phone is ready, so that no take has to wait for it. A film fills the way to the PC, so there single looks do.
 async function compare() {
-  var last = -1e9;
+  var last = -1e9, sent = -1e9;
   for (;;) {
     if (link === 'off') connect();
     if (link === 'on' && !document.hidden) {
@@ -226,7 +226,11 @@ async function compare() {
       else if (performance.now() - last > (weak() ? 5000 : 30000)) {
         var before = weak();
         trip = await burst();
-        if (probe && !films.length && (before || !pipe)) await measure();
+        // Not more often, because the film itself is what would keep a slow Wi-Fi busy.
+        if (probe && !films.length && (before || !pipe) && performance.now() - sent > 60000) {
+          await measure();
+          sent = performance.now();
+        }
         last = performance.now();
         if (before !== weak()) tell();
       }
