@@ -1368,12 +1368,13 @@ def steady(browser, base):
             page.set_viewport_size({"width": width, "height": height})
             drawn(page)
             assert page.evaluate(PLACES, STATES) == 1, f"{songs.active['title']}, {width}x{height}: the chord moves with the line above it."
-            place = page.locator("#nowChord").bounding_box()
+            place, parts = page.locator("#nowChord").bounding_box(), """Array.from(document.querySelectorAll('.title, .title .who > *, .title .who small > *, .over > *, #hero, #hero > *, #where')).map(e =>
+                (e.id || e.className) + ' ' + e.offsetTop + '+' + e.offsetHeight + ' ' + e.textContent.slice(0, 40)).join(', ')"""
+            stood = page.evaluate(parts)
             page.evaluate("Song.link(false)")
             assert page.inner_text("#songState").startswith("Reconnecting")
             now = page.locator("#nowChord").bounding_box()
-            assert now == place, f"{width}x{height}: the chord moves when the connection drops, {place} {now} " + page.evaluate(
-                "Array.from(document.querySelectorAll('.title, .title .who > *, .title .who small > *, .over > *, #hero, #where')).map(e => (e.id || e.className) + ' ' + e.offsetTop + '+' + e.offsetHeight + ' ' + e.textContent.slice(0, 40)).join(', ')")
+            assert now == place, f"{width}x{height}: the chord moves when the connection drops, {place} {now}. Before: {stood}. After: {page.evaluate(parts)}"
             assert page.evaluate(SAID), f"{songs.active['title']}, {width}x{height}: nobody can read that something is wrong."
             page.evaluate("Song.link(true)")
     # With the phone's larger text a phone held sideways has little height. The chord gets smaller there, and the smallest

@@ -156,7 +156,7 @@
 .title .who small > * { min-width:0 }
 .title .who small > :empty { display:none }
 .title .name { display:block; font-size:16px; line-height:1.25 }
-.title .who small { display:flex; gap:0 8px; line-height:1.25 }
+.title .who small { display:flex; gap:0 8px; line-height:1.25; min-height:1.25em }  /* Its room stays, so the chord does too. */
 .title .who small > * { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .title .state { font-weight:600; color:var(--ink-1) }
 .title .meta { place-self:center end; display:flex; flex-wrap:nowrap; justify-content:flex-end; gap:0 8px; margin-left:8px; font-size:13px; line-height:1.25; color:var(--ink-2); white-space:nowrap; flex-shrink:0 }
@@ -366,10 +366,6 @@
 .chart.big .acts.six { grid-template-columns:repeat(4,minmax(0,1fr)) }
 /* A short phone with large text keeps its height for the chord. */
 @media (max-height:600px) { .song:not(.band) .chart.big .title .who .name,.chart.big .name { -webkit-line-clamp:1 } .big-text .next .open small { display:none } }
-/* Sideways the title keeps its height when it has something to say, so the chord below it stays where it is. */
-@media (max-height:480px) and (min-width:520px) {
-  .song:not(.band) .title.says .who .name { -webkit-line-clamp:1 }
-}
 /* Sideways the title stands beside the tools. */
 @media (max-height:480px) and (min-width:520px) {
   .band .chart.big { grid-template-areas:"title tools" "title beats" "hero map" }

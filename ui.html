@@ -654,7 +654,7 @@
     #camCode { flex:none }
     #camSee { max-height:34vh }
   }
-  @media(max-height:600px) and (max-width:359px) { #camCode { width:148px } }
+  @media(max-height:600px) and (max-width:359px) { #camCode { width:148px } .pair.setup #camHere { display:none } }
   @media(max-height:340px) and (min-width:520px) { .slim.on-chart > #playLine { display:none } }  /* The song needs this height. */
   @media(max-height:480px) and (min-width:560px) {
     .dialog.wide { max-width:720px }
@@ -770,6 +770,9 @@
   @media(max-width:480px) {
     .take-actions { flex:1 1 100%; gap:4px }
     .take-actions .cta { flex:1 1 0; min-width:0; padding:4px; font-size:14px }
+    .take-bar.sees { flex-wrap:nowrap }
+    .take-bar.sees .take-actions { flex:0 0 auto }  /* Stop stands beside the picture. */
+    .take-bar.sees .take-actions .cta { min-width:80px; font-size:16px }
     .video-line small { margin:0 6px }
     .video-line #lineAct { padding:0 6px }
   }
@@ -4489,11 +4492,12 @@ function openCameraDialog(wanted) {
       $('camType').hidden = setup || !c.pin;
     }
     $('camProfile').hidden = !setup;
+    $('camNew').closest('.pair').classList.toggle('setup', setup);
     setText('camNew', setup ? 'Back to the code' : 'Safari warns you?');
     $('camNew').setAttribute('aria-expanded', String(setup));
     $('camOn').hidden = c.on;
     // Only a phone that isn't there yet can be this one, and a PC with a mouse is none.
-    $('camHere').hidden = Boolean(setup || c.here || c.on && !c.firewall_ok || c.error) || !matchMedia('(pointer: coarse)').matches;
+    $('camHere').hidden = Boolean(c.here || c.on && !c.firewall_ok || c.error) || !matchMedia('(pointer: coarse)').matches;
     // The other side takes a moment, and the last picture stays meanwhile.
     var sees = Boolean(c.on && !wanted && c.here && !c.error && !setup && (c.ready || $('camSee').src));
     $('camSee').hidden = $('camTurn').hidden = !sees;
