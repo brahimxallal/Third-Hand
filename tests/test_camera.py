@@ -23,7 +23,7 @@ import performance
 import server
 from camera import Camera
 from camera_ingest import fit_clock, look_inside
-from tests.film_file import box, film, pictures
+from tests.film_file import film, pictures
 from tests.test_pages import PageCase
 from tests.test_performance import Take
 
