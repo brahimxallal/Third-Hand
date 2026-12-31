@@ -1014,8 +1014,8 @@
     .rail .stepper .value small { font-size:10px }
   }
   @media(max-height:360px) and (min-width:560px) {
-    .dialog.wide .dialog-body { padding:6px 12px }
-    .pair .how { gap:5px }
+    .dialog.wide .dialog-body { padding:4px 12px }
+    .pair .how { gap:4px }
     .pair .help { line-height:1.2 }
   }
   /* The same button occupies the left corner before and after entering Focus. */
@@ -4126,6 +4126,8 @@ $('takeSave').onclick = $('coverSave').onclick = $('lineSave').onclick = functio
 };
 $('takeClose').onclick = $('lineClose').onclick = function() {
   Cover.hiddenFor = Cover.currentId();
+  // Remember a final missing-video notice across reloads. A pending upload must remain recoverable.
+  if (!Cover.now() && app.state.camera && /^(gone|done|short)$/.test(app.state.camera.state)) Cover.saw();
   if (this.id === 'lineClose') setRow('coverLine', false);
   Cover.place = '';
   if (this.id === 'takeClose') takeCommand('keepTake');

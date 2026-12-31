@@ -458,7 +458,7 @@ def status(page):
     page.evaluate(camera, {"state": "sending", "film": "Saving the video, 40 %"})
     assert said(page) == ["Saving the video", "40 %"], said(page)
     page.evaluate(camera, {"state": "done", "cover": cover})
-    assert said(page) == ["Making the video"], said(page)
+    assert said(page) == ["Making the video", "Cancel edit"], said(page)
     assert page.text_content("#filmSay") == "Making the video."  # Without the percent.
     page.evaluate(camera, {"state": "done", "cover": dict(cover, state="failed", again=True, text="It did not work.")})
     assert said(page) == ["It did not work.", "Try again"] and page.is_visible("#lineClose"), said(page)
@@ -3770,7 +3770,9 @@ def camera_sheet(browser, base):
     page.wait_for_function("$('camOff').checkVisibility() && $('camText').textContent.startsWith('Ready to film.')")
     assert page.inner_text("#camText") == "Ready to film. It films in 4K (3840 × 2160) at 30 pictures a second.", page.inner_text("#camText")
     del rig.camera.window
-    gaps = page.evaluate("""() => { const at = Array.from(document.querySelectorAll('.pair .how > *')).map(e => e.getBoundingClientRect()).filter(r => r.height);
+    # The camera switch sits beside the image, before the text in visual order.
+    gaps = page.evaluate("""() => { const at = Array.from(document.querySelectorAll('#camSee,.pair .how > *'))
+        .map(e => e.getBoundingClientRect()).filter(r => r.height).sort((a, b) => a.top - b.top);
         return at.slice(1).map((r, i) => Math.round(r.top - at[i].bottom)); }""")
     assert gaps and set(gaps) == {12}, f"The rows of the ready camera stand {gaps} px apart."
     page.wait_for_timeout(1700)
@@ -3802,7 +3804,8 @@ def camera_sheet(browser, base):
     del rig.camera.view
     # It is gone again. Record without it is one tap, and that answer counts until it is back.
     rig.camera.comes = float("inf")
-    page.wait_for_function("$('camWhat').textContent === 'Check'")
+    rig._schedule_broadcast()
+    page.wait_for_function("!app.state.camera.ready && $('camWhat').textContent === 'Check'")
     page.evaluate("""() => { const ask = request; window.late = 300; request = (url, ...more) => url === '/api/camera' && late ?
         new Promise(done => setTimeout(done, late)).then(() => ask(url, ...more)) : ask(url, ...more); }""")
     tap(page, "#record")
@@ -3985,6 +3988,7 @@ def safety(browser, base):
     page.wait_for_function("app.state.camera.state === 'sending'")
     turns_off("The video of the last take is still coming in.")
     rig.camera.SENDS = .01
+    page.click('#editChoices [data-start="normal"]')
     page.wait_for_function("app.state.camera.cover && app.state.camera.cover.state === 'ready'")
     turns_off("")
 
@@ -4830,7 +4834,7 @@ def edited_take(browser, base):
     # A tap: Live plays the take, Stop stands there, and the video goes through its steps once more. Two taps are one.
     page.evaluate(SENT.replace("sent.push", "ask(url, options, ms); sent.push"))
     page.evaluate("$('lineAct').click(); $('lineAct').click()")
-    page.wait_for_function("takePhase() === 'playing'")
+    page.wait_for_function("takePhase() === 'playing' && $('coverLine').hidden && $('takeListen').textContent === 'Stop'")
     assert page.evaluate("sent.map(s => [s.type, s.id])") == [["recapture", page.evaluate("app.state.takes[0].id")]], page.evaluate("sent")
     assert line.is_hidden() and page.inner_text("#takeListen") == "Stop"
     rig.camera.STEP = 1000
@@ -5093,7 +5097,9 @@ def mixer_row(browser, base):
         page.wait_for_function("level => app.state.tracks[0].volume === level", arg=level)
         assert rig.raw_tracks[0]["volume"] == level
     page.wait_for_function("$('undoLive').disabled && !$('redoLive').disabled")
-    page.wait_for_function("level => document.querySelector('.v-fader').getAttribute('aria-valuenow') === level.toFixed(3)", arg=volume)
+    # A previous stage edit can change the order. Check the same fader the finger moved.
+    page.wait_for_function("""level => document.querySelector('.v-fader[aria-label="Suitcase volume"]')
+        .getAttribute('aria-valuenow') === level.toFixed(3)""", arg=volume)
     # The first time that Auto Write goes on, a sentence says what it does.
     before = page.evaluate(SPOTS)
     auto.focus()
@@ -5433,10 +5439,10 @@ def sends_in_channel(browser, base):
         const slanted = knob.getAttribute('aria-valuenow'); send('pointerup', 60, 44);
         return [wiped === before, slanted < before]; }""")
     assert turned == [True, True], f"A wipe turned the knob, or a finger that turns it may not leave its line: {turned}"
-    knobs[1].tap()
-    assert "up or down" in page.text_content("#toast")
-    knobs[1].focus()
     before = rig.raw_tracks[0]["send_b"]
+    knobs[1].tap()
+    assert not page.locator("#toast.show").count() and rig.raw_tracks[0]["send_b"] == before
+    knobs[1].focus()
     page.keyboard.press("ArrowUp")
     until(lambda: abs(rig.raw_tracks[0]["send_b"] - before - .01) < .002 or page.evaluate("0"))
     assert "%" in knobs[1].inner_text(), "With the keyboard on it, a knob shows its value."
@@ -7765,6 +7771,8 @@ def stage_keys(browser, base):
         page.click("#tabSong")
         page.click("#focusBtn")
         press(60, 64, 67)
+        # The held chord can already read C while the new notes are in flight.
+        page.wait_for_function("document.querySelectorAll('#playKeys .on').length === 3")
         assert shows("C")["on"] == [0, 4, 7] and page.evaluate("listens()") == 1
         page.click("#keyUp")
         page.wait_for_function("Array.from(document.querySelectorAll('#playKeys .on')).some(k => k.dataset.note === '1')")
