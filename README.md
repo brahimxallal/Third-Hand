@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/brahimxallal/Third-Hand/releases"><img src="docs/download.svg" alt="Download for Windows" height="60" /></a>
+  <a href="https://github.com/brahimxallal/Third-Hand/releases/download/v3.0.0-beta.4/ThirdHand-Setup.exe"><img src="docs/download.svg" alt="Download for Windows" height="60" /></a>
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@ The [guide](docs/guide.md) explains each part.
 
 ## Set it up with Ableton Live
 
-1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases) and open it.** Setup can ask for administrator approval to let phones on your local network connect. Third Hand runs with your regular Windows account.
+1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases/download/v3.0.0-beta.4/ThirdHand-Setup.exe) and open it.** Setup can ask for administrator approval to let phones on your local network connect. Third Hand runs with your regular Windows account.
 2. **Tell Live about it, once.** In Live, open **Settings > Tempo & MIDI** and choose **AbletonOSC** in an empty row under Control Surface.
 3. **Scan the code** in Third Hand's window with your phone. Your pads appear.
 
