@@ -235,6 +235,9 @@ class DemoCamera:
                 "take": last.take if last else 0, "cover": self._cover(last) if last and last.state == "done" else None}
 
     def _cover(self, last):
+        if not getattr(last, "picked", False):
+            return {**self.wish, "key": last.key, "state": "choose", "preview": 0, "step": "", "percent": 0,
+                    "text": "Choose an edit", "sounds": [], "again": False, "job": "", "seen": False}
         done = (time.monotonic() - last.since) / self.STEP
         step = [*cover.STEPS, ""][min(4, int(done))]
         percent = int(100 * (done % 1)) if step else 0
@@ -327,6 +330,14 @@ class DemoCamera:
     def take_sound(self, key, report, ahead, have, lines):
         have()
         self._again(0)
+
+    def start_edit(self, key, style):
+        if not self.last or self.last.key != key or self.last.state != "done" or getattr(self.last, "picked", False):
+            return False
+        self.last.picked = True
+        self.wish.update(style=style)
+        self._again(0)
+        return True
 
     def choose_edit(self, style, mix):
         self.wish.update(style=style, mix=mix)

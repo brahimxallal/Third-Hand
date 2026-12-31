@@ -177,6 +177,13 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.start("--background", health={"name": "something else"}), [])
         self.assertEqual(self.start("--background", side_effect=SystemExit("Something is in the way.")), [])
 
+    def test_no_uac_only_suppresses_automatic_requests(self):
+        with patch("sys.argv", ["ThirdHand.exe", "--no-uac", "--background"]), patch.object(app, "look", return_value=(8765, False)), \
+                patch.object(app.server, "NO_UAC", False), patch.object(app, "serve") as serve:
+            app.main()
+            serve.assert_called_once_with(8765)
+            self.assertTrue(app.server.NO_UAC)
+
     def test_demo_skips_firewall_and_uses_separate_port(self):
         with (
             patch("sys.argv", ["ThirdHand.exe", "--demo", "--background"]),

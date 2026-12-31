@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Tap Record once on your phone. Ableton Live plays your song and a second phone films your hands. When you stop, Third Hand edits the video by itself, with Live's sound, ready to post.
+  Tap Record once on your phone. Ableton Live plays your song and a second phone films your hands. When the take ends, choose an edit with one tap. Third Hand combines the video with Live's sound.
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and any iPhone or Android phone.<br />This is version 3.0 beta 3.</sub>
+  <sub>Free and open source. You need a Windows PC with Ableton Live 11 or newer (12.3 or newer is best), and a compatible iPhone or Android phone.<br />This is version 3.0 beta 4.</sub>
 </p>
 
 ## Try it without Ableton
@@ -69,7 +69,7 @@ Every channel has a fader, a dB meter, Reverb and Delay. Hold a name, tap anothe
 ### And more
 
 - **Three edits of every video.** Normal never moves. Downbeats comes closer on the first beat of some bars. Studied follows the phrases of the song.
-- **Record and keep playing.** Stop saves the take quietly. Preview it, redo it or keep working while the PC edits the video.
+- **Record and keep playing.** The original is saved first. Choose a style or tap **×** and come back to **Last video** when you're ready.
 - **Only a few bars.** Hold a part of the song, and Record takes just that part.
 - **A page for your band** with the section, the chords and the beat.
 - **No Wi-Fi where you play?** The PC opens one for your phones. A hotspot, USB and Bluetooth work too.
@@ -79,7 +79,7 @@ The [guide](docs/guide.md) explains each part.
 
 ## Set it up with Ableton Live
 
-1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases) and open it.** Windows asks once whether phones may connect. Click **Yes**, and Third Hand starts. It never asks for administrator rights again.
+1. **Download [ThirdHand-Setup.exe](https://github.com/brahimxallal/Third-Hand/releases) and open it.** Setup can ask for administrator approval to let phones on your local network connect. Third Hand runs with your regular Windows account.
 2. **Tell Live about it, once.** In Live, open **Settings > Tempo & MIDI** and choose **AbletonOSC** in an empty row under Control Surface.
 3. **Scan the code** in Third Hand's window with your phone. Your pads appear.
 
@@ -89,7 +89,7 @@ The [guide](docs/guide.md) explains each part.
 
 From then on Third Hand opens by itself when you open Live. It keeps itself up to date and never updates while you play. If you'd rather not install anything, `ThirdHand.exe` on the [release page](https://github.com/brahimxallal/Third-Hand/releases) runs from any folder or USB drive.
 
-> **"Windows protected your PC"?** Windows shows this because I haven't paid for a signing certificate. Choose **More info**, then **Run anyway**. You can [check the file](SECURITY.md#check-a-download) first.
+> **Windows warning** This build is unsigned. [Check the file](SECURITY.md#check-a-download) and its source before installing it. If you can't verify the download, cancel setup.
 
 <details>
 <summary><b>Something doesn't work?</b></summary>

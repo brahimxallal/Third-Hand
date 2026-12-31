@@ -55,9 +55,10 @@ from song import Songs
 from studio_device import studio_root
 
 VERSION = "3.0.0"
-RELEASE = VERSION + " beta 3"
+RELEASE = VERSION + " beta 4"
 OWN_PITCH = "Third Hand Pitch", "StageRig Pitch"  # The same names as in stagerig_bridge.py, which runs inside Live.
 DEMO = False
+NO_UAC = False
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 ASSET_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -278,14 +279,19 @@ def doors() -> tuple:
     """The ways in for phones: those of today, and the same ones for the day when another program has one of these places. To the Stage and
     to the camera's page over TCP, which is 6, and for its video to MediaMTX over UDP, which is 17."""
     media = os.path.join(RUNTIME_DIR, "mediamtx", "mediamtx.exe")
-    here = [(HTTP_PORT, 6, ""), (camera_port(), 6, ""), (HTTP_PORT + 2, 17, media)]
-    every = [door for port in places(HTTP_PORT) for door in ((port, 6, ""), (port + 2, 6, ""), (port + 2, 17, media))]
+    program = sys.executable if own_file() == "ThirdHand-Setup.exe" else ""
+    here = [(HTTP_PORT, 6, program), (camera_port(), 6, program), (HTTP_PORT + 2, 17, media)]
+    every = [door for port in places(HTTP_PORT) for door in ((port, 6, program), (port + 2, 6, program), (port + 2, 17, media))]
     return here, [door for door in every if door not in here]
 
 
+def window_can_ask():
+    """Setup handles the installed app's prompt. Portable copies may ask once from their window."""
+    return not DEMO and not NO_UAC and own_file() != "ThirdHand-Setup.exe" and not rig.is_playing and not rig.is_recording()
+
+
 def ensure_firewall(by_hand=False) -> bool:
-    """Let phones in. Windows wants admin rights for that and asks the user, once for all of it: Setup lets it ask in a first install, and
-    otherwise the window does as soon as it opens. Nothing else brings that question, also not the camera. See Firewall.ask()."""
+    """Only the firewall helper asks for elevation, during setup or after an explicit retry."""
     here, later = doors()
     ok = DEMO or network.firewall.ask(here, by_hand, bool(rig) and (rig.is_playing or rig.is_recording()), later)
     open_to_phones()
@@ -1837,7 +1843,14 @@ class RigController:
             if type(step) is int and abs(step) <= 100 and self.camera:
                 self.camera.move_sound(step)
             return self.get_snapshot()
+        if kind == "startEdit":
+            camera, key, style = self.camera, intent.get("key"), intent.get("style")
+            if not camera or not key or style not in cover.STYLES or not camera.start_edit(key, style):
+                raise Refused("Edit unchanged. Check the open take and try again.", "take_changed", 409)
+            return self.get_snapshot()
         if kind == "coverStyle":
+            if intent.get("key") and (not self.camera or not self.camera.last or self.camera.last.key != intent["key"]):
+                raise Refused("This take is no longer open.", "take_changed", 409)
             style, mix = intent.get("style"), intent.get("mix")
             if style in cover.STYLES and type(mix) is int and 0 <= mix < 1000 and self.camera:
                 self.camera.choose_edit(style, mix)
@@ -3305,7 +3318,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "code": next_code(eps, wifi),
                 "link": link,
                 # Whether the window lets Windows ask by itself, once and for everything. That darkens the screen, so not while Live plays.
-                "ask": not DEMO and not rig.is_playing and not network.firewall.asked() and bool(network.firewall.closed(doors()[0])),
+                "ask": window_can_ask() and not network.firewall.asked() and bool(network.firewall.closed(doors()[0])),
                 "pins": self.server.show_pins(),
                 "versions": rig.versions and rig.versions.page(),
                 "camera": film,
@@ -3509,7 +3522,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._open(OPENS[action], "Windows did not open its settings. Open them from the Start menu.")
                 return
             if action == "firewall":
-                ok = ensure_firewall(by_hand=body.get("once") is not True)  # once: the window asks by itself.
+                automatic = body.get("once") is True
+                if automatic and not window_can_ask():
+                    ok = not network.firewall.closed(doors()[0])
+                else:
+                    ok = ensure_firewall(by_hand=not automatic)
                 why = "" if ok else network.firewall.refused()
                 if why not in ("", "no"):  # A no is an answer like a yes. This one isn't the user's.
                     raise Refused("This PC doesn't let Third Hand change that. Ask the person who looks after it.", status=409, reason=why)
@@ -3804,6 +3821,12 @@ class CameraHandler(Handler):
                     raise ValueError("Expected an object")
                 if path == "/api/camera":
                     self._send_json(camera.talk(body, self.connection.getsockname()[0]))
+                    return
+                if path == "/api/video-edit":
+                    if not camera.edit_from_phone(body, body.get("page")):
+                        self._refuse("Edit unchanged. Check the current take and try again.", 409)
+                    else:
+                        self._send_json({"ok": True})
                     return
                 if path == "/api/video-removal":
                     if not camera.video_removal(body, body.get("page") or ""):

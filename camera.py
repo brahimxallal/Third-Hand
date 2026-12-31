@@ -539,6 +539,13 @@ class Camera:
             self.covers.move_sound(self.last.key, by)
             self._save()
 
+    def start_edit(self, key, style):
+        """A delayed phone request must never select a style for a different take."""
+        if not self.last or self.last.key != key or not self.covers.start_edit(key, style):
+            return False
+        self._save()
+        return True
+
     def choose_edit(self, style, mix):
         """Make the last video again in another style. The next takes get the same one."""
         self.covers.choose(self.last and self.last.key, style, mix)
@@ -559,14 +566,21 @@ class Camera:
                 self._news()
 
     def _phase(self):
-        """Only what this phone films counts. A take without the camera is none of its business, and the film of another phone neither."""
+        """Never show a green ready indicator while Live is recording without a camera."""
         film, last = self.films.get(self.roll_key), self.last
         if film:  # Until Live records it counts in, or it is about to.
             return "recording" if self.stage() == "recording" else "count_in"
+        if self.stage() == "recording":
+            return "no_video"
         coming = [film for film in self.films.values() if film.page == self.page]
         if any(film.way is self.pieces for film in coming):
             return "uploading"
-        if coming or self.covers.progress() or last and last.sound == "wait":
+        if coming or last and last.sound == "wait":
+            return "saving"
+        active = last and self.covers.known.get(last.key)
+        if active and active.state == "choose":
+            return "choosing"
+        if active and active.state == "wait" or self.covers.progress():
             return "editing"
         if not self.expected() or self.trouble():
             return "idle"
@@ -712,6 +726,27 @@ class Camera:
 
     # --- The finished videos, for the phone they are posted from ---
 
+    def edit_from_phone(self, request, page):
+        """The active camera may manage only the edit of the current saved take."""
+        with self.cond:
+            last, key = self.last, request.get("key")
+            if not (self.on and page and page == self.page and last and key == last.key and
+                    key not in self.replaced and not self.roll_key and last.path and last.path.parent == self.videos):
+                return False
+            item = self.covers.known.get(key)
+            if not item or item.video != last.path or item.deleted:
+                return False
+            action = request.get("action")
+            if action == "start":
+                return self.start_edit(key, request.get("style"))
+            if action == "cancel" and item.state == "wait":
+                self.covers.cancel_edit(key)
+                return True
+            if action == "resume" and item.state == "cancelled":
+                self.covers.resume_edit(key)
+                return True
+            return False
+
     def video_removal(self, request, page=None):
         """The controller and the active filming phone can both undo the same request."""
         with self.cond, self.covers.cond:
@@ -737,12 +772,17 @@ class Camera:
         last = self.last
         if last and last.key not in self.replaced and last.key not in self.covers.done:
             made = self.covers.known.get(last.key)
+            if made and made.state in ("choose", "cancelled", "wait") and not made.deleted:
+                return {"videos": [], "making": self.covers.progress() if made.state == "wait" else None,
+                        "edit": {"key": last.key, "state": made.state}}
             if made and made.deleted:
                 return {"videos": [], "making": self.covers.progress(), "deleted": True}
             issue = "audio" if last.sound == "missing" else "edit" if made and made.state == "failed" else ""
             if issue:
                 # A raw camera file has no audio. Don't substitute it or an older performance.
                 return {"videos": [], "making": self.covers.progress(), "issue": issue}
+            if last.sound == "wait" or last.key in self.films:
+                return {"videos": [], "making": None}
         for made in sorted(list(self.covers.done.values()), key=lambda one: one.taken, reverse=True):
             with suppress(OSError):
                 if made.key not in self.replaced and len(videos) < 5:
@@ -755,7 +795,7 @@ class Camera:
     def _made(self):
         """A finished video got further. The phone hears of every step, and with its next question of the percent."""
         now = self.finished()
-        offered = now["videos"], now["making"] and now["making"]["step"], now.get("issue")
+        offered = now["videos"], now["making"] and now["making"]["step"], now.get("issue"), now.get("edit")
         with self.cond:
             if offered != self._offered:
                 self._offered = offered
@@ -952,6 +992,9 @@ class Camera:
             if film.state not in ("done", "short") or not film.path or film.path.suffix != ".mp4":
                 return
             facts = dict(film.facts, key=film.key, seconds=film.seconds, whole=not film.why, take=film.take, rolled=film.rolled)
+            # Both arrival orders (and a recovered locked WAV) require a fresh choice per performance.
+            if film.key not in self.covers.known:
+                facts["edit_pending"] = True
             try:
                 if film.sound_file and film.sound_file.stem != film.path.stem:
                     film.sound_file = cover.move(film.sound_file, film.path.with_suffix(film.sound_file.suffix))
@@ -1032,7 +1075,8 @@ class Camera:
                     return {"elsewhere": True}
         with self.cond:
             answer = {"seen": self.number, "roll": self.roll_key, "films": list(self.films), "way": self._way(),
-                      "gets": self.whip and self.whip.gets(), "phase": self.phase, "since": round(time.monotonic() - self.since, 1),
+                      "gets": self.whip and self.whip.gets(), "phase": "ready" if self.phase == "no_video" else self.phase,
+                      "no_video": self.phase == "no_video", "since": round(time.monotonic() - self.since, 1),
                       "wrong": TROUBLE.get(self.stuck, ""), "watched": self.watched(), "side": self.side, **self.finished()}
         if self.phase == "editing":  # Before anything else the video gets the sound of Live.
             now = answer["making"] or {}

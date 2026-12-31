@@ -239,6 +239,10 @@ class RoadTests(unittest.TestCase):
                 else:
                     key = self.record(studio)
                     studio.bring(key, 12)
+                self.assertEqual(studio.camera.view()["film"], "Choose an edit")
+                self.assertTrue(self.facts(studio)["edit_pending"])
+                self.assertFalse(studio.camera.covers.busy())
+                self.assertTrue(studio.camera.start_edit(key, "normal"))
                 self.assertIn(studio.camera.view()["film"], (cover.WHY["none"], cover.WHY["studio"]))
                 self.assertFalse(studio.camera.busy())
                 facts, video = self.facts(studio), studio.camera.last.path

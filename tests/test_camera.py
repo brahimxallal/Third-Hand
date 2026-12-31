@@ -583,8 +583,10 @@ class ShelfTests(Phone):
         self.assertEqual(self.camera.last.key, first)
 
     def test_an_older_take_opens_with_its_video_even_after_a_restart(self):
-        first, second = self.take(7), self.take(8)
+        first = self.take(7)
+        self.assertTrue(self.camera.start_edit(first, "normal"))
         self.make(first)
+        second = self.take(8)
         for restart in (False, True):
             with self.subTest(restart=restart):
                 if restart:
@@ -674,12 +676,17 @@ class ShelfTests(Phone):
         self.camera = self.start()
         self.assertTrue(self.camera.has_video(7))
 
-    def test_after_a_restart_one_video_is_made_once(self):
+    def test_after_a_restart_the_style_is_still_required_and_runs_once(self):
         self.take(7)
         with patch.object(cover.Covers, "_start", lambda covers: None):
             self.camera = self.start()
-            self.assertEqual(len(self.camera.covers.line), 1)
+            self.assertFalse(self.camera.covers.line)
             key = self.camera.show_take(7)
+            self.assertFalse(self.camera.start_edit("stale", "normal"))
+            self.assertFalse(self.camera.edit_from_phone({"key": key, "action": "start", "style": "normal"}, "old"))
+            self.assertFalse(self.camera.edit_from_phone({"key": key, "action": "start", "style": "normal"}, ""))
+            self.assertTrue(self.camera.start_edit(key, "normal"))
+            self.assertFalse(self.camera.start_edit(key, "studied"))
             self.assertEqual([made.key for made in self.camera.covers.line], [key])
 
     def test_a_cancelled_redo_whose_film_had_ended_brings_the_first_video_back(self):
@@ -869,7 +876,7 @@ class PhaseTests(Phone):
         self.camera.piece(key, 0, b"abcd", 5)
         self.finish(key, 4)
         answer = self.say()
-        self.assertEqual((answer["phase"], answer["making"]), ("editing", {"step": "audio", "percent": 0}))  # Live's sound is still on its way.
+        self.assertEqual((answer["phase"], answer["making"]), ("saving", None))  # No edit before a style is selected.
         self.camera.last.sound = "here"
         for step, percent in (("", 0), ("frame", 40), ("export", 9)):
             self.making = {"step": step, "percent": percent}
@@ -886,10 +893,14 @@ class PhaseTests(Phone):
         self.camera.roll("Blue Moon")
         self.assertEqual(self.phase()[0], "count_in")
 
-    def test_a_take_without_the_camera_is_none_of_its_business(self):
+    def test_a_take_without_video_warns_the_phone_and_remains_compatible(self):
         self.say(hello=True)
         self.take = "recording"
-        self.assertEqual(self.phase()[0], "ready")
+        reply = self.say()
+        self.assertTrue(reply.get("no_video"))
+        self.assertEqual(reply["phase"], "ready")  # Previous clients only understand known phase names.
+        self.take = ""
+        self.assertFalse(self.say().get("no_video"))
 
     def test_between_the_camera_and_the_count_in_of_live_the_letters_stay(self):
         key = self.film()  # Live has been asked, and has not answered yet.
@@ -900,7 +911,7 @@ class PhaseTests(Phone):
         self.camera.films[key].way = Mock()
         self.camera.films[key].way.name = "whip"
         self.camera.cut(key)
-        self.assertEqual(self.phase()[0], "editing")
+        self.assertEqual(self.phase()[0], "saving")
 
     def test_a_take_without_a_picture_is_not_called_saved(self):
         key = self.film()

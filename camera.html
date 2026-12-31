@@ -34,9 +34,10 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
 .ready { --state:#22C55E; --state-ink:#111214 }
 .count_in { --state:#F5B700; --state-ink:#111214 }
 .recording { --state:#C62828; --state-ink:#FFFFFF }
-.uploading,.editing { --state:#2563EB; --state-ink:#FFFFFF }
+.uploading,.editing,.saving { --state:#2563EB; --state-ink:#FFFFFF }
+.choosing { --state:#22D3EE; --state-ink:#111214 }
 .saved { --state:#22D3EE; --state-ink:#111214 }
-.lost { --state:#FF6B2C; --state-ink:#111214 }
+.lost,.no_video { --state:#FF6B2C; --state-ink:#111214 }
 #edge { position:fixed; inset:0; border:var(--edge) solid var(--state); pointer-events:none }
 #tally { flex:none; position:relative; z-index:1; height:calc(var(--band) + env(safe-area-inset-bottom)); padding:0 calc(var(--edge) + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(var(--edge) + env(safe-area-inset-left)); display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; background:var(--state); color:var(--state-ink); font-weight:700; line-height:.9; letter-spacing:-.03em; font-variant-numeric:tabular-nums; white-space:nowrap; -webkit-text-size-adjust:100%; text-size-adjust:100% }
 #step { letter-spacing:0 }
@@ -51,6 +52,7 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
 @media (prefers-reduced-motion:reduce) { #edge { animation:none !important } button:active { transform:none } }
 @media (orientation:portrait) {
   body:not(.message) #bar { min-height:156px; align-content:flex-start }  /* So the picture keeps its size from Ready to the end of a take. */
+  body.compact:not(.message) #bar { min-height:0; padding-bottom:calc(12px + env(safe-area-inset-bottom)) }
   #words { flex-basis:100% }
   .clip #go { flex:1 1 auto; min-height:52px; font-size:18px }
 }
@@ -69,6 +71,9 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
 #videoButtons { display:flex; align-items:stretch; gap:8px; width:100%; flex-wrap:wrap }
 #videoButtons button { border-radius:9px }
 #videoButtons .video-icon { padding:0; min-width:48px }
+#videoButtons [data-start] { flex:1 1 58px; min-width:0; padding:0 3px; font-size:13px; overflow-wrap:anywhere }
+#videoButtons [data-start="downbeats"] { flex-grow:1.45; flex-basis:78px }
+#videoButtons #cameraEdit { flex:1 1 auto; padding:0 9px }
 #videoButtons #go.primary { flex:1 1 auto }
 #videoButtons:has(>button:not([hidden])) { min-height:48px }
 #videoButtons:not(:has(>button:not([hidden]))) { display:none }
@@ -88,6 +93,10 @@ button:focus-visible { outline:3px solid var(--ink-1); outline-offset:1px }
   <div id="bar">
     <div id="words" role="status"><h1 id="title">One moment</h1><p id="text"></p></div>
     <div id="videoButtons">
+      <button type="button" data-start="normal" hidden>Normal</button>
+      <button type="button" data-start="downbeats" hidden>Downbeats</button>
+      <button type="button" data-start="studied" hidden>Studied</button>
+      <button type="button" id="cameraEdit" hidden>Cancel edit</button>
       <button id="go" class="primary" type="button" hidden></button>
       <button id="cameraDelete" class="video-icon trash" type="button" aria-label="Delete finished video" title="Delete finished video" hidden></button>
       <button id="cameraClose" class="video-icon" type="button" aria-label="Close video bar" title="Close video bar" hidden></button>

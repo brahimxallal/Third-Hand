@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+### 3.0 beta 4
+- Drag from anywhere on the Balance, Click and Mixer sliders. A stray tap leaves the level unchanged.
+- The PC saves the take before editing. Start Normal, Downbeats or Studied from either phone, or close the bar and decide later.
+- Closing the bar keeps progress running. Cancel edit keeps the originals. Trash deletes only the finished video after four seconds, with Undo on either phone.
+- Installer approval applies to local phone connections. An installed app no longer asks automatically on launch.
+
 ### New
 - Third Hand opens by itself when you open Live, in the background. If there is no network and no phone finds the PC, the window
   with the code comes by itself too. One click in the window turns this off.

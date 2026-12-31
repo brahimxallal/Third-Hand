@@ -201,6 +201,33 @@ class FilmTests(Take):
         self.addCleanup(clock.stop)
         self.p.receive("/stagerig/sound", [1, 0, ""])  # This bridge can record sound.
 
+    def test_status_bursts_during_audio_setup_do_not_discard_the_film(self):
+        self.tap("recordTake", film=True, bars=2, silentReview=True)
+        self.p.film_started("film1")
+        number = self.number()
+        for phase in ("preparing", "countIn", "recording"):
+            if phase != "preparing":
+                self.stat(phase, number)
+            for _ in range(6):
+                self.p.receive("/stagerig/status", [1, 1, 1, 0, 0, 999, 2, 2])
+            self.camera.cut.assert_not_called()
+            self.assertEqual(self.p.take, "recording" if phase == "recording" else "countIn")
+        self.stat("review", number)
+        self.stat("review", number)
+        self.camera.cut.assert_called_once_with("film1", True)
+        self.camera.wants_sound.assert_called_once_with("film1")
+        self.assertIn(("/stagerig/sound", number), self.sent)
+
+    def test_live_refusal_still_closes_a_filmed_take_during_setup(self):
+        self.tap("recordTake", film=True, bars=2)
+        self.p.film_started("film1")
+        for _ in range(4):
+            self.p.receive("/stagerig/status", [1, 1, 1, 0, 0, 999, 2, 2])
+        self.p.receive("/stagerig/take", [0, self.number(), "Unable to arm"])
+        self.assertEqual((self.p.take, self.p.error), ("idle", "Unable to arm"))
+        self.camera.cut.assert_called_once_with("film1", False)
+        self.camera.wants_sound.assert_not_called()
+
     def filmed(self):
         self.tap("recordTake", film=True, bars=0)
         self.p.film_started("film1")

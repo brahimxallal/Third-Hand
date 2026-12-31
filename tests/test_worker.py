@@ -528,7 +528,9 @@ class CheckTests(unittest.TestCase):
                 "studio.Studio(sys.argv[1], sys.argv[1])._run([Path(sys.executable), '-c', *sys.argv[2:]], threading.Event())\n")
         with socket.create_server(("127.0.0.1", 0)) as server:
             server.settimeout(60)
-            proc = subprocess.Popen([sys.executable, "-c", host, self.studio.base.parent, first, str(server.getsockname()[1]),
+            # The Windows venv launcher is a separate process. Kill the host that actually owns the job.
+            python = getattr(sys, "_base_executable", None) or sys.executable
+            proc = subprocess.Popen([python, "-c", host, self.studio.base.parent, first, str(server.getsockname()[1]),
                                      line + "time.sleep(600)\n"], stdout=subprocess.PIPE,
                                     env=dict(os.environ, PYTHONPATH=str(FAKE.parents[1])))
             self.addCleanup(proc.wait, 5)

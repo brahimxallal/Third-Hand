@@ -212,7 +212,7 @@ def stage():
     rig.played.hold("drawing", {(0, key) for key in (60, 63, 67, 70)})
     for size in (LYING, UPRIGHT):
         page = opened(size)
-        page.evaluate("setAlone(true)")
+        page.get_by_role("button", name="Focus Stage", exact=True).click()
         page.wait_for_timeout(800)
         in_a_phone("stage", [(0, page.screenshot())], 1)
         page.context.close()

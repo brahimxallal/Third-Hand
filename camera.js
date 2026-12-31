@@ -138,10 +138,15 @@ function follow(answer) {
   var videos = answer.videos || [];
   var issue = answer.issue || (videos[0] && videos[0].original ? 'audio' : '');
   if (answer.deleted && !made.deleted && clip) removalResult('Video deleted. Original take kept.');
-  made = {videos: issue ? [] : videos.filter(function(v) { return !v.original; }), making: answer.making, issue: issue, deleted: answer.deleted};
+  var available = issue ? [] : videos.filter(function(v) { return !v.original; });
+  if (closedVideo && available[0] && closedVideo === 'edit:' + available[0].key) {
+    closedVideo = available[0].version;
+    removalResult('Video ready. Open Last video to save.');
+  }
+  made = {videos:available, making:answer.making, issue:issue, deleted:answer.deleted, edit:answer.edit};
   var began = performance.now() - 1000 * answer.since;
   if (answer.phase !== phase || Math.abs(began - since) > 1000) since = began;  // A slow answer must not turn the clock back.
-  phase = answer.phase;
+  phase = answer.no_video ? 'no_video' : answer.phase;
   wrong = answer.wrong.replace(/(\d) /g, '$1\u00a0');  // A number and its unit stay on one line.
   way = answer.way;
   gets = answer.gets;
@@ -931,8 +936,9 @@ var STEPS = {
 // Where the take is. The PC knows it, but not that the way to it is gone, and only this phone knows whether it really films.
 function where() {
   if (link === 'off') return 'lost';
+  if (phase === 'no_video' || phase === 'recording' && !rolling) return 'no_video';
   if (films.length && !rolling) return 'uploading';
-  return phase === 'idle' || phase === 'saved' && made.deleted || !rolling && /count_in|recording/.test(phase) ? 'ready' : phase;
+  return phase === 'idle' || phase === 'saved' && made.deleted ? 'ready' : phase;
 }
 function digits(number) { return String(100 + Math.floor(number)).slice(1); }
 function percent() {
@@ -947,8 +953,11 @@ function letters(now) {
   return {
     ready: ['', ['READY', size], ' · ', 'Ready'],
     count_in: ['', ['COUNT-IN'], '', 'Count-in'],
+    no_video: ['', ['NO', 'VIDEO'], ' ', 'Live is recording without video'],
     recording: ['', ['REC', digits(seconds / 60) + ':' + digits(seconds % 60)], ' · ', 'Recording'],
     uploading: ['', ['UPLOADING', percent() + '%'], ' ', 'Uploading the video'],
+    saving: ['', ['SAVING', 'TAKE'], ' ', 'Saving the take'],
+    choosing: ['', ['TAKE', 'SAVED'], ' ', 'Take saved'],
     editing: ['EDITING:', step[0], step[0][0].slice(-1) === '-' ? '' : ' ', step[1]],
     saved: ['', ['SAVED', '& READY'], ' ', 'Saved and ready'],
     lost: ['', ['RECON', 'NECTING…'], '', 'Reconnecting']
@@ -1018,11 +1027,15 @@ function trouble(now) {
 }
 // The line next to the picture. While a take runs, nothing stands there without a need.
 function beside(now) {
+  if (now === 'no_video') return 'Live is recording. This phone is not filming.';
   if (now === 'lost' && rolling && !rolling.live) return 'This phone films on and sends the video later.';
   if (now === 'lost') return 'Third Hand has to be open on the PC, and this phone in the same network.' +
     (films.length ? ' Keep this page open. A video is still on this phone.' : '');
   if (rolling) return rolling.sharp < 0.5 ? 'The connection is slow, so this video gets less sharp and all of it arrives.' : '';
   if (now === 'uploading') return (wrong && wrong + ' ') + 'Keep this page open.';
+  if (now === 'saving') return 'Saving the original video and Live audio.';
+  if (now === 'choosing') return 'Choose an edit here or on the controller.';
+  if (made.edit && made.edit.state === 'cancelled') return 'Edit cancelled. Original take kept.';
   if (now === 'editing') return 'The video comes to this phone by itself, so keep this page open.';
   if (clip && !clip.file && clip.size <= MEMORY) return 'Your video is on its way to this phone.';
   return hint();
@@ -1040,13 +1053,30 @@ var videoActions = VideoActions(el('cameraUndo'), el('cameraDelete'), el('camera
   } catch (e) { return false; }
 }, removalResult);
 el('cameraDelete').onclick = function() { if (link === 'on' && !rolling) videoActions.start(clip); };
-el('cameraClose').onclick = function() { if (clip) closedVideo = clip.version; came = ''; render(); };
+var editingNow = false;
+function editId() { return made.edit ? 'edit:' + made.edit.key : clip && clip.version; }
+el('cameraClose').onclick = function() { closedVideo = editId(); came = ''; render(); };
 el('lastVideo').onclick = function() { closedVideo = ''; render(); };
+async function changeEdit(e) {
+  var edit = made.edit, style = e.currentTarget.dataset.start;
+  if (!edit || editingNow || rolling || link !== 'on') return;
+  var action = style ? 'start' : edit.state === 'wait' ? 'cancel' : 'resume';
+  editingNow = true;
+  render();
+  try {
+    var reply = await post('/api/video-edit', {page:page, key:edit.key, action:action, style:style}, 4000);
+    if (reply.status !== 200) removalResult('Check the current edit on the controller.');
+  } catch (_) { removalResult('Check the connection and the current edit.'); }
+  finally { editingNow = false; tell(); render(); }
+}
+var styleButtons = document.querySelectorAll('#videoButtons [data-start]');
+styleButtons.forEach(function(b) { b.onclick = changeEdit; });
+el('cameraEdit').onclick = changeEdit;
 function render() {
   var pending = videoActions.update(made.videos.find(function(v) { return v.export && v.export.pending; }));
-  var closed = clip && closedVideo === clip.version;
+  var closed = closedVideo && closedVideo === editId();
   var now = where(), here = Boolean(!closed && !pending && clip && (clip.file || clip.size > MEMORY)), fresh = here && saved.indexOf(clip.version) < 0;
-  var idle = !rolling && !films.length && now !== 'editing', clear = fresh && idle && !apart();  // Then the finished video wants to be saved.
+  var idle = !rolling && !films.length && !/^(editing|saving|choosing|count_in|no_video)$/.test(now), clear = fresh && idle && !apart();
   var why = clear ? null : trouble(now), offered = !why && idle && (fresh || here && came && now !== 'lost') ? advice() : null;
   var tally = why || state !== 'ready' && /ready|saved/.test(now) ? null : letters(now);
   var said = why || offered || ['', beside(now)], go = why ? why[2] : here && idle ? (fresh ? 'Save video' : 'Save again') : '';
@@ -1061,11 +1091,23 @@ function render() {
   var actions = Boolean(go && !why && !pending && idle);
   show('go', pending ? '' : go);
   el('cameraDelete').hidden = !actions || link !== 'on' || !clip.export;
-  el('cameraClose').hidden = !actions;
-  el('lastVideo').hidden = !closed || !idle || !!why || pending;
-  el('words').hidden = pending && !why;
+  var canEdit = Boolean(made.edit && !why && !pending && !rolling && !films.length && link === 'on' && /^(choosing|editing|saved|ready)$/.test(now));
+  // Dismiss the edit, never the recording or connection indicators.
+  var compact = Boolean(closed && canEdit);
+  document.body.classList.toggle('compact', compact);
+  if (compact) el('tally').hidden = el('edge').hidden = true;
+  styleButtons.forEach(function(b) {
+    b.hidden = !canEdit || !!closed || made.edit.state !== 'choose';
+    b.disabled = editingNow;
+  });
+  var change = canEdit && !closed && made.edit.state !== 'choose';
+  show('cameraEdit', change ? (made.edit.state === 'wait' ? 'Cancel edit' : 'Resume edit') : '');
+  el('cameraEdit').disabled = editingNow;
+  el('cameraClose').hidden = !actions && (!canEdit || !!closed);
+  el('lastVideo').hidden = !closed || !(idle || canEdit) || !!why || pending;
+  el('words').hidden = (pending || closed && canEdit) && !why;
   el('go').className = go === 'Save again' ? '' : 'primary';
-  show('side', !pending && tally && !offered && !rolling && /ready|saved/.test(now) ? (facing === 'user' ? 'Back camera' : 'Front camera') : '');
+  show('side', !pending && !canEdit && tally && !offered && !rolling && /ready|saved/.test(now) ? (facing === 'user' ? 'Back camera' : 'Front camera') : '');
 }
 
 el('go').onclick = function() {

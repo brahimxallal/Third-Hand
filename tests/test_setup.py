@@ -296,7 +296,9 @@ class FindTests(unittest.TestCase):
                 exe.touch()
             return ableton_setup.live_program().stem
         self.live_program.stop()
-        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, PROGRAMDATA=str(self.home), ProgramFiles=""):
+        # Keep the host PC's running Live and .als association out of this synthetic search.
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, PROGRAMDATA=str(self.home), ProgramFiles=""), \
+                patch.object(ableton_setup, "_elsewhere", side_effect=list):
             self.assertIsNone(ableton_setup.live_program())
             self.assertEqual(newest("Ableton Live 13 Beta"), "Ableton Live 13 Beta")
             self.assertEqual(newest("Ableton Live 9 Lite", "Ableton Live 11 Trial"), "Ableton Live 11 Trial")

@@ -826,7 +826,7 @@
       },
       "post": {
         "summary": "Turns the camera on or off, or to its other side",
-        "description": "On the camera's server the phone that films tells how it is, and hears what to do: seen, roll, films and videos, way (whip or pieces) for the film that runs or the next one, and gets, the size of the live picture that arrives. phase says where the take is (idle, ready, count_in, recording, uploading, editing or saved), since for how many seconds, making which step of the edit runs and how far it is, and wrong why the PC can't save a video now.",
+        "description": "On the camera's server the phone that films tells how it is, and hears what to do: seen, roll, films and videos, way (whip or pieces) for the film that runs or the next one, and gets, the size of the live picture that arrives. phase says where the take is (idle, ready, count_in, recording, uploading, saving, choosing, editing or saved), since for how many seconds, making which step of the edit runs and how far it is, edit gives the current take key and choice, processing or cancellation state when an action is available, and wrong why the PC can't save a video now.",
         "servers": [{"url": "http://127.0.0.1:8765", "description": "The Stage"}, {"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
         "security": [{"player": []}, {"camera": []}],
         "requestBody": {
@@ -975,6 +975,22 @@
           "507": {"$ref": "#/components/responses/piece", "description": "The disk is full or doesn't take it, as trouble says"},
           "default": {"$ref": "#/components/responses/refused"}
         }
+      }
+    },
+    "/api/video-edit": {
+      "post": {
+        "summary": "Start, cancel or resume the current take's edit on its camera phone",
+        "servers": [{"url": "https://127.0.0.1:8767", "description": "The camera's page"}],
+        "security": [{"camera": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["page", "key", "action"],
+          "properties": {
+            "page": {"type": "string"}, "key": {"type": "string"},
+            "action": {"type": "string", "enum": ["start", "cancel", "resume"]},
+            "style": {"type": "string", "enum": ["normal", "downbeats", "studied"], "description": "Required for start"}
+          }
+        }}}},
+        "responses": {"200": {"$ref": "#/components/responses/done"}, "default": {"$ref": "#/components/responses/refused"}}
       }
     },
     "/api/video-removal": {

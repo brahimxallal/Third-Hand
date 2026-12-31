@@ -230,8 +230,14 @@ class PlaysAtOnceTests(Case):
         w.tap("grab", text="Alpha")
         w.until(lambda: w.row()["draft"])
         draft = w.row()["rendition"]
-        w.songs.pc_do({"do": "reveal", "rendition": draft})
         file = w.library.version(draft)["file"]
+        # Explorer may open after the temporary library has already been removed.
+        with patch.object(song, "subprocess", Mock()) as shell:
+            w.songs.pc_do({"do": "reveal", "rendition": draft})
+        if song.os.name == "nt":
+            shell.Popen.assert_called_once_with('explorer.exe /select,"%s"' % (w.root / "Music" / file), creationflags=song.FLAGS)
+        else:
+            self.assertEqual(w.songs.pc()["reveal"], str(w.root / "Music" / file))
         w.clock.ahead += 60  # A lost connection doesn't mean that Live has stopped, so the PC is spared for a minute.
         self.heard(w, draft)
         w.settle()

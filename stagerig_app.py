@@ -168,7 +168,7 @@ def main():
     p.add_argument("--background", action="store_true", help="Run silently without opening the pairing window")
     # thirdhand: opens it this way, see away.html and stagerig_bridge.py. That window goes on by itself, and Live needs none.
     p.add_argument("--window-waits", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--no-uac", action="store_true", help=argparse.SUPPRESS)  # Setup and older versions send it. Only the window asks now.
+    p.add_argument("--no-uac", action="store_true", help=argparse.SUPPRESS)
     # For Setup, when it brings Third Hand up to date.
     p.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--install-bridge", action="store_true", help=argparse.SUPPRESS)
@@ -192,6 +192,7 @@ def main():
     if not 1 <= port <= 65535:
         p.error("Port must be between 1 and 65535.")
     server.DEMO = args.demo
+    server.NO_UAC = args.no_uac
     ports = [port] if args.port is not None else server.places(port)
 
     def leave(text, cause):

@@ -909,6 +909,20 @@ class ServerTests(test_pages.PageCase):
         with patch.object(server, "network", net), patch.object(server, "DEMO", False), patch.object(server, "http_srv", self.http):
             yield net
 
+    def test_install_and_silent_update_do_not_prompt_again_on_open(self):
+        for installed, quiet in ((True, False), (False, True)):
+            wall = Wall()
+            with self.pc(wall), patch.object(server, "own_file", return_value="ThirdHand-Setup.exe" if installed else ""), \
+                    patch.object(server, "NO_UAC", quiet):
+                self.assertFalse(self.answer("GET", "/api/network", who="pc")[1]["ask"])
+                self.answer("POST", "/api/local/firewall", {"once": True}, who="pc")
+                self.assertFalse(wall.asked)
+                if installed:
+                    here, later = server.doors()
+                    self.assertTrue(all(program == server.sys.executable for _, protocol, program in here + later if protocol == 6))
+                self.answer("POST", "/api/local/firewall", {}, who="pc")
+                self.assertEqual(len(wall.asked), 1)
+
     def test_the_window_lets_windows_ask_and_says_what_came_of_it(self):
         def window():
             return self.answer("GET", "/api/network", who="pc")[1]["ask"], net.link(server.HTTP_PORT)

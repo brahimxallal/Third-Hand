@@ -15,8 +15,9 @@ To install Third Hand, see the [README](../README.md).
 
 - **Stage:** pads are grouped by the keyboard that plays them. Tap a sound to play it. A new sound is armed before the old one is disarmed. Everything else shares one line at the bottom: **Layer**, **Queue**, **Saved**, **Play**, **Record** and **Camera**. With Layer each tap adds a sound or turns it off. Hold Layer, and it counts only until you let go. Queue holds a sound until you tap Go, press Space or use a pedal on CC 66.
 - **What you hear** appears on the small keyboard. Play a C chord with Transpose at +2 and the notes light up as D, F♯ and A. The chord reads D. Release the notes and the chord stays in grey. The key shows the current song’s key or, without a song, an estimate from the notes you play. [Where the notes come from](#the-small-keyboard-on-stage)
-- **Stage's own full screen:** the button at the end of that line leaves only your sounds, their octaves, Transpose, Layer and Panic. **Exit** brings the rest back.
-- **Full screen** in the top bar is for the whole app, on every tab. As it opens, your browser says for a moment how to leave it. The two are apart: Stage's own ends with **Exit** and the app stays in full screen. On an iPhone, tap Share, then Add to Home Screen, and open Third Hand from there.
+- Tap **Focus** in the upper left on Stage, Mixer or Songs. Tap **Exit** in the same spot or press Escape to bring the tabs back. Panic stays in the upper right. Refreshing the page restores the focused tab on that controller.
+- On **Stage**, Focus keeps the pads, octaves, mini piano, Transpose and Layer within reach. You can still start or cancel a queued sound.
+- **Full screen** uses the diagonal arrows to expand the whole app in your browser. Exiting Focus leaves browser full screen unchanged. On an iPhone, tap Share, then Add to Home Screen, and open Third Hand from there.
 - **Move or rename a sound** by holding its pad. Drag inside a keyboard to reorder the pads and mixer channels. Drag onto another keyboard to give the sound that pad’s MIDI input and channel in Live. For separate keyboards, select a specific input on each destination in Live. **All Ins** listens to every input. Release without dragging to rename the pad.
 - **Saved** opens your saved sounds. **Save these sounds** keeps the sounds that are on, with their levels, sends and rack macros. Tracks are matched by name, so reordering them in Live is fine. Hold a saved sound to move, rename or delete it.
 - **Mixer** shows the active backing track, instruments, audio tracks, groups, returns and Main. Scroll sideways for more channels. Each channel has its fader with Live's own dB values, a dB meter beside it, Solo and Mute. **Reverb** and **Delay** above it are the first two sends of your set, with the names they have there. Slide a finger up or down on one to turn it. **Pan / FX** opens pan, Arm, more sends, the instrument's own controls, **Reset channel** and **Delete track** inside that channel, and **Close** puts them away. Delete track asks first and rests while Live plays. While something is on Solo, the **Mixer** tab says so, and a tap on it takes you to that channel. A channel whose sound is on says **On**. Tap **Unlock** before changing the level of Main. It locks again after a minute without a touch. A fader moves only after your finger crosses its current position, so levels don't jump. What you change in Live shows on the phone at once.
@@ -31,9 +32,9 @@ To install Third Hand, see the [README](../README.md).
 - **Octave:** each keyboard has its own **−** and **+** above its sounds, up to 4 octaves up or down. Third Hand finds the keyboards from your Live set.
 - **Play:** one tap goes on where the song stopped. Any Play button tapped twice starts it from the beginning. Three quick taps on **Stop** always stop it.
 - **Play, Record and the camera** are at the bottom of **Stage** and **Songs**. On Stage they take the whole song, and on a chart the part that repeats. The **Mixer** has Play too.
-- **Record:** one tap. The take starts at the beginning of the song, or at the playhead if you choose, and stops at the end of the song or when you press Stop. Stop saves the take without starting playback. Tap **Listen** or **Preview** to review it, **Keep working** to return to your controls, or **Redo** for another take. After Redo you hear only the new take. The last four takes you replaced or deleted can come back. Their copies are on muted tracks named **Third Hand kept**, and older copies go by themselves. If Live has no room for a copy, Third Hand says so before it records. If you look at the Session view in Live, the take goes into free slots of your armed tracks while the song plays along.
+- **Record:** one tap. The take starts at the beginning of the song, or at the playhead if you choose, and stops at the end of the song or when you press Stop. Stop saves the take without starting playback. For audio, use **Listen**, **Keep take** or **Redo**. For video, tap a style to start editing or **×** to return to the controls. After Redo you hear only the new take. The last four takes you replaced or deleted can come back. Their copies are on muted tracks named **Third Hand kept**, and older copies go by themselves. If Live has no room for a copy, Third Hand says so before it records. If you look at the Session view in Live, the take goes into free slots of your armed tracks while the song plays along.
 - **Record settings:** hold **Record**, or open them from **Settings**. They have the start of a take, the count-in, the metronome and your takes. The sync mark, a screen flash and a click, helps you line up a video from your own camera.
-- **Takes:** hold **Record** and tap **Takes** for every take of the song. Takes from version 2.1.0 or before stay in your Live set, but not in this list. **Play** or **Watch** brings one back into the song, and you choose Keep working or Redo again. Under **More** you change its name or delete it. A deleted take is only muted in Live, and **Undo** brings it back.
+- **Takes:** hold **Record** and tap **Takes** for every take of the song. Takes from version 2.1.0 or before stay in your Live set, but not in this list. **Play** or **Watch** brings one back into the song, and you choose Keep take or Redo again. Under **More** you change its name or delete it. A deleted take is only muted in Live, and **Undo** brings it back.
 - **Delete files** appears for the most recently deleted take when Third Hand can identify the files it just moved. Check the name and choose **Cancel** or **Delete permanently**. This removes that take’s camera recording, copied audio, mastered audio, finished video and edit metadata from Third Hand on this PC. It leaves Live clips and files saved elsewhere alone. Afterwards **Undo** can bring back the Live clips only.
 - **Band view:** a second QR code gives your band a read-only page with the current section, chords and beat.
 - **Songs:** type a title. The recording downloads by itself, joins your open Live set and shows its chords.
@@ -43,7 +44,7 @@ To install Third Hand, see the [README](../README.md).
 
 ### Mixer focus
 
-Mixer uses the space below the tabs for channels. Tap the framed faders beside the tabs for a larger view. Panic and transport stay available. Tap **Exit** or press Escape to bring the tabs back. This works independently of browser fullscreen.
+Tap **Focus** in the upper left to give the channels the full width of the screen. The top bar keeps Play, mix controls and Panic within reach. Tap **Exit** or press Escape to bring back the tabs.
 
 ### The small keyboard on Stage
 
@@ -73,7 +74,7 @@ Open **Songs**, type a title and tap **Get**. Typing mistakes are fine, and a li
 - **Delete a song everywhere:** open its chart, then the menu at the top, **This song**, and tap **Delete song** twice. It leaves every list, Live and this PC. If you recorded takes to it, Third Hand asks once more, and the takes stay in Live, muted.
 - **Short titles.** What uploaders add to a title is left out, and a live or acoustic recording says so below its name. **This song** shows the whole title.
 - **Wrong recording?** Hold the song and tap **Other versions** to choose another one. **This song** on its chart has them too.
-- **Focus** expands the song list or chart. The tabs and small keyboard disappear. **Exit** or Escape restores them. Panic and transport stay available.
+- Tap **Focus** in the upper left to expand the list or chart. The mini piano and Transpose stay visible, including the notes you hear after transposition. Use **Exit** or Escape to return to the tabs.
 - **On a chart** tap **Click** to switch the metronome on or off. Hold **Click** or **Metronome** in Record settings for the same horizontal fader used by Balance. Slide from the handle and tap **Done** to close it. Live shares this level with headphone cues and browser previews. With a computer keyboard, focus Click and press ↑.
 - The chart also has **Loop**, **Balance**, **Play**, **Record** and **Camera**. Open the top menu for **My view**, **Practice**, **Correct the chords**, **Recording** and **This song**.
 - **Tap a part** to go there. Tap a part or a bar twice, and the song plays from there.
@@ -105,7 +106,7 @@ From then on, Record films the take as well. The camera's button beside **Record
 
 While it records, a small live picture of the camera stands beside **Stop**. Tap it to see it big, and **Close** to go back to the pads. An iPhone needs iOS 16.4 or newer, and the page has to be open in Safari itself. From the Home Screen, some versions of iOS take the camera away.
 
-The camera phone shows in big letters where the take is, so you can read it from your instrument: **READY** with the size it films in, **COUNT-IN**, **REC** with the time, **UPLOADING**, **EDITING** with the step, **SAVED & READY**, and **RECONNECTING…** while the PC does not answer. With the back camera these letters look away from you. Then the phone you play with says the same.
+The camera phone shows in big letters where the take is, so you can read it from your instrument: **READY** with the size it films in, **COUNT-IN**, **REC** with the time, **UPLOADING**, **SAVING TAKE**, **TAKE SAVED**, **EDITING** with the step, **SAVED & READY**, and **RECONNECTING…** while the PC does not answer. With the back camera these letters look away from you. Then the phone you play with says the same.
 
 Open the camera page and wait for **READY**. Third Hand tests a short recording with the selected lens. It aims for smooth video at 30 frames per second and tries smaller sizes when the phone struggles. A steady 720p picture can work better than a jerky 1080p one. The camera page shows the selected resolution. Open **Camera** on the controller or PC for the dimensions and frame rate.
 
@@ -116,9 +117,9 @@ The video gets to the PC in one of two ways, and Third Hand picks the better one
 - **Live.** The PC writes the video down while the phone films, so all of it is there when the take is over. Third Hand counts on that only after the whole picture has arrived for a few seconds. If the network is gone for more than eight seconds in a take, the video ends there, and Third Hand says so. After a video with a gap, the next one comes in pieces.
 - **In pieces.** The phone films by itself and sends the video while it films and afterwards. If the Wi-Fi drops, it films on and sends the rest later, so keep its page open until it says SAVED & READY. In a slow Wi-Fi the picture gets less sharp but none is left out. While the Wi-Fi is gone, the phone's memory holds at least a minute of 4K. After that the video ends early, and Third Hand says so.
 
-Nothing is stored on the phone.
+The original stays on the PC. Use **Save video** to keep a copy of the finished edit on a phone.
 
-After Stop, the original stays on the PC. Tap **Preview** when it becomes available. You see the camera's picture, hear Live's sound, and choose one of three edits. A tap shows it at once:
+When the recording ends, Third Hand saves the original video and Live audio. Choose one style on either phone to start the edit. To decide later, tap **×** and reopen **Last video**. You can preview the edit before the finished file is ready.
 
 - **Normal** never moves. There is only a short fade at both ends.
 - **Downbeats** comes a little closer on the first beat of some bars. Tap it again for other bars.
@@ -128,9 +129,9 @@ All moves are slow and go to the middle of the picture, never closer than 1.2 ti
 
 Meanwhile the PC makes the finished video, 1080 x 1920 for a phone screen. A phone that can't show 4K opens that one instead. **Save video** loads it onto the phone you play with, and the phone that filmed gets it by itself: keep its page open, tap **Save video** there, and choose Save Video or the app you post with. If you hear the sound too early or too late, tap **Sound not in time?** and move it. Third Hand remembers that for the next takes.
 
-After **Keep working**, a line follows the video across tabs. Use **Cancel edit** during processing or open **Edit options** on the progress line. Cancellation stops the edit while keeping the original audio and video. **Resume edit** starts processing again. **Auto-Master** makes the sound louder and puts you in front, **Raw** is what Live played. If you change the take in Live afterwards, **Re-capture audio** lets Live play it once more for the new sound.
+A progress bar follows the video across tabs. **Cancel edit** stops processing. The original audio and video stay on the PC. **Resume edit** starts processing again. **Auto-Master** makes the sound louder and puts you in front, **Raw** is what Live played. If you change the take in Live afterwards, **Re-capture audio** lets Live play it once more for the new sound.
 
-Tap **×** on the controller or camera phone to hide its video bar. **Last video** brings it back on the camera phone or above the pads on Stage. An edit in progress continues in the background.
+**×** hides the video bar on that device. Work continues and a message tells you when the video is ready. Reopen **Last video** on the camera phone, above the pads on Stage or in Settings.
 
 The trash icon on either phone starts a four-second countdown for the current finished video. **Undo** on either phone stops it. Keep the initiating page open and connected until the ring fills. Third Hand then permanently deletes only its finished MP4 on the PC. Original footage, recorded sound, Live clips and copies saved elsewhere stay intact. To make another export, open the take in **Takes** and choose **Make video**.
 

@@ -354,7 +354,10 @@ RAIL = """() => { const box = e => e.getBoundingClientRect(), bad = [], all = Ar
         if (b.scrollHeight > b.clientHeight + 4) bad.push(b.id + ' is too low');
         while (texts.nextNode()) {
             const range = document.createRange(); range.selectNodeContents(texts.currentNode);
-            const r = range.getBoundingClientRect();
+            // Only the secondary song title may end in an ellipsis. Its visible box must still fit.
+            const label = texts.currentNode.parentElement, style = getComputedStyle(label);
+            const clippedTitle = label.id === 'songNow' && style.textOverflow === 'ellipsis' && style.overflowX === 'hidden';
+            const r = clippedTitle ? box(label) : range.getBoundingClientRect();
             if (r.width && (r.left < outer.left + air || r.right > outer.right - air))
                 bad.push((b.id || b.className) + ' cuts "' + texts.currentNode.data + '"');
         }
@@ -3262,12 +3265,12 @@ def own_order(browser, base):
     dialog.wait_for()
     assert page.locator("#dialogTitle").inner_text() == "Rename keyboard"
     page.keyboard.press("Escape")
-    page.click("#aloneBtn")
+    page.click("#focusBtn")
     page.wait_for_selector(".shell.alone:not(.turning)")
     hold(page, pad("Upright"))
     dialog.wait_for()
     page.click("#mReset")
-    page.click("#aloneBtn")
+    page.click("#focusBtn")
     page.wait_for_selector(".shell:not(.alone):not(.turning)")
     # What the PC refuses is taken back.
     page.route("**/api/perform", lambda route: route.fulfill(status=400, json={"error": "No room on the disk."}))
@@ -3286,6 +3289,52 @@ def own_order(browser, base):
     other.close()
 
 
+def focus_controls(browser, base):
+    """One stable target across tabs, rotations and reloads, independent of browser full screen."""
+    page = watch(browser.new_page(viewport={"width": 844, "height": 390}, has_touch=True))
+    page.set_default_timeout(4500)
+    page.goto(base + "/")
+    page.wait_for_selector(".pad")
+    button = page.locator("#focusBtn")
+    for name, tab in (("Stage", "#tabPerform"), ("Mixer", "#tabMix"), ("Songs", "#tabSong")):
+        page.tap(tab)
+        drawn(page)
+        entry = page.get_by_role("button", name="Focus " + name, exact=True)
+        assert entry.count() == 1 and entry.is_visible(), name
+        assert button.inner_text().strip() == "Focus" and not page.evaluate(AWAY, ["#focusBtn"])
+        assert button.bounding_box()["x"] <= 1 and button.bounding_box()["y"] <= 1
+        entry.tap()
+        leave = page.get_by_role("button", name="Exit " + name + " focus", exact=True)
+        leave.wait_for()
+        assert button.get_attribute("aria-pressed") == "true"
+        assert not page.evaluate("document.fullscreenElement !== null")
+        page.reload()
+        leave.wait_for()
+        for width, height in ((320, 568), (390, 844), (568, 320), (844, 390), (1280, 800)):
+            page.set_viewport_size({"width": width, "height": height})
+            drawn(page)
+            page.wait_for_selector(".shell:not(.turning)")
+            assert not page.evaluate(AWAY, ["#focusBtn", "#panicBtn"]), (name, width)
+            width_in_focus = leave.bounding_box()["width"]
+            assert leave.bounding_box()["x"] <= 1 and leave.bounding_box()["y"] <= 1
+            assert page.locator("#panicBtn").bounding_box()["y"] <= 1
+            assert page.is_visible("#playKeys") == (name != "Mixer")
+            assert page.is_hidden("#tabMix") and not page.evaluate(OVERFLOW)
+            page.keyboard.press("Escape")
+            entry.wait_for()
+            drawn(page)
+            assert entry.bounding_box()["x"] <= 1 and entry.bounding_box()["y"] <= 1
+            assert abs(entry.bounding_box()["width"] - width_in_focus) < 1
+            assert not page.evaluate(AWAY, ["#focusBtn", "#panicBtn", "#tabPerform", "#tabMix", "#tabSong"])
+            assert not page.evaluate(RAIL), (name, width, page.evaluate(RAIL))
+            entry.tap()
+            leave.wait_for()
+        leave.tap()
+        entry.wait_for()
+        page.set_viewport_size({"width": 844, "height": 390})
+    page.close()
+
+
 def stage_alone(browser, base):
     """Stage has a full screen of its own: the sounds, Transpose, Octave, Layer and Panic, and one tap leaves it. It works where a page can't have the whole screen."""
     none = "delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen;"
@@ -3295,10 +3344,10 @@ def stage_alone(browser, base):
     page.add_init_script(none + "navigator.standalone = true")  # From the Home Screen the page has the whole screen already, and Stage alone is still something else.
     page.goto(base + "/")
     page.wait_for_selector(".pad")
-    bar, way = ["#layerBtn", "#keyDown", "#keyValue", "#keyUp", "#panicBtn"], "#aloneBtn"
-    alone = bar + [way]
+    bar, way = ["#layerBtn", "#keyDown", "#keyValue", "#keyUp", "#panicBtn"], "#focusBtn"
+    alone = [way] + bar
     place = page.locator(way).bounding_box()
-    page.get_by_role("button", name="Stage full screen", exact=True).tap()
+    page.get_by_role("button", name="Focus Stage", exact=True).tap()
     page.wait_for_selector(".shell.alone:not(.turning)")
     now = page.locator(way).bounding_box()
     assert (now["x"], now["width"]) == (place["x"], place["width"]) and now["y"] <= place["y"], f"The way out is somewhere else than the way in: {place}, {now}"
@@ -3310,7 +3359,8 @@ def stage_alone(browser, base):
         assert not page.evaluate(AWAY, alone + ['.bus-bar button[aria-label^="Octave down"]', '.bus-bar button[aria-label^="Octave up"]']), f"{width}x{height}"
         has, sizes = page.evaluate(SOUNDS), [page.locator(name).bounding_box() for name in bar]
         assert has >= share, f"{width}x{height}: the sounds have {has:.0%} of the screen."
-        assert max(b["width"] for b in sizes) - min(b["width"] for b in sizes) <= 1 and len({b["y"] for b in sizes}) == 1, f"{width}x{height}: uneven, {sizes}"
+        assert len({b["y"] for b in sizes[:4]}) == 1, f"{width}x{height}: Layer and transpose are out of line."
+        assert abs(sizes[1]["width"] - sizes[3]["width"]) < 1 and sizes[-1]["y"] == 0
         assert not page.evaluate(OVERFLOW) and not page.evaluate(SMALL_PADS), f"{width}x{height}: {page.evaluate(OVERFLOW)}, {page.evaluate(SMALL_PADS)}"
         cut = page.evaluate("Array.from(document.querySelectorAll('.rail button, .bus-bar button')).filter(b => b.offsetWidth && b.scrollWidth > b.clientWidth + 1).map(b => b.id)")
         assert not cut, f"{width}x{height}: {cut} is cut."
@@ -3350,16 +3400,16 @@ def stage_alone(browser, base):
         for _ in range(2):
             page.touchscreen.tap(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
         page.wait_for_selector(f".shell{'.alone' if own else ':not(.alone)'}:not(.turning)")
-        assert page.evaluate("[app.tab, app.alone, app.state.buses.map(b => b.octave).join()]") == ["perform", own, "0,0"]
+        assert page.evaluate("[app.tab, app.focused, app.state.buses.map(b => b.octave).join()]") == ["perform", own, "0,0"]
     page.click(way)
     page.wait_for_selector(".shell.alone:not(.turning)")
     # Out again, and everything is where it was.
-    page.get_by_role("button", name="Exit full screen", exact=True).tap()
+    page.get_by_role("button", name="Exit Stage focus", exact=True).tap()
     page.wait_for_selector(".shell:not(.alone):not(.turning)")
     assert not page.evaluate(AWAY, [b for b in TOP if b != "#fsBtn"] + ["#tabPerform", "#tabMix", "#tabSong", "#layerBtn", "#play", way])
     assert [c[0] for c in page.evaluate(CELLS)] == ["layerBtn", "queueBtn", "saveBtn", "play", "record", "camBtn"]
     page.tap("#tabMix")
-    assert page.is_hidden(way), "The Mixer offers Stage's full screen."
+    assert page.is_visible(way) and page.get_attribute(way, "aria-label") == "Focus Mixer"
     # With a phone's largest text everything keeps its name and its place.
     page.tap("#tabPerform")
     page.tap(way)
@@ -3383,7 +3433,7 @@ def stage_alone(browser, base):
     def screens(whole, own, times):
         page.wait_for_function("([whole, own]) => Boolean(document.fullscreenElement) === whole && Boolean(document.querySelector('.shell.alone')) === own", arg=[whole, own])
         drawn(page)
-        assert page.evaluate("[asked, Boolean(document.fullscreenElement), app.alone]") == [times, whole, own]
+        assert page.evaluate("[asked, Boolean(document.fullscreenElement), app.focused]") == [times, whole, own]
 
     page.click(way)
     screens(False, True, 0)
@@ -3448,6 +3498,33 @@ def click_balance(browser, base):
     page.close()
 
 
+def check_focus_header(page, songs):
+    """Exit and Panic share one row above the full width of the workspace."""
+    page.wait_for_selector(".shell:not(.turning)")
+    width = page.viewport_size["width"]
+    leave, panic, work = [page.locator(name).bounding_box() for name in ("#focusBtn", "#panicBtn", "#workspace")]
+    assert leave["x"] <= 1 and abs(leave["y"] - panic["y"]) < 1, (leave, panic)
+    assert abs(panic["x"] + panic["width"] - width) <= 1, panic
+    assert work["x"] <= 1 and work["width"] >= width - 1, work
+    assert not page.evaluate(AWAY, ["#focusBtn", "#panicBtn", "#play"])
+    if songs:
+        piano = page.locator("#playKeys").bounding_box()
+        assert piano and piano["x"] >= leave["x"] + leave["width"] - 1 and piano["y"] < 44, piano
+        assert not page.evaluate(AWAY, ["#keyDown", "#keyUp", "#keyValue"])
+    else:
+        assert page.is_hidden("#playLine")
+        undo = page.locator("#undoLive").bounding_box()
+        assert undo and abs(undo["y"] - leave["y"]) < 1
+        assert leave["height"] <= 49 and abs(leave["height"] - panic["height"]) < 1, (width, leave, panic)
+        tools = ["#undoLive", "#redoLive", "#resetMix", "#play", "#autoWrite", "#reenable"]
+        assert not page.evaluate(AWAY, tools)
+        for selector in tools:
+            item = page.locator(selector).bounding_box()
+            assert item["y"] + item["height"] <= work["y"] + 1
+            if item["y"] < leave["height"] - 1:
+                assert item["x"] >= leave["width"] - 1 and item["x"] + item["width"] <= panic["x"] + 1
+
+
 def songs_focus(browser, base):
     """Room for song names and transport, even with the tabs hidden. A hold adjusts volume without toggling Click."""
     rig = server.rig
@@ -3465,13 +3542,15 @@ def songs_focus(browser, base):
         page.set_viewport_size({"width": width, "height": height})
         drawn(page)
         before = page.locator("#lists").bounding_box()["height"]
-        assert not page.evaluate(AWAY, ["#play", "#nowSong", "#record", "#mixFocus"]), (width, height)
+        page.wait_for_selector(".shell:not(.turning)")
+        assert not page.evaluate(AWAY, ["#play", "#nowSong", "#record", "#focusBtn"]), (width, height)
         assert page.locator("#play").bounding_box()["width"] >= 55
         focus.tap()
         drawn(page)
-        assert leave.is_visible() and page.is_hidden("#playLine") and page.is_hidden("#tabMix")
+        assert leave.is_visible() and page.is_visible("#playLine") and page.is_hidden("#tabMix")
+        check_focus_header(page, True)
         assert page.locator("#lists").bounding_box()["height"] > before, (width, height)
-        assert not page.evaluate(AWAY, ["#play", "#nowSong", "#record", "#mixFocus", "#panicBtn"]), (width, height)
+        assert not page.evaluate(AWAY, ["#play", "#nowSong", "#record", "#focusBtn", "#panicBtn"]), (width, height)
         assert not page.evaluate(OVERFLOW), page.evaluate(OVERFLOW)
         leave.tap()
     page.set_viewport_size({"width": 390, "height": 844})
@@ -3483,6 +3562,7 @@ def songs_focus(browser, base):
     assert page.locator("#songStart").evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
     focus.tap()
     page.wait_for_selector("#click")
+    assert page.is_visible("#playKeys")
     before = rig.performance.metronome
     finger = touch(page, "#click")
     finger.down()
@@ -3503,6 +3583,14 @@ def songs_focus(browser, base):
     page.mouse.move(slider["x"] + slider["width"] * .5, slider["y"] + 22, steps=6)
     page.mouse.up()
     page.wait_for_function("Math.abs(app.state.click_volume - .5) < .04")
+    start = page.evaluate("app.state.click_volume")
+    point = (slider["x"] + slider["width"] * .12, slider["y"] + 22)
+    page.mouse.click(*point)
+    assert page.evaluate("app.state.click_volume") == start and "Slide" not in page.inner_text("#toast")
+    page.mouse.down()
+    page.mouse.move(point[0] + slider["width"] * .16, point[1], steps=5)
+    page.mouse.up()
+    page.wait_for_function("initial => Math.abs(app.state.click_volume - initial - .16) < .02", arg=start)
     assert rig.performance.metronome == before
     page.click("#balance .gain-close")
     page.tap("#click")
@@ -3533,8 +3621,9 @@ def mixer_focus(browser, base):
         focus.tap()
         drawn(page)
         assert leave.is_visible() and page.is_hidden("#tabSong") and page.is_hidden("#playLine")
+        check_focus_header(page, False)
         assert fader.bounding_box()["height"] > before, (width, height)
-        assert not page.evaluate(AWAY, ["#panicBtn", "#play", "#mixFocus"]), (width, height)
+        assert not page.evaluate(AWAY, ["#panicBtn", "#play", "#focusBtn"]), (width, height)
         assert not page.evaluate(OVERFLOW), page.evaluate(OVERFLOW)
         leave.tap()
         drawn(page)
@@ -4136,6 +4225,8 @@ def demo_camera(browser, base):
     small.click()
     page.evaluate("perform({type:'stopTake'})")
     page.wait_for_function("$('takeSee').hidden && $('camBig').hidden && !$('takeEye').src")
+    page.click('#editChoices [data-start="studied"]')
+    page.wait_for_function("app.state.camera.cover.state !== 'choose'")
     seen = []
     until(lambda: seen.append(page.evaluate("app.state.camera.cover && [app.state.camera.cover.step, app.state.camera.cover.sounds.length]"))
           or seen[-1] == ["", 2], 30)
@@ -4189,7 +4280,7 @@ def demo_camera(browser, base):
     page.close()
 
 
-def film_take(page, seconds=2, **camera):
+def film_take(page, seconds=2, style="studied", **camera):
     """The camera of the demo is there and films a take, which this phone starts. camera: how fast it goes on, or how far it is."""
     rig = server.rig
     rig.camera = server.DemoCamera(rig)
@@ -4203,6 +4294,9 @@ def film_take(page, seconds=2, **camera):
     page.wait_for_timeout(1000 * seconds)
     page.click("#takeStop")
     page.wait_for_function("takePhase() !== 'recording'")
+    if style and camera.get("SENDS", 0) < 20:
+        page.locator(f'#editChoices [data-start="{style}"]').click()
+        page.wait_for_function("app.state.camera.cover && app.state.camera.cover.state !== 'choose'")
 
 
 def delete_confirmation(browser, base):
@@ -4235,23 +4329,38 @@ def edit_controls(browser, base):
     page.set_default_timeout(7000)
     page.goto(base + "/")
     page.wait_for_selector(".pad")
-    film_take(page, STEP=1000)
-    page.wait_for_selector("#takeEdit")
+    film_take(page, STEP=1000, style=None)
+    page.wait_for_selector("#editChoices")
+    assert page.locator("#editChoices button").all_text_contents() == ["Normal", "Downbeats", "Studied"]
+    assert page.evaluate("app.state.camera.cover.state") == "choose"
     assert page.inner_text("#takeTitle") == "Take saved" and page.is_hidden("#cover")
     assert not page.evaluate("app.state.is_playing")
-    page.click("#takeEdit")
-    page.click("#editContinue")
-    assert page.inner_text("#takeEdit") == "Cancel edit"
-    tap(page, "#takeKeep")
+    page.click("#takeClose")
+    page.wait_for_selector("#lineReturn")
+    assert page.is_hidden("#coverLine") and page.evaluate("app.state.camera.cover.state") == "choose"
+    page.click("#lineReturn")
+    page.click('#editChoices [data-start="downbeats"]')
     page.wait_for_selector("#lineEdit")
+    assert page.evaluate("app.state.camera.cover.style") == "downbeats"
+    page.click("#lineClose")
+    assert page.is_hidden("#coverLine") and page.evaluate("app.state.camera.cover.state") == "making"
+    page.click("#lineReturn")
     page.click("#tabMix")
     page.click("#lineEdit")
-    page.click("#editCancel")
     page.get_by_role("button", name="Resume edit").wait_for()
     assert page.evaluate("app.state.takes.some(t => t.id === app.state.camera.take && !t.gone)")
     page.click("#lineAct")
     page.wait_for_selector("#lineEdit")
     assert page.is_hidden("#playLine") and page.is_visible(".ch-strip")
+    page.click("#lineClose")
+    server.rig.camera.last.since -= 10000
+    server.rig.camera.tick()
+    page.wait_for_function("app.state.camera.cover.state === 'ready'")
+    assert page.is_hidden("#coverLine") and "Video ready" in page.inner_text("#toast")
+    page.click("#tabPerform")
+    page.click("#lineReturn")
+    page.wait_for_selector("#lineSave")
+    assert not page.locator("#toast.show").count()
     camera_gone(page)
     page.close()
 
@@ -4364,7 +4473,7 @@ def two_sounds(browser, base):
     page.goto(base + "/")
     page.wait_for_selector(".pad")
     film_take(page, 7, STEP=1000)
-    page.get_by_role("button", name="Preview", exact=True).click()
+    page.get_by_role("button", name="Edit video", exact=True).click()
     page.wait_for_selector("#cover", state="visible")
     group = page.get_by_role("group", name="Sound")
     master, raw = group.locator("button").nth(0), group.locator("button").nth(1)
@@ -4547,12 +4656,14 @@ def tracker(browser, base):
     rig.camera.last.since -= 1000
     rig.camera.tick()
     page.wait_for_function("app.state.camera.cover")
+    page.click('#editChoices [data-start="studied"]')
+    page.wait_for_function("app.state.camera.cover.state === 'making'")
     pads, bars, high = page.evaluate(PADS), [], set()
     page.add_style_tag(content=".bar { transition:none !important }")
     for step, words in enumerate(("Capturing the sound", "Setting the levels", "Framing", "Writing the video")):
         at(step)
         page.wait_for_function("words => $('lineText').textContent === words", arg=words)
-        assert said(page) == [words, f"{step + 1} of 4", "Watch"] and page.is_hidden("#cover"), said(page)
+        assert said(page) == [words, f"{step + 1} of 4", "Watch", "Cancel edit"] and page.is_hidden("#cover"), said(page)
         assert page.text_content("#filmSay") == f"{words}, step {step + 1} of 4."
         bars.append(page.evaluate("new DOMMatrix(getComputedStyle(document.querySelector('#coverLine .bar')).transform).a"))
         high.add(line.bounding_box()["height"])
@@ -4567,7 +4678,7 @@ def tracker(browser, base):
     page.wait_for_function("$('lineText').textContent === 'Setting the levels'")
     page.reload()
     page.wait_for_function("window.app && app.state.camera && $('lineText').textContent === 'Setting the levels'")
-    assert at_once and said(page) == ["Setting the levels", "2 of 4", "Watch"], said(page)
+    assert at_once and said(page) == ["Setting the levels", "2 of 4", "Watch", "Cancel edit"], said(page)
     page.click("#tabMix")
     look(page, "tracker-mixer")
     page.click("#tabPerform")
@@ -4682,7 +4793,10 @@ def edited_take(browser, base):
     line = page.locator("#coverLine")
     film_take(page, STEP=.01)
     page.wait_for_function("app.state.camera.cover && app.state.camera.cover.state === 'ready'")
-    page.get_by_role("button", name="Preview", exact=True).click()
+    assert page.inner_text("#takeKeep") == "Keep take"
+    assert page.locator("#takeSave").is_visible()
+    assert page.get_attribute("#takeSave", "href") == page.get_attribute("#coverSave", "href")
+    page.get_by_role("button", name="Edit video", exact=True).click()
     page.wait_for_selector("#cover", state="visible")
     # Before Keep, Close only puts the video out of the way.
     page.click("#coverClose")
@@ -4725,9 +4839,10 @@ def edited_take(browser, base):
     page.reload()
     page.wait_for_selector(".pad")
     page.wait_for_function("takePhase() === 'review'")
-    tap(page, "#takeKeep")
+    tap(page, "#takeClose")
+    page.click("#lineReturn")
     page.wait_for_function("!$('coverLine').hidden")
-    assert said(page) == ["Capturing the sound", "1 of 4", "Watch"], said(page)
+    assert said(page) == ["Capturing the sound", "1 of 4", "Watch", "Cancel edit"], said(page)
     rig.raw_tracks[0]["volume"] = .85
     camera_gone(page)
     page.close()
@@ -4997,13 +5112,21 @@ def mixer_row(browser, base):
     for width, height in SIZES:
         check(page, f"auto-write-{width}x{height}", width, height)
         assert page.evaluate("$('soloChip').scrollWidth <= $('soloChip').parentNode.clientWidth"), f"{width}: its words are wider than the tab."
-    # The words that come with it need room, so the top row is measured again.
-    page.set_viewport_size({"width": 568, "height": 320})
-    page.evaluate(f"({NEWS})(s => {{ s.automation.auto = false; s.mix_tracks.forEach(t => {{ t.solo = false; }}); }})")
-    page.wait_for_function("$('soloChip').hidden && document.querySelector('.rail').className === 'rail'")
-    page.evaluate(f"({NEWS})(s => {{ s.automation.auto = true; s.mix_tracks.forEach(t => {{ t.solo = t.index === 0; }}); }})")
-    page.wait_for_function("!$('soloChip').hidden")
-    assert page.evaluate("document.querySelector('.rail').scrollWidth <= innerWidth"), "The top row is wider than the screen."
+    # The shared Focus button also takes space. Check the compact and roomy layouts.
+    for width in (568, 740):
+        page.set_viewport_size({"width": width, "height": 320})
+        page.evaluate(f"({NEWS})(s => {{ s.automation.auto = false; s.mix_tracks.forEach(t => {{ t.solo = false; }}); }})")
+        page.wait_for_function("$('soloChip').hidden")
+        drawn(page)
+        assert not page.evaluate(RAIL), (width, page.evaluate(RAIL))
+        if width == 740:
+            assert page.evaluate("document.querySelector('.rail').className === 'rail'")
+        page.evaluate(f"({NEWS})(s => {{ s.automation.auto = true; s.mix_tracks.forEach(t => {{ t.solo = t.index === 0; }}); }})")
+        page.wait_for_function("!$('soloChip').hidden")
+        assert page.evaluate("document.querySelector('.rail').scrollWidth <= innerWidth"), "The top row is wider than the screen."
+        drawn(page)
+        assert not page.evaluate(RAIL), (width, page.evaluate(RAIL))
+        assert page.evaluate("$('soloChip').scrollWidth <= $('soloChip').clientWidth + 1")
     page.set_viewport_size({"width": 390, "height": 844})
     rig.perform({"type": "setParam", "track": 0, "param": "solo", "value": False})
     page.click("#tabMix")
@@ -5841,9 +5964,10 @@ def channel_taps(browser, base):
             page.wait_for_timeout(110)
         page.wait_for_function("!app.dragging")
 
-    # Once does nothing and says what to do. Twice is 0 dB, and only that. It is one step for Undo.
+    # An imprecise tap is silent. Two taps still reset the channel level in one undo step.
+    toast = page.inner_text("#toast")
     tap_on("Suitcase volume", 1, .08)
-    page.wait_for_function("$('toast').textContent === 'Slide it from where it stands. Tap twice for 0 dB.'")
+    assert page.inner_text("#toast") in ("", toast)
     is_now(0, **mixed)
     tap_on("Suitcase volume", 2, .08)
     is_now(0, **{**mixed, "volume": .85})
@@ -6037,13 +6161,13 @@ def layer_held(browser, base):
     page.mouse.up()
     assert page.evaluate(held) == "false", "The mouse has let go, and Layer is still held."
     page.wait_for_timeout(450)
-    page.evaluate("setAlone(true)")
+    page.evaluate("setFocus(true)")
     page.wait_for_selector(".shell:not(.turning) > .rail #layerBtn")
     box = page.locator("#layerBtn").bounding_box()
     spots["layer"].update(x=box["x"] + box["width"] / 2, y=box["y"] + box["height"] / 2)
     touch("touchStart", "layer")
     assert page.evaluate(held) == "true"
-    page.evaluate("setAlone(false)")
+    page.evaluate("setFocus(false)")
     page.wait_for_selector("#dock #layerBtn")
     touch("touchEnd")
     page.wait_for_timeout(450)
@@ -6126,13 +6250,25 @@ def faders(browser, base):
             touch("touchEnd")
             page.wait_for_function("!app.dragging")
             page.wait_for_timeout(60)
-        # A finger that never meets the value moves nothing, so Live hears nothing of it.
+        # A two-pixel wobble is an accidental tap, even far from the thumb.
         page.evaluate("sent.length = 0")
         touch("touchStart", *slide(-60 if across or value > .5 else 60))
         touch("touchMove", *slide(-62 if across or value > .5 else 62))
         touch("touchEnd")
         page.wait_for_timeout(60)
         assert not told(), f"{name}: {told()}"
+
+        # A deliberate drag starts anywhere on the rail, relative to the old level.
+        start = float(page.get_attribute(name, "aria-valuenow"))
+        length = box["width"] if across else box["height"] - 24
+        extent = float(page.get_attribute(name, "aria-valuemax")) - float(page.get_attribute(name, "aria-valuemin"))
+        origin = -60 if across or value > .5 else 60
+        touch("touchStart", *slide(origin))
+        touch("touchMove", *slide(origin + 16))
+        touch("touchEnd")
+        page.wait_for_function("sent.length && !app.dragging")
+        expected = start + (16 if across else -16) * extent / length
+        assert abs(last() - expected) < .01, (name, start, expected, told())
 
     # Something that makes a held fader another size does not change its value.
     page.evaluate("sent.length = 0")
@@ -7507,9 +7643,9 @@ KEYS = """() => { const all = Array.from(document.querySelectorAll('#playKeys [d
     return {all: all.length, on: all.filter(k => k.classList.contains('on')).map(k => +k.dataset.note).sort((a, b) => a - b), chord: chord.textContent,
         keySize: parseFloat(getComputedStyle($('playKey')).fontSize), left: $('playKeys').getBoundingClientRect().left - (document.querySelector('.bus-bar') || document.body).getBoundingClientRect().left - 12,
         key: ($('playKey').offsetWidth ? $('playKey').innerText : '').trim().split(/\\s*\\n\\s*/).join(', '), size: parseFloat(getComputedStyle(chord).fontSize), held: !chord.classList.contains('past'),
-        below: below, slip: below ? key.left - name.left : 0, high: name.height, free: (below || !key.width ? $('aloneBtn').getBoundingClientRect() : key).left - name.right}; }"""
+        below: below, slip: below ? key.left - name.left : 0, high: name.height, free: (below || !key.width ? $('playLine').getBoundingClientRect().right : key.left) - name.right}; }"""
 # What is wrong on its line: something sticks out, lies on its neighbour or is cut.
-KEYS_LINE = """() => { const box = id => $(id).getBoundingClientRect(), bad = [], line = box('playLine'), row = ['playKeys', 'playChord', 'playKey', 'aloneBtn'].filter(id => box(id).width);
+KEYS_LINE = """() => { const box = id => $(id).getBoundingClientRect(), bad = [], line = box('playLine'), row = ['playKeys', 'playChord', 'playKey'].filter(id => box(id).width);
     row.forEach((id, i) => { const r = box(id), e = $(id);
         if (r.left < line.left - .5 || r.right > line.right + .5 || r.top < line.top - .5 || r.bottom > line.bottom + .5) bad.push(id + ' sticks out');
         if (i && r.left < box(row[i - 1]).right - .5 && r.top < box(row[i - 1]).bottom - .5) bad.push(id + ' lies on ' + row[i - 1]);
@@ -7594,7 +7730,7 @@ def stage_keys(browser, base):
             """The last chord stays in sight while the line gets another width. No chord and no key makes it higher: the sounds lie below."""
             page.set_viewport_size({"width": width, "height": height})
             for own in (False, True):
-                page.evaluate("own => setAlone(own)", own)
+                page.evaluate("own => setFocus(own)", own)
                 drawn(page)
                 assert not page.evaluate(KEYS_LINE), f"{width}x{height}, {own}, after a change of its width: {page.evaluate(KEYS_LINE)}"
                 heights, below = set(), set()
@@ -7611,9 +7747,9 @@ def stage_keys(browser, base):
                     below.add(now["below"])
                     heights.add(page.locator("#playLine").bounding_box()["height"])
                 assert len(heights) == 1 and max(heights) <= most, f"{width}x{height}, {own}: {heights}"
-                # The key keeps its place. It is beside the chord, unless the text is very large or a small phone has everything in one row.
-                assert len(below) == 1 and (least > 14 or below == {own and width == 568}), f"{width}x{height}, {own}: {below}"
-            page.evaluate("setAlone(false)")
+                # The key keeps its place. It is beside the chord, unless the text is very large or the fixed Focus and Panic controls leave a narrow middle column.
+                assert len(below) == 1 and (least > 14 or below == {own and width in (320, 360, 568)}), f"{width}x{height}, {own}: {below}"
+            page.evaluate("setFocus(false)")
         short = ((0, "major"), (48, 52, 55), "C")
         for width, height in ((320, 568), (568, 320), (360, 600), (390, 664), (844, 390), (740, 300), (1280, 800)):
             fits(width, height, (short, *(long if width in (320, 568, 360, 740) else long[:1])), 49, 14)
@@ -7624,7 +7760,19 @@ def stage_keys(browser, base):
         bold = page.evaluate("getComputedStyle($('playChord')).fontWeight")
         press(60)
         page.wait_for_function("bold => getComputedStyle($('playChord')).fontWeight < bold && $('playChord').textContent === 'C'", arg=bold)
-        # It listens only while Stage is in sight, and is up to date when it comes back.
+        # Stage and Songs share one stream, even in focus. Mixer releases it.
+        assert page.evaluate("listens()") == 1
+        page.click("#tabSong")
+        page.click("#focusBtn")
+        press(60, 64, 67)
+        assert shows("C")["on"] == [0, 4, 7] and page.evaluate("listens()") == 1
+        page.click("#keyUp")
+        page.wait_for_function("Array.from(document.querySelectorAll('#playKeys .on')).some(k => k.dataset.note === '1')")
+        assert page.evaluate(KEYS)["on"] == [1, 5, 8]
+        page.click("#keyDown")
+        page.wait_for_function("Array.from(document.querySelectorAll('#playKeys .on')).some(k => k.dataset.note === '0')")
+        assert shows("C")["on"] == [0, 4, 7]
+        page.click("#focusBtn")
         assert page.evaluate("listens()") == 1
         page.click("#tabMix")
         assert page.is_hidden("#playLine") and page.evaluate("listens()") == 0
@@ -8423,6 +8571,7 @@ def main():
         step(ways, browser, base)
         step(own_order, browser, base)
         step(news_waits, browser, base)
+        step(focus_controls, browser, base)
         step(stage_alone, browser, base)
         step(mixer_focus, browser, base)
         step(click_balance, browser, base)

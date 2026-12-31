@@ -368,6 +368,7 @@ class Performance:
             "take": "countIn" if self._film_wait else self.take,
             "film_failed": self.film_failed,
             "take_step": self.take_step,
+            "review_take": self._take_id if self.take == "review" else 0,
             "takes": self._takes_view(),
             "take_info": None if self.take == "idle" else
             {"playing": self.playing, "song": song, "start": start, "end": None if end < 0 else end, "view": self._view},
@@ -603,8 +604,10 @@ class Performance:
                 slots = {0: args[6] >= 1, 1: args[6] >= 2}
                 slots_changed = slots != getattr(self.rig, "send_slots_ok", None)
                 self.rig.send_slots_ok = slots
-            # Three status answers without a take between them: an older bridge, which can't run takes.
-            self._status_alone += 1
+            # Live briefly withholds stat_take while it arms the audio tracks.
+            # Each track refresh can send another status. Those replies cannot
+            # cancel a film. The matching take, refusal or deadline decides it.
+            self._status_alone = 0 if self._film is not None else self._status_alone + 1
             gone = self._status_alone == 3 and self._has_takes
             if gone:
                 self._has_takes = False

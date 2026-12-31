@@ -552,8 +552,8 @@ def main():
         until(lambda: film.state == "done", "the whole video")
         player.wait_for_function("document.getElementById('takeFilm').textContent === 'Saving the sound'")
         shot(player, "player-saving")
-        title(phone, "Editing: capturing the sound")
-        shot(phone, "editing")
+        title(phone, "Saving the take")
+        shot(phone, "saving")
         turned(phone)
 
         # Live hands over its sound. The player can preview before the export finishes.
@@ -561,7 +561,16 @@ def main():
         rig.camera.take_sound(film.key, live_plays(folder, film.facts["began"] - film.wall + .4, film.seconds - 1), 0,
                               lambda: None)
         try:
-            player.get_by_role("button", name="Preview", exact=True).click(timeout=60000)
+            player.wait_for_selector("#editChoices")
+            title(phone, "Take saved")
+            assert not rig.camera.covers.busy()
+            phone.click("#cameraClose")
+            assert phone.is_hidden("#tally") and phone.is_visible("#lastVideo")
+            phone.click("#lastVideo")
+            assert phone.is_visible("#tally")
+            phone.click('[data-start="studied"]')
+            player.wait_for_selector("#editChoices", state="hidden")
+            player.get_by_role("button", name="Edit video", exact=True).click(timeout=60000)
             player.wait_for_selector("#cover")
         except Exception:
             print("The take did not open:", rig.camera.view()["cover"], rig.performance.take, flush=True)
@@ -599,7 +608,8 @@ def main():
 
         # The phone that filmed gets it by itself. A list that is closed without a choice changes nothing.
         told(phone, f"ready|READY · #p|{GREEN}|{DARK}", f"count_in|COUNT-IN|{AMBER}|{DARK}", f"recording|REC · #:#|{RED}|{WHITE}", f"lost|RECONNECTING…|{ORANGE}|{DARK}",
-             f"recording|REC · #:#|{RED}|{WHITE}", f"uploading|UPLOADING #%|{BLUE}|{WHITE}", f"editing|EDITING:CAPTURING AUDIO|{BLUE}|{WHITE}",
+             f"recording|REC · #:#|{RED}|{WHITE}", f"uploading|UPLOADING #%|{BLUE}|{WHITE}", f"saving|SAVING TAKE|{BLUE}|{WHITE}",
+             f"choosing|TAKE SAVED|{CYAN}|{DARK}", f"editing|EDITING:CAPTURING AUDIO|{BLUE}|{WHITE}",
              f"editing|EDITING:AUTO-LEVELING|{BLUE}|{WHITE}", f"editing|EDITING:AUTO-FRAMING|{BLUE}|{WHITE}", f"editing|EDITING:EXPORTING HD|{BLUE}|{WHITE}",
              f"saved|SAVED & READY|{CYAN}|{DARK}")
         title(phone, "Your video is ready")
@@ -667,7 +677,7 @@ def main():
         player.set_viewport_size({"width": 844, "height": 390})
         shot(player, "player-watch-side")
         player.set_viewport_size({"width": 390, "height": 844})
-        player.click("#tabMix")  # Another tab closes the video, and Watch opens it again.
+        player.click("#tabMix")  # Another tab closes the video, and Edit video opens it again.
         assert not player.is_visible("#cover") and player.is_visible("#workspace")
         player.click("#tabSong")
         player.click("#takeListen")

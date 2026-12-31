@@ -1983,10 +1983,37 @@ class TakeTests(Desk):
         self.had.clear()
         self.camera.take_sound(key, report, 0, self.had.set)
 
+    def test_fresh_take_waits_for_explicit_style_even_after_reopening(self):
+        key = self.roll()
+        self.send(key)
+        self.hear(key)
+        self.state("choose", key)
+        self.camera.show_take(1)
+        self.assertEqual(self.camera.covers.view(key)["state"], "choose")
+        self.assertFalse(self.camera.covers.line)
+        self.assertIsNone(self.camera.covers.progress())
+        self.assertIsNone(self.camera.covers._unwatched())
+        self.assertEqual(self.camera.finished()["videos"], [])
+        self.assertEqual(self.camera.finished()["edit"]["state"], "choose")
+        item = self.camera.covers.known[key]
+        facts = json.loads(item.video.with_suffix(".json").read_text("utf-8"))
+        self.assertEqual(cover.Cover(key, item.video, facts).state, "choose")
+        self.assertTrue(self.camera.start_edit(key, item.style))
+        self.assertFalse(self.camera.start_edit(key, "normal"))
+        self.state("ready", key)
+        self.quiet()
+        facts = json.loads(item.video.with_suffix(".json").read_text("utf-8"))
+        self.assertFalse(facts.get("edit_pending"))
+
+    def choose_style(self, key):
+        self.state("choose", key)
+        self.assertTrue(self.camera.start_edit(key, "studied"))
+
     def take(self, number=1, **more):
         key = self.roll(number)
         self.send(key)
         self.hear(key, **more)
+        self.choose_style(key)
         self.state("ready", key)
         self.quiet()
         return key
@@ -2069,6 +2096,7 @@ class TakeTests(Desk):
         with patch.object(cover, "copy_sound", locked):
             self.hear(key, file=str(source))
             self.assertTrue(self.had.wait(3))
+            self.choose_style(key)
             self.state("ready", key)
         self.assertEqual(attempts, [False, True])
         self.assertEqual(self.text(key, ".wav"), "final" * 12)
@@ -2094,6 +2122,7 @@ class TakeTests(Desk):
             self.assertTrue(self.had.wait(4))
         finally:
             kernel.CloseHandle(handle)
+        self.choose_style(key)
         self.state("ready", key)
         self.assertEqual(self.text(key, ".wav"), "recording" * 100)
         self.assertIn(("take-sound-release", {}), self.events)
@@ -2108,6 +2137,7 @@ class TakeTests(Desk):
         pending = self.camera._remember_audio(film, {"file": str(source)}, timing)
         self.camera.no_sound(key, "Waiting for Live")
         self.restart()
+        self.choose_style(key)
         self.state("ready", key)
         self.assertEqual(self.text(key, ".wav"), "recording" * 100)
         self.assertEqual(self.camera.last.sound_facts["began"], timing["began"])
@@ -2118,6 +2148,7 @@ class TakeTests(Desk):
         key = self.roll()
         self.send(key)
         self.hear(key, stems=self.PARTS)
+        self.choose_style(key)
         self.until(lambda: (self.covers.view(key) or {}).get("preview"))  # That doesn't wait for them.
         time.sleep(.2)
         self.assertEqual((self.runs("do", "gentle"), self.had.is_set(), list(self.folder.glob("*.stem*"))), ([("look", True)], False, []))
@@ -2135,6 +2166,7 @@ class TakeTests(Desk):
             key = self.roll()
             self.send(key)
             self.hear(key, stems=self.PARTS)
+            self.choose_style(key)
             self.until(lambda: (self.covers.view(key) or {}).get("preview"))
             time.sleep(.3)
             self.assertEqual(self.runs("do"), ["look"])
@@ -2148,6 +2180,7 @@ class TakeTests(Desk):
         self.send(key)
         with patch.object(cover, "copy_parts", return_value=[]) as copy:
             self.hear(key, stems=self.PARTS)
+            self.choose_style(key)
             self.until(lambda: (self.covers.view(key) or {}).get("preview"))
             self.covers.close()
             self.assertTrue(self.had.wait(5))  # Live needs no track any more for them.
@@ -2160,6 +2193,7 @@ class TakeTests(Desk):
             self.send(key)
             with patch.object(cover, "SPARE", spare):
                 self.hear(key, stems=stems)
+                self.choose_style(key)
                 self.state("ready", key)
             self.assertTrue(self.had.wait(5))
             self.assertEqual([stems for do, stems in self.runs("do", "stems") if do == "levels"], [[]] * number)
@@ -2177,6 +2211,7 @@ class TakeTests(Desk):
         self.restart()
         self.camera.talk({"page": "a", "phone": "b", "state": "ready", "films": [key]})
         self.send(key)
+        self.choose_style(key)
         self.state("ready", key)
         self.assertEqual([[part["kind"] for part in stems] for do, stems in self.runs("do", "stems") if do == "levels"],
                          [["backing", "played", "return"]])
@@ -2198,6 +2233,7 @@ class TakeTests(Desk):
         self.hear(key, "a better one")
         self.assertTrue(self.had.wait(5))
         self.send(key)
+        self.choose_style(key)
         self.until(lambda: self.covers.known[key].capture == 2 and self.covers.done)
         self.assertEqual(json.loads(self.text(key, " cover.mp4")), ["s", "master of a better one"])
         self.assertEqual([file.read_text().rstrip() for file in (self.videos / "Deleted takes").iterdir()], ["the sound"])
@@ -2262,6 +2298,7 @@ class TakeTests(Desk):
         key = self.roll()
         self.send(key)
         self.hear(key)
+        self.choose_style(key)
         self.until(lambda: "film" in self.runs("do"))
         self.todo("film wait")
         self.restart()
@@ -2300,6 +2337,7 @@ class TakeTests(Desk):
         key = self.roll()
         self.send(key)
         self.hear(key)
+        self.choose_style(key)
         seen = []
         self.until(lambda: seen.append(self.camera.finished()["making"]) or seen[-1] and seen[-1]["step"] == "levels")
         number = self.camera.number

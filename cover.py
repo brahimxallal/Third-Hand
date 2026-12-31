@@ -285,7 +285,7 @@ class Cover:
 
     def __init__(self, key, video, facts, chosen=None):
         self.key, self.video, self.facts = key, Path(video), facts
-        self.state = "cancelled" if facts.get("edit_cancelled") else "wait"
+        self.state = "cancelled" if facts.get("edit_cancelled") else "choose" if facts.get("edit_pending") else "wait"
         self.why = ""
         self.told = ""            # What became of a wish that could not be met, although the video is fine.
         self.step, self.percent = "", 0
@@ -633,11 +633,28 @@ class Covers:
         self._note(cover)
         self.changed()
 
+    def start_edit(self, key, style):
+        """Commit a choice for this take before either worker can touch it."""
+        with self.cond:
+            cover = self.known.get(key)
+            if not cover or cover.state != "choose" or style not in STYLES:
+                return False
+            previous = cover.style
+            cover.style, cover.state, cover.seen = style, "wait", False
+            if not self._note(cover):
+                cover.style, cover.state = previous, "choose"
+                return False
+            cover.facts.pop("edit_pending", None)
+            self.style = style
+            self._go_on(cover)
+        self.changed()
+        return True
+
     def choose(self, key, style, mix):
         """The player wants another edit. Phones show it at once, because they know the moves of all styles."""
         with self.cond:
             cover, self.style = self.known.get(key), style
-            if cover and (style, mix) != (cover.style, cover.mix):
+            if cover and cover.state != "choose" and (style, mix) != (cover.style, cover.mix):
                 cover.style, cover.mix = style, mix
                 self._want(cover, "film", "sound")
         self._note(cover)
@@ -696,7 +713,10 @@ class Covers:
                 return
             if cover.new:
                 self.waste.append(cover.new[0])
-            cover.new, cover.state = (Path(file), sound), "wait"
+            cover.new = (Path(file), sound)
+            if cover.state in ("choose", "cancelled"):
+                return
+            cover.state = "wait"
             self._want(cover, *STEP_OF)
         self.changed()
 
@@ -717,7 +737,7 @@ class Covers:
 
     def _want(self, cover, *vain):
         """Something else is wanted of a video. vain: the pieces of work that nobody needs any more."""
-        if cover.state == "cancelled" or cover.why == "clock" and not cover.new:
+        if cover.state in ("choose", "cancelled") or cover.why == "clock" and not cover.new:
             return
         self._stop(cover, *vain)
         cover.state, cover.why, cover.told, cover.stuck, cover.seen = "wait", "", "", False, False
@@ -742,8 +762,8 @@ class Covers:
 
     def _go_on(self, cover):
         """Put a video into the line as long as anything of it is missing, and say how far it is."""
-        if cover.state == "cancelled":
-            return  # A worker may still be returning from a cancelled subprocess.
+        if cover.state in ("choose", "cancelled"):
+            return  # Neither reopening a take nor a late worker may start an edit.
         lacks = cover.state != "failed" and bool(cover.new or cover.lacks())
         if lacks and cover.state == "ready":
             cover.state, cover.stuck = "wait", False
@@ -815,7 +835,7 @@ class Covers:
     def _unwatched(self):
         """The take that the player waits for, if a preview of it is missing and nobody makes it already."""
         busy = [work.cover for work in list(self.works) if work.do == "look"]
-        return next((c for c in list(self.known.values()) if c.first and c.state not in ("failed", "cancelled") and not c.stuck and c not in busy
+        return next((c for c in list(self.known.values()) if c.first and c.state in ("wait", "ready") and not c.stuck and c not in busy
                      and (c.new or not c.shown or c.previews())), None)
 
     def _look(self):
@@ -1064,6 +1084,10 @@ class Covers:
         about = cover.video.with_suffix(".json")
         with self.writing, suppress(OSError, ValueError):
             facts = json.loads(about.read_text("utf-8"))
+            if cover.state == "choose":
+                facts["edit_pending"] = True
+            else:
+                facts.pop("edit_pending", None)
             if cover.state == "cancelled":
                 facts["edit_cancelled"] = True
             else:
@@ -1075,6 +1099,7 @@ class Covers:
             facts.update(key=cover.key, wanted=cover.wish(), seen=cover.seen, sound=cover.facts.get("sound"),
                          cover=cover.made, master=cover.master)
             atomic_write_json(about, {name: value for name, value in facts.items() if value or name not in ("cover", "master")})
+            return True
 
     def _report(self, cover, state="running"):
         if self.jobs and cover.job:
@@ -1198,7 +1223,9 @@ class Covers:
         if not cover:
             return None
         held = self._held(cover) if cover.state == "wait" else ""
-        if cover.state == "cancelled":
+        if cover.state == "choose":
+            text = "Choose an edit"
+        elif cover.state == "cancelled":
             text = "Video deleted" if cover.deleted else CANCELLED
         elif cover.state == "failed":
             text = WHY[cover.why]

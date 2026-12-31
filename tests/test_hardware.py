@@ -209,7 +209,9 @@ class HardwareTests(unittest.TestCase):
         say = "import ctypes, os, time; k = ctypes.windll.kernel32; k.GetCurrentProcess.restype = ctypes.c_void_p; " \
               "print(os.getpid(), k.GetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess())), flush=True); "
         worker = say + "import subprocess, sys; input(); subprocess.run([sys.executable, '-c', sys.argv[1]])"
-        proc = subprocess.Popen([sys.executable, "-c", worker, say + "time.sleep(60)"], stdin=subprocess.PIPE,
+        # Put the worker itself in the job, not a Windows venv launcher that starts it before assignment.
+        python = getattr(sys, "_base_executable", None) or sys.executable
+        proc = subprocess.Popen([python, "-c", worker, say + "time.sleep(60)"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, creationflags=studio.FLAGS)
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.stdin.close)

@@ -62,7 +62,7 @@ Root: HKCU; Subkey: "Software\Classes\thirdhand\shell\open\command"; ValueType: 
 ; Windows asks for admin rights here, in a first install, and never again. It has to let phones in. Whoever clicks No finds a button for it in
 ; the window of Third Hand. An update is silent and asks nothing.
 [Run]
-Filename: "{app}\ThirdHand.exe"; Parameters: "--let-phones-in"; StatusMsg: "Windows asks once whether phones may connect. Click Yes."; Flags: skipifsilent
+Filename: "{app}\ThirdHand.exe"; Parameters: "--let-phones-in"; StatusMsg: "Allow nearby phones to connect to Third Hand on your local network."; Flags: skipifsilent
 Filename: "{app}\ThirdHand.exe"; Flags: nowait skipifsilent
 
 ; Uninstalling takes what can be downloaded or made again, and the phones' pairing keys.

@@ -1,10 +1,17 @@
 Version 3.0 rebuilds the Stage, Mixer and Songs tabs, and it works where there is no Wi-Fi.
 
-**Install:** close Ableton Live, download `ThirdHand-Setup.exe` below and open it. If Windows warns you, choose **More info**, then **Run anyway**, because the file isn't code-signed. Windows then asks once whether phones may connect. Click **Yes**.
+Close Ableton Live and open a verified copy of `ThirdHand-Setup.exe`. This build is unsigned. Setup may ask for administrator approval for local phone connections. Third Hand runs under your normal Windows account.
 
 **If you have 2.1 or older, run this Setup once.** A final version doesn't tell you about betas. Your rig, songs, lists, recordings, videos and paired phones stay. From this version on, the next betas and the final 3.0 install themselves.
 
 `ThirdHand.exe` is the portable version. It runs from any folder or USB drive.
+
+## New in beta 4
+
+- Slide from anywhere on Balance, Click and Mixer. Tapping once leaves the level alone.
+- When you finish recording, choose **Normal**, **Downbeats** or **Studied** on either phone. The original is kept even if you choose later.
+- Tap **×** to hide progress. Reopen **Last video** after the completion message. **Cancel edit** keeps the original. Trash gives you four seconds to undo deletion of the finished video.
+- The same focus button works across Stage, Mixer and Songs. Songs keeps the small keyboard. Mixer gives the extra space to its faders.
 
 ## New in beta 3
 
